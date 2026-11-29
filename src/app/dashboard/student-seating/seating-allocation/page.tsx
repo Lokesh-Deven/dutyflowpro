@@ -360,10 +360,11 @@ function SeatingAllocationWizardContent() {
         center: sorted.length >= 2 ? s2 : s1,
         sideB: s3,
       };
+      // Right side benches automatically mirror/match left side benches by default
       let rightConfig = {
-        sideA: sorted.length >= 2 ? s2 : s1,
-        center: sorted.length >= 2 ? s1 : 'VACANT',
-        sideB: sorted.length >= 2 ? s2 : s1,
+        sideA: leftConfig.sideA,
+        center: leftConfig.center,
+        sideB: leftConfig.sideB,
       };
 
       if (activeMode === 'multiSubject' && rows && rows.length > 0) {
@@ -394,10 +395,11 @@ function SeatingAllocationWizardContent() {
           sideB: s3 || rB,
         };
 
+        // Right side benches automatically mirror/match left side benches by default
         rightConfig = {
-          sideA: sorted.length >= 2 ? s2 : s1,
-          center: s1,
-          sideB: sorted.length >= 2 ? s2 : s1,
+          sideA: leftConfig.sideA,
+          center: leftConfig.center,
+          sideB: leftConfig.sideB,
         };
       }
 
@@ -411,6 +413,7 @@ function SeatingAllocationWizardContent() {
         left: leftConfig,
         middle: middleSeatsConfig,
         right: rightConfig,
+        rightOverridden: { sideA: false, center: false, sideB: false },
       };
     },
     [studentsBySubject, subjects, masterRooms, multiSubjectRows]
@@ -1108,11 +1111,11 @@ function SeatingAllocationWizardContent() {
                     Left Side Benches
                   </span>
                   <Badge variant="outline" className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
-                    Column 1
+                    Column 1 (Template)
                   </Badge>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Select subjects for Side A, Centre, and Side B:
+                  Select subjects for Side A, Centre, and Side B (mirrored to Right Benches by default):
                 </p>
 
                 <div className="space-y-2.5 pt-1">
@@ -1138,16 +1141,38 @@ function SeatingAllocationWizardContent() {
                         <Select
                           value={currentVal}
                           onValueChange={(val) =>
-                            setThreeColumnConfig((prev) => ({
-                              ...prev,
-                              left: {
+                            setThreeColumnConfig((prev) => {
+                              const isRightOverridden = Boolean(prev.rightOverridden?.[pos]);
+                              const prevLeft = {
                                 sideA: prev.left?.sideA || prev.leftSubjectId || sortedSelectedSubjectIds[0] || '',
                                 center: prev.left?.center || (sortedSelectedSubjectIds.length >= 2 ? sortedSelectedSubjectIds[1] : 'VACANT'),
                                 sideB: prev.left?.sideB || prev.leftSubjectId || sortedSelectedSubjectIds[0] || '',
+                              };
+                              const prevRight = {
+                                sideA: prev.right?.sideA || prev.rightSubjectId || prevLeft.sideA,
+                                center: prev.right?.center ?? prevLeft.center,
+                                sideB: prev.right?.sideB || prev.rightSubjectId || prevLeft.sideB,
+                              };
+
+                              const updatedLeft = {
+                                ...prevLeft,
                                 [pos]: val,
-                              },
-                              ...(pos === 'sideA' ? { leftSubjectId: val } : {}),
-                            }))
+                              };
+
+                              // Automatically mirror left selection to right side benches if not manually overridden
+                              const updatedRight = {
+                                ...prevRight,
+                                ...(isRightOverridden ? {} : { [pos]: val }),
+                              };
+
+                              return {
+                                ...prev,
+                                left: updatedLeft,
+                                right: updatedRight,
+                                ...(pos === 'sideA' ? { leftSubjectId: val } : {}),
+                                ...((pos === 'sideA' && !isRightOverridden) ? { rightSubjectId: val } : {}),
+                              };
+                            })
                           }
                         >
                           <SelectTrigger className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold h-8 border-slate-200 dark:border-slate-700">
@@ -1376,30 +1401,78 @@ function SeatingAllocationWizardContent() {
               {/* C. Right Side Benches */}
               <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-3xs space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                  <span className="font-bold text-xs uppercase tracking-wider text-[#1E2A5E] dark:text-indigo-300">
-                    Right Side Benches
-                  </span>
-                  <Badge variant="outline" className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
-                    Column 3
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-xs uppercase tracking-wider text-[#1E2A5E] dark:text-indigo-300">
+                      Right Side Benches
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {Object.values(threeColumnConfig.rightOverridden || {}).some(Boolean) ? (
+                      <Badge variant="outline" className="text-[9px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
+                        Custom Override
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[9px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
+                        Auto-Mirrors Left
+                      </Badge>
+                    )}
+                    <Badge variant="outline" className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
+                      Column 3
+                    </Badge>
+                  </div>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Select subjects for Side A, Centre, and Side B:
-                </p>
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>Automatically matches Left Side Benches by default. Select below to override:</span>
+                  {Object.values(threeColumnConfig.rightOverridden || {}).some(Boolean) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curLeft = {
+                          sideA: threeColumnConfig.left?.sideA || threeColumnConfig.leftSubjectId || sortedSelectedSubjectIds[0] || '',
+                          center: threeColumnConfig.left?.center || (sortedSelectedSubjectIds.length >= 2 ? sortedSelectedSubjectIds[1] : 'VACANT'),
+                          sideB: threeColumnConfig.left?.sideB || threeColumnConfig.leftSubjectId || sortedSelectedSubjectIds[0] || '',
+                        };
+                        setThreeColumnConfig((prev) => ({
+                          ...prev,
+                          right: { ...curLeft },
+                          rightSubjectId: curLeft.sideA,
+                          rightOverridden: { sideA: false, center: false, sideB: false },
+                        }));
+                      }}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0 ml-2"
+                    >
+                      Reset to Mirror Left
+                    </button>
+                  )}
+                </div>
 
                 <div className="space-y-2.5 pt-1">
                   {(['sideA', 'center', 'sideB'] as const).map((pos) => {
                     const posLabel = pos === 'sideA' ? 'Side A' : pos === 'center' ? 'Centre' : 'Side B';
-                    const currentVal =
-                      threeColumnConfig.right?.[pos] ||
+                    const leftVal =
+                      threeColumnConfig.left?.[pos] ||
                       (pos === 'center'
-                        ? (sortedSelectedSubjectIds[0] || 'VACANT')
-                        : threeColumnConfig.rightSubjectId || sortedSelectedSubjectIds[1] || sortedSelectedSubjectIds[0] || '');
+                        ? (sortedSelectedSubjectIds.length >= 2 ? sortedSelectedSubjectIds[1] : 'VACANT')
+                        : threeColumnConfig.leftSubjectId || sortedSelectedSubjectIds[0] || '');
+
+                    const isPosOverridden = Boolean(threeColumnConfig.rightOverridden?.[pos]);
+
+                    const currentVal =
+                      threeColumnConfig.right?.[pos] !== undefined
+                        ? threeColumnConfig.right[pos]
+                        : (isPosOverridden ? (threeColumnConfig.rightSubjectId || leftVal) : leftVal);
 
                     return (
                       <div key={pos} className="p-2 rounded-lg border bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700">
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{posLabel}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{posLabel}</span>
+                            {isPosOverridden ? (
+                              <span className="text-[9px] text-amber-600 dark:text-amber-400 font-semibold">(Custom override)</span>
+                            ) : (
+                              <span className="text-[9px] text-indigo-600 dark:text-indigo-400 font-medium">(Mirrors Left)</span>
+                            )}
+                          </div>
                           {currentVal === 'VACANT' && (
                             <Badge variant="outline" className="text-[9px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
                               Vacant
@@ -1410,16 +1483,27 @@ function SeatingAllocationWizardContent() {
                         <Select
                           value={currentVal}
                           onValueChange={(val) =>
-                            setThreeColumnConfig((prev) => ({
-                              ...prev,
-                              right: {
-                                sideA: prev.right?.sideA || prev.rightSubjectId || sortedSelectedSubjectIds[1] || sortedSelectedSubjectIds[0] || '',
-                                center: prev.right?.center || sortedSelectedSubjectIds[0] || 'VACANT',
-                                sideB: prev.right?.sideB || prev.rightSubjectId || sortedSelectedSubjectIds[1] || sortedSelectedSubjectIds[0] || '',
-                                [pos]: val,
-                              },
-                              ...(pos === 'sideA' ? { rightSubjectId: val } : {}),
-                            }))
+                            setThreeColumnConfig((prev) => {
+                              const curLeft = {
+                                sideA: prev.left?.sideA || prev.leftSubjectId || sortedSelectedSubjectIds[0] || '',
+                                center: prev.left?.center || (sortedSelectedSubjectIds.length >= 2 ? sortedSelectedSubjectIds[1] : 'VACANT'),
+                                sideB: prev.left?.sideB || prev.leftSubjectId || sortedSelectedSubjectIds[0] || '',
+                              };
+                              return {
+                                ...prev,
+                                right: {
+                                  sideA: prev.right?.sideA || prev.rightSubjectId || curLeft.sideA,
+                                  center: prev.right?.center ?? curLeft.center,
+                                  sideB: prev.right?.sideB || prev.rightSubjectId || curLeft.sideB,
+                                  [pos]: val,
+                                },
+                                rightOverridden: {
+                                  ...(prev.rightOverridden || { sideA: false, center: false, sideB: false }),
+                                  [pos]: true,
+                                },
+                                ...(pos === 'sideA' ? { rightSubjectId: val } : {}),
+                              };
+                            })
                           }
                         >
                           <SelectTrigger className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold h-8 border-slate-200 dark:border-slate-700">
@@ -1605,7 +1689,7 @@ function SeatingAllocationWizardContent() {
                   </Badge>
                 </div>
                 <Select value={selectedTimetableRowId} onValueChange={handleSelectTimetableRow}>
-                  <SelectTrigger className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold h-9 border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer">
+                  <SelectTrigger className="w-full min-h-[50px] h-auto py-2.5 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer text-left whitespace-normal [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:text-left">
                     <SelectValue placeholder="Select examination date / session to auto-fill" />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
@@ -1649,88 +1733,88 @@ function SeatingAllocationWizardContent() {
                 </Select>
               </div>
             ) : (
-              /* More than one timetable: Timetable selector + Session selector */
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-600">
-                      Select Timetable:
-                    </Label>
-                    <Select
-                      value={selectedTimetableId}
-                      onValueChange={(val) => {
-                        setSelectedTimetableId(val);
-                        setSelectedTimetableRowId('');
-                      }}
-                    >
-                      <SelectTrigger className="bg-white text-xs font-semibold h-9 border-indigo-200 shadow-xs cursor-pointer">
-                        <SelectValue placeholder="Choose Timetable" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-60">
-                        {savedTimetables.map((tt) => (
-                          <SelectItem key={tt.id} value={tt.id} className="text-xs py-2 cursor-pointer">
-                            <div className="flex flex-col text-left">
-                              <span className="font-semibold text-slate-800 truncate max-w-[240px]">
-                                {tt.examinationName || 'Untitled Timetable'}
-                              </span>
-                              <span className="text-[10px] text-slate-500">
-                                {tt.rows?.length || 0} dates scheduled
-                              </span>
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+              /* More than one timetable: Timetable selector + Session selector stacked into two separate rows */
+              <div className="space-y-3">
+                {/* Row 1: Select Timetable */}
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Select Timetable:
+                  </Label>
+                  <Select
+                    value={selectedTimetableId}
+                    onValueChange={(val) => {
+                      setSelectedTimetableId(val);
+                      setSelectedTimetableRowId('');
+                    }}
+                  >
+                    <SelectTrigger className="w-full bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold h-10 border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer">
+                      <SelectValue placeholder="Choose Timetable" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-60">
+                      {savedTimetables.map((tt) => (
+                        <SelectItem key={tt.id} value={tt.id} className="text-xs py-2 cursor-pointer">
+                          <div className="flex flex-col text-left">
+                            <span className="font-semibold text-slate-800 truncate max-w-[240px]">
+                              {tt.examinationName || 'Untitled Timetable'}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {tt.rows?.length || 0} dates scheduled
+                            </span>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-                  <div className="space-y-1">
-                    <Label className="text-[11px] font-semibold text-slate-600">
-                      Select Examination Session / Date:
-                    </Label>
-                    <Select value={selectedTimetableRowId} onValueChange={handleSelectTimetableRow}>
-                      <SelectTrigger className="bg-white text-xs font-semibold h-9 border-indigo-200 shadow-xs cursor-pointer">
-                        <SelectValue placeholder="Choose Session / Date" />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-72">
-                        {currentTimetableRows.flatMap((row) => {
-                          const slots = row.slots && row.slots.length > 0
-                            ? row.slots
-                            : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
+                {/* Row 2: Select Examination Session / Date */}
+                <div className="space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Select Examination Session / Date:
+                  </Label>
+                  <Select value={selectedTimetableRowId} onValueChange={handleSelectTimetableRow}>
+                    <SelectTrigger className="w-full min-h-[50px] h-auto py-2.5 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer text-left whitespace-normal [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:text-left">
+                      <SelectValue placeholder="Choose Session / Date" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {currentTimetableRows.flatMap((row) => {
+                        const slots = row.slots && row.slots.length > 0
+                          ? row.slots
+                          : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
 
-                          return slots.map((slot, sIdx) => {
-                            const sessionVal = slots.length > 1 ? `${row.id}__${slot.id || sIdx}` : row.id;
-                            const dateLabel = row.displayDate || row.date;
-                            const dayLabel = row.day ? `(${row.day})` : '';
-                            const courseLabel = slot.course ? `[${slot.course}] ` : '';
-                            const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(', ') : 'No exam scheduled';
-                            let timingLabel = '';
-                            if (slot.timings) {
-                              for (const t of Object.values(slot.timings)) {
-                                if (t?.startTime && t.startTime !== '-' && t?.endTime && t.endTime !== '-') {
-                                  timingLabel = `${t.startTime} – ${t.endTime}`;
-                                  break;
-                                }
+                        return slots.map((slot, sIdx) => {
+                          const sessionVal = slots.length > 1 ? `${row.id}__${slot.id || sIdx}` : row.id;
+                          const dateLabel = row.displayDate || row.date;
+                          const dayLabel = row.day ? `(${row.day})` : '';
+                          const courseLabel = slot.course ? `[${slot.course}] ` : '';
+                          const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(', ') : 'No exam scheduled';
+                          let timingLabel = '';
+                          if (slot.timings) {
+                            for (const t of Object.values(slot.timings)) {
+                              if (t?.startTime && t.startTime !== '-' && t?.endTime && t.endTime !== '-') {
+                                timingLabel = `${t.startTime} – ${t.endTime}`;
+                                break;
                               }
                             }
-                            return (
-                              <SelectItem key={sessionVal} value={sessionVal} className="text-xs py-2 cursor-pointer">
-                                <div className="flex flex-col gap-0.5 text-left">
-                                  <div className="font-semibold text-slate-800">
-                                    {dateLabel} {dayLabel} • {courseLabel}{subjectsLabel}
-                                  </div>
-                                  {timingLabel && (
-                                    <div className="text-[10px] text-slate-500 font-medium">
-                                      Timings: {timingLabel}
-                                    </div>
-                                  )}
+                          }
+                          return (
+                            <SelectItem key={sessionVal} value={sessionVal} className="text-xs py-2 cursor-pointer">
+                              <div className="flex flex-col gap-0.5 text-left">
+                                <div className="font-semibold text-slate-800">
+                                  {dateLabel} {dayLabel} • {courseLabel}{subjectsLabel}
                                 </div>
-                              </SelectItem>
-                            );
-                          });
-                        })}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                                {timingLabel && (
+                                  <div className="text-[10px] text-slate-500 font-medium">
+                                    Timings: {timingLabel}
+                                  </div>
+                                )}
+                              </div>
+                            </SelectItem>
+                          );
+                        });
+                      })}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             )}
@@ -2079,18 +2163,18 @@ function SeatingAllocationWizardContent() {
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs mx-auto space-y-6 transition-all max-w-4xl">
           {/* Header & Mode Switcher */}
           <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-headline font-bold text-lg text-slate-800 dark:text-slate-100">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2.5 flex-nowrap overflow-x-auto">
+                <h2 className="font-headline font-bold text-lg text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0">
                   Step 4: Assign Subjects to Bench Positions
                 </h2>
                 {isMultiSubjectMode && (
-                  <Badge className="bg-indigo-600 text-white text-[10px] font-bold tracking-wider uppercase px-2 py-0.5">
+                  <Badge className="bg-indigo-600 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-none shrink-0 whitespace-nowrap">
                     Mode 2: Sequential 4-Row System
                   </Badge>
                 )}
                 {!isMultiSubjectMode && (
-                  <Badge className="bg-[#1E2A5E] text-white text-[10px] font-bold tracking-wider uppercase px-2 py-0.5">
+                  <Badge className="bg-[#1E2A5E] text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-none shrink-0 whitespace-nowrap">
                     Mode 1: Standard Allocation
                   </Badge>
                 )}
@@ -2187,7 +2271,7 @@ function SeatingAllocationWizardContent() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {sortedSelectedSubjectIds.map((id, index) => {
                 const s = subjects.find((sb) => sb.id === id);
                 const count = studentsBySubject[id]?.length || 0;
@@ -2200,51 +2284,49 @@ function SeatingAllocationWizardContent() {
                         ? "3rd-Highest Strength"
                         : `#${index + 1} Strength`;
 
-                const rankBadgeClass =
-                  index === 0
-                    ? "bg-emerald-600 text-white font-bold"
-                    : index === 1
-                      ? "bg-indigo-600 text-white font-bold"
-                      : index === 2
-                        ? "bg-purple-600 text-white font-bold"
-                        : "bg-slate-200 text-slate-700 font-semibold";
-
                 const subColor = getSubjectColor(s?.name, allExamSubjectNames);
 
                 return (
                   <div
                     key={id}
-                    className="flex items-center justify-between gap-2 bg-white border p-2.5 rounded-lg shadow-3xs transition-all"
+                    className="flex flex-col justify-between gap-2.5 bg-white dark:bg-slate-900 border p-3 rounded-lg shadow-3xs transition-all min-w-0"
                     style={{ borderColor: subColor.borderCss }}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 shadow-3xs text-white"
-                        style={{ backgroundColor: subColor.accentHex }}
-                      >
-                        {index + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-headline font-bold text-xs truncate flex items-center gap-1.5" title={s?.name}>
-                          <span
-                            className="px-1.5 py-0.5 rounded text-[10px] font-bold border"
-                            style={{ backgroundColor: subColor.bgCss, color: subColor.textCss, borderColor: subColor.borderCss }}
-                          >
-                            {s?.name || 'Subject'}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 font-medium">
-                          {rankLabel} {s?.code ? `• ${s.code}` : ''}
-                        </div>
+                    {/* Top Row: Rank & Subject Name on Left, Student Count Badge on Right */}
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 shadow-3xs text-white"
+                          style={{ backgroundColor: subColor.accentHex }}
+                        >
+                          {index + 1}
+                        </span>
+                        <span
+                          className="px-2 py-0.5 rounded text-[11px] font-bold border truncate min-w-0"
+                          style={{ backgroundColor: subColor.bgCss, color: subColor.textCss, borderColor: subColor.borderCss }}
+                          title={s?.name || 'Subject'}
+                        >
+                          {s?.name || 'Subject'}
+                        </span>
                       </div>
+                      <Badge
+                        variant="secondary"
+                        className="font-mono text-[10.5px] font-bold py-0.5 px-2 shrink-0 border whitespace-nowrap"
+                        style={{ backgroundColor: subColor.bgCss, color: subColor.textCss, borderColor: subColor.borderCss }}
+                      >
+                        {count} {count === 1 ? 'student' : 'students'}
+                      </Badge>
                     </div>
-                    <Badge
-                      variant="secondary"
-                      className="font-mono text-[11px] font-bold py-0.5 px-2 shrink-0 border"
-                      style={{ backgroundColor: subColor.bgCss, color: subColor.textCss, borderColor: subColor.borderCss }}
-                    >
-                      {count} {count === 1 ? 'student' : 'students'}
-                    </Badge>
+
+                    {/* Bottom Row: Rank Label + Subject Code */}
+                    <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400 font-medium pt-1.5 border-t border-slate-100 dark:border-slate-800 min-w-0">
+                      <span className="truncate">{rankLabel}</span>
+                      {s?.code && (
+                        <span className="font-mono text-[10px] font-semibold text-slate-600 dark:text-slate-300 shrink-0 ml-1.5">
+                          Code: {s.code}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 );
               })}

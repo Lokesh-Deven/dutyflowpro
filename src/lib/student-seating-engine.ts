@@ -152,11 +152,15 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
       });
       const leftCap = leftCount * leftSeatsPerBench;
 
-      // Right benches capacity
+      // Right benches capacity (defaults to mirror left benches if not set)
       let rightSeatsPerBench = 0;
       (['SIDE_A', 'CENTER', 'SIDE_B'] as PositionSlot[]).forEach((pos) => {
         const sKey = pos === 'SIDE_A' ? 'sideA' : pos === 'CENTER' ? 'center' : 'sideB';
-        const sId = threeColumnConfig?.right?.[sKey] || (sKey !== 'center' ? threeColumnConfig?.rightSubjectId : '');
+        const sId =
+          threeColumnConfig?.right?.[sKey] ||
+          (sKey !== 'center' ? threeColumnConfig?.rightSubjectId : '') ||
+          threeColumnConfig?.left?.[sKey] ||
+          (sKey !== 'center' ? threeColumnConfig?.leftSubjectId : '');
         if (sId && sId !== 'VACANT' && sId !== 'NIL' && sId !== 'EMPTY') {
           rightSeatsPerBench++;
         }
@@ -332,11 +336,15 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         return { benchNumber, side, seats };
       }
 
-      // 2. Right Side Benches
+      // 2. Right Side Benches (defaults to mirror left benches if not set)
       if (side === 'RIGHT') {
         (['SIDE_A', 'CENTER', 'SIDE_B'] as PositionSlot[]).forEach((pos) => {
           const sKey = pos === 'SIDE_A' ? 'sideA' : pos === 'CENTER' ? 'center' : 'sideB';
-          const sId = threeColumnConfig?.right?.[sKey] || (sKey !== 'center' ? threeColumnConfig?.rightSubjectId : '');
+          const sId =
+            threeColumnConfig?.right?.[sKey] ||
+            (sKey !== 'center' ? threeColumnConfig?.rightSubjectId : '') ||
+            threeColumnConfig?.left?.[sKey] ||
+            (sKey !== 'center' ? threeColumnConfig?.leftSubjectId : '');
           const isVacant = !sId || sId === 'VACANT' || sId === 'NIL' || sId === 'EMPTY';
 
           if (isVacant) {
@@ -1191,7 +1199,11 @@ export function getRoomEffectiveCapacity(
     let rightSeatsPerBench = 0;
     (['SIDE_A', 'CENTER', 'SIDE_B'] as PositionSlot[]).forEach((pos) => {
       const sKey = pos === 'SIDE_A' ? 'sideA' : pos === 'CENTER' ? 'center' : 'sideB';
-      const sId = threeColumnConfig?.right?.[sKey] || (sKey !== 'center' ? threeColumnConfig?.rightSubjectId : '');
+      const sId =
+        threeColumnConfig?.right?.[sKey] ||
+        (sKey !== 'center' ? threeColumnConfig?.rightSubjectId : '') ||
+        threeColumnConfig?.left?.[sKey] ||
+        (sKey !== 'center' ? threeColumnConfig?.leftSubjectId : '');
       if (sId && sId !== 'VACANT' && sId !== 'NIL' && sId !== 'EMPTY') {
         rightSeatsPerBench++;
       }

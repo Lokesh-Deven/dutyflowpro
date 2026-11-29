@@ -45,6 +45,9 @@ export type RoomAllocationStatus = 'Pending' | 'Generated' | 'Locked';
 export type MasterRoom = {
   id: string;
   name: string;
+  capacity?: number;
+  totalBenches?: number;
+  source?: 'examination-rooms' | 'custom';
 };
 
 export type InvigilatorRoomDuty = {

@@ -26,6 +26,37 @@ export const DEFAULT_MASTER_ROOMS: MasterRoom[] = [
   { id: 'room-sem', name: 'Seminar Hall' },
 ];
 
+/**
+ * Maps SeatingMasterRoom objects from the Examination Rooms page into MasterRoom items.
+ * Preserves room order, maps roomNo to name, and attaches capacity & bench metadata.
+ */
+export function mapSeatingRoomsToMasterRooms(seatingRooms: any[]): MasterRoom[] {
+  if (!Array.isArray(seatingRooms) || seatingRooms.length === 0) return [];
+  const seen = new Set<string>();
+  const result: MasterRoom[] = [];
+
+  for (const sr of seatingRooms) {
+    if (!sr) continue;
+    const roomName = String(sr.roomNo || sr.name || '').trim();
+    if (!roomName) continue;
+    const lower = roomName.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      const cap = Number(sr.capacityTwo) || Number(sr.capacityThree) || (Number(sr.totalBenches) ? Number(sr.totalBenches) * 2 : undefined);
+      const benches = Number(sr.totalBenches) || (Number(sr.leftBenches) || 0) + (Number(sr.middleBenches) || 0) + (Number(sr.rightBenches) || 0);
+      result.push({
+        id: sr.id || `room-${roomName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        name: roomName,
+        capacity: cap || undefined,
+        totalBenches: benches || undefined,
+        source: 'examination-rooms',
+      });
+    }
+  }
+
+  return result;
+}
+
 export const DEFAULT_SIGNATORY: SignatoryInfo = {
   name: "",
   designation: "",
@@ -131,6 +162,7 @@ interface AllotmentContextType {
   addMasterRoom: (name: string) => void;
   updateMasterRoom: (id: string, name: string) => void;
   deleteMasterRoom: (id: string) => void;
+  syncMasterRoomsFromExaminationRooms: (explicitRooms?: any[]) => MasterRoom[];
   saveSessionRooms: (examId: string, rooms: string[]) => void;
   saveSessionAllocation: (examId: string, allocation: SessionRoomAllocation) => void;
   clearAllSessionAllocations: (allotmentId?: string) => void;
@@ -259,14 +291,55 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
         }
       } catch (_) { }
 
-      // Load user-scoped master rooms from localStorage
+      // Load user-scoped master rooms with Examination Rooms as primary source of truth
       try {
+        // 1. Recover configured rooms from Examination Rooms page
+        let seatingRoomsRaw = localStorage.getItem(`dutyflow_${userScope}_seating_rooms`);
+        if (!seatingRoomsRaw && userScope !== 'guest') {
+          seatingRoomsRaw = localStorage.getItem('dutyflow_guest_seating_rooms');
+        }
+
+        let parsedSeatingRooms: any[] | null = null;
+        if (seatingRoomsRaw) {
+          try {
+            const p = JSON.parse(seatingRoomsRaw);
+            if (Array.isArray(p) && p.length > 0) {
+              parsedSeatingRooms = p;
+            }
+          } catch (_) {}
+        }
+
         const storedRooms = localStorage.getItem(`dutyflow_${userScope}_master_rooms`);
+        let currentMasterRooms: MasterRoom[] | null = null;
         if (storedRooms) {
-          const parsed = JSON.parse(storedRooms);
-          if (Array.isArray(parsed) && isMounted) {
-            setMasterRooms(parsed);
+          try {
+            const parsed = JSON.parse(storedRooms);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              currentMasterRooms = parsed;
+            }
+          } catch (_) {}
+        }
+
+        // Auto-populate Master Rooms using rooms defined on Examination Rooms page
+        if (parsedSeatingRooms && parsedSeatingRooms.length > 0) {
+          const syncedFromSeating = mapSeatingRoomsToMasterRooms(parsedSeatingRooms);
+          let finalMasterRooms = syncedFromSeating;
+          if (currentMasterRooms && currentMasterRooms.length > 0) {
+            // Keep any non-default custom rooms previously entered
+            const isJustDefault = currentMasterRooms.length === DEFAULT_MASTER_ROOMS.length &&
+              currentMasterRooms.every((r, idx) => r.name === DEFAULT_MASTER_ROOMS[idx]?.name);
+            if (!isJustDefault) {
+              const seatingNames = new Set(syncedFromSeating.map(r => r.name.toLowerCase()));
+              const customExtras = currentMasterRooms.filter(r => !seatingNames.has(r.name.toLowerCase()));
+              finalMasterRooms = [...syncedFromSeating, ...customExtras];
+            }
           }
+          if (isMounted) {
+            setMasterRooms(finalMasterRooms);
+            localStorage.setItem(`dutyflow_${userScope}_master_rooms`, JSON.stringify(finalMasterRooms));
+          }
+        } else if (currentMasterRooms && isMounted) {
+          setMasterRooms(currentMasterRooms);
         } else if (userScope !== 'guest') {
           const guestRooms = localStorage.getItem('dutyflow_guest_master_rooms');
           if (guestRooms) {
@@ -280,7 +353,7 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
 
         if (userScope !== 'guest' && user?.id && isUUID(user.id)) {
           const metaRooms = (user as any)?.user_metadata?.invigilation_master_rooms;
-          if (Array.isArray(metaRooms) && metaRooms.length > 0 && isMounted) {
+          if (Array.isArray(metaRooms) && metaRooms.length > 0 && isMounted && (!parsedSeatingRooms || parsedSeatingRooms.length === 0)) {
             setMasterRooms(metaRooms);
             localStorage.setItem(`dutyflow_${userScope}_master_rooms`, JSON.stringify(metaRooms));
           }
@@ -1060,6 +1133,70 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     });
   }, [getStorageKey, user?.id]);
 
+  /**
+   * Auto-populates and synchronizes Master Rooms using rooms configured on the Examination Rooms page.
+   * Keeps Examination Rooms as the primary source of truth without requiring manual re-entry.
+   */
+  const syncMasterRoomsFromExaminationRooms = useCallback((explicitRooms?: any[]): MasterRoom[] => {
+    const scope = user?.id ? user.id : 'guest';
+    let sourceRooms = explicitRooms;
+
+    if (!sourceRooms || !Array.isArray(sourceRooms) || sourceRooms.length === 0) {
+      try {
+        const stored = localStorage.getItem(`dutyflow_${scope}_seating_rooms`) ||
+          localStorage.getItem('dutyflow_guest_seating_rooms');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            sourceRooms = parsed;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!sourceRooms || sourceRooms.length === 0) {
+      return masterRooms;
+    }
+
+    const synced = mapSeatingRoomsToMasterRooms(sourceRooms);
+    setMasterRooms(synced);
+
+    try {
+      localStorage.setItem(getStorageKey('master_rooms'), JSON.stringify(synced));
+      if (user?.id && isUUID(user.id)) {
+        supabase.auth.updateUser({ data: { invigilation_master_rooms: synced } }).catch(() => {});
+        syncUserWorkspaceToDatabase(user.id, { masterRooms: synced }).catch(() => {});
+      }
+    } catch (_) {}
+
+    return synced;
+  }, [user?.id, getStorageKey, masterRooms]);
+
+  // Real-time listener: Whenever Examination Rooms page modifies rooms, keep Master Rooms strictly synced
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleRoomsChanged = (e: any) => {
+      const detailRooms = e?.detail?.rooms;
+      if (Array.isArray(detailRooms) && detailRooms.length > 0) {
+        const synced = mapSeatingRoomsToMasterRooms(detailRooms);
+        setMasterRooms(synced);
+        const scope = user?.id ? user.id : 'guest';
+        try {
+          localStorage.setItem(`dutyflow_${scope}_master_rooms`, JSON.stringify(synced));
+          if (user?.id && isUUID(user.id)) {
+            syncUserWorkspaceToDatabase(user.id, { masterRooms: synced }).catch(() => {});
+          }
+        } catch (_) {}
+      }
+    };
+
+    window.addEventListener('dutyflow:examination-rooms-changed', handleRoomsChanged);
+    return () => {
+      window.removeEventListener('dutyflow:examination-rooms-changed', handleRoomsChanged);
+    };
+  }, [user?.id]);
+
   const saveSessionRooms = useCallback((examId: string, rooms: string[]) => {
     if (!activeAllotment) return;
     const currentAllocation: SessionRoomAllocation = activeAllotment.roomAllocations?.[examId] || {
@@ -1146,6 +1283,7 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
       addMasterRoom,
       updateMasterRoom,
       deleteMasterRoom,
+      syncMasterRoomsFromExaminationRooms,
       saveSessionRooms,
       saveSessionAllocation,
       clearAllSessionAllocations,

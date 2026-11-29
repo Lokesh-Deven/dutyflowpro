@@ -131,6 +131,34 @@ function normalizeRooms(rawRooms: SeatingMasterRoom[]): SeatingMasterRoom[] {
   });
 }
 
+/**
+ * Keeps Master Rooms (Room Allocations) synchronized with Examination Rooms as source of truth.
+ */
+function syncMasterRoomsToStorageAndEvent(rooms: SeatingMasterRoom[], scope: string) {
+  if (typeof window === 'undefined') return;
+  const synced = rooms.map((r) => {
+    const roomName = String(r.roomNo || '').trim();
+    const cap = Number(r.capacityTwo) || Number(r.capacityThree) || (Number(r.totalBenches) ? Number(r.totalBenches) * 2 : undefined);
+    const benches = Number(r.totalBenches) || (Number(r.leftBenches) || 0) + (Number(r.middleBenches) || 0) + (Number(r.rightBenches) || 0);
+    return {
+      id: r.id || `room-${roomName.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+      name: roomName,
+      capacity: cap || undefined,
+      totalBenches: benches || undefined,
+      source: 'examination-rooms' as const,
+    };
+  });
+  safeSetLocalStorage(`dutyflow_${scope}_master_rooms`, synced);
+  if (scope === 'guest') {
+    safeSetLocalStorage('dutyflow_guest_master_rooms', synced);
+  }
+  window.dispatchEvent(
+    new CustomEvent('dutyflow:examination-rooms-changed', {
+      detail: { rooms },
+    })
+  );
+}
+
 export const LEGACY_SAMPLE_SUBJECT_IDS = new Set(['subj-phy', 'subj-chem', 'subj-acc', 'subj-eng']);
 
 /**
@@ -318,7 +346,10 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
       }
 
       finalRooms = loadedRooms && loadedRooms.length > 0 ? normalizeRooms(loadedRooms) : DEFAULT_STUDENT_ROOMS;
-      if (isMounted) setRooms(finalRooms);
+      if (isMounted) {
+        setRooms(finalRooms);
+        syncMasterRoomsToStorageAndEvent(finalRooms, scope);
+      }
 
       // 2. Recover subjects across all storage keys
       finalSubjects = recoverAllLocalSubjects(scope);
@@ -443,12 +474,14 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
           setIsRoomsCloudSynced(true);
           safeSetLocalStorage(`dutyflow_${currentUserId}_seating_rooms`, normalized);
           idbSet(`dutyflow_${currentUserId}_seating_rooms`, normalized);
+          syncMasterRoomsToStorageAndEvent(normalized, currentUserId);
         } else if (cloudRooms && Array.isArray(cloudRooms) && cloudRooms.length > 0) {
           const normalized = normalizeRooms(cloudRooms);
           setRooms(normalized);
           setIsRoomsCloudSynced(true);
           safeSetLocalStorage(`dutyflow_${currentUserId}_seating_rooms`, normalized);
           idbSet(`dutyflow_${currentUserId}_seating_rooms`, normalized);
+          syncMasterRoomsToStorageAndEvent(normalized, currentUserId);
         }
 
         // 2. Restore Subjects from central database
@@ -550,6 +583,7 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
           setRooms(normalized);
           safeSetLocalStorage(`dutyflow_${user.id}_seating_rooms`, normalized);
           idbSet(`dutyflow_${user.id}_seating_rooms`, normalized);
+          syncMasterRoomsToStorageAndEvent(normalized, user.id);
         }
         if (ws?.subjects && Array.isArray(ws.subjects)) {
           const cleaned = ws.subjects.filter((s: StudentSubject) => !isLegacySampleSubject(s));
@@ -636,6 +670,7 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
     if (scope === 'guest') {
       safeSetLocalStorage('dutyflow_guest_seating_rooms', dataToSave);
     }
+    syncMasterRoomsToStorageAndEvent(dataToSave, scope);
 
     if (user?.id && isUUID(user.id)) {
       try {
@@ -697,6 +732,7 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
         if (scope === 'guest') {
           safeSetLocalStorage('dutyflow_guest_seating_rooms', updated);
         }
+        syncMasterRoomsToStorageAndEvent(updated, scope);
         if (user?.id && isUUID(user.id)) {
           syncUserWorkspaceToDatabase(user.id, { seatingRooms: updated }).catch(() => {});
           saveSeatingRoomsToCloud(updated, user.id).catch(() => {});
@@ -755,6 +791,7 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
         if (scope === 'guest') {
           safeSetLocalStorage('dutyflow_guest_seating_rooms', updated);
         }
+        syncMasterRoomsToStorageAndEvent(updated, scope);
         if (user?.id && isUUID(user.id)) {
           syncUserWorkspaceToDatabase(user.id, { seatingRooms: updated }).catch(() => {});
           saveSeatingRoomsToCloud(updated, user.id).catch(() => {});
@@ -779,6 +816,7 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
       if (scope === 'guest') {
         safeSetLocalStorage('dutyflow_guest_seating_rooms', updated);
       }
+      syncMasterRoomsToStorageAndEvent(updated, scope);
       if (user?.id && isUUID(user.id)) {
         syncUserWorkspaceToDatabase(user.id, { seatingRooms: updated }).catch(() => {});
         saveSeatingRoomsToCloud(updated, user.id).catch(() => {});
@@ -796,6 +834,7 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
     if (scope === 'guest') {
       safeSetLocalStorage('dutyflow_guest_seating_rooms', []);
     }
+    syncMasterRoomsToStorageAndEvent([], scope);
     if (user?.id && isUUID(user.id)) {
       syncUserWorkspaceToDatabase(user.id, { seatingRooms: [] }).catch(() => {});
       saveSeatingRoomsToCloud([], user.id).catch(() => {});

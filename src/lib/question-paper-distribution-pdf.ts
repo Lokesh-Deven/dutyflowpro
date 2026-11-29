@@ -116,7 +116,21 @@ export async function generateQuestionPaperDistributionPdf({
     const isMultiSubject = room.items.length > 1;
 
     room.items.forEach((item, index) => {
-      tableRows.push([
+      const isFirstOfSubject =
+        index === 0 || room.items[index - 1].subjectName !== item.subjectName;
+
+      let subjectSpan = 1;
+      if (isFirstOfSubject) {
+        for (let i = index + 1; i < room.items.length; i++) {
+          if (room.items[i].subjectName === item.subjectName) {
+            subjectSpan++;
+          } else {
+            break;
+          }
+        }
+      }
+
+      const rowData: any[] = [
         index === 0 ? room.roomNo : '', // Only print room name once per room block
         item.subjectName,
         item.section,
@@ -124,7 +138,18 @@ export async function generateQuestionPaperDistributionPdf({
         item.regNoTo,
         item.studentCount.toString(),
         item.questionPapersRequired.toString(),
-      ]);
+      ];
+
+      // Render total subject papers ONLY ONCE per subject within this room (row-spanned across its sections)
+      if (isFirstOfSubject) {
+        rowData.push({
+          content: (item.roomSubjectTotalPapers ?? item.questionPapersRequired).toString(),
+          rowSpan: subjectSpan,
+          styles: { halign: 'center', valign: 'middle', fontStyle: 'bold' },
+        });
+      }
+
+      tableRows.push(rowData);
     });
 
     // If multiple subjects in this room, add a subtotal row for the room
@@ -132,7 +157,7 @@ export async function generateQuestionPaperDistributionPdf({
       tableRows.push([
         {
           content: `${room.roomNo} Total: ${room.totalStudents} Students  →  ${room.totalQuestionPapers} Question Papers`,
-          colSpan: 7,
+          colSpan: 8,
           styles: {
             fontStyle: 'bold',
             halign: 'center',
@@ -149,7 +174,7 @@ export async function generateQuestionPaperDistributionPdf({
   tableRows.push([
     {
       content: `GRAND TOTAL: ${data.totalRooms} Rooms  |  ${data.totalStudents} Students  |  ${data.totalQuestionPapers} Question Papers Required`,
-      colSpan: 7,
+      colSpan: 8,
       styles: {
         fontStyle: 'bold',
         halign: 'center',
@@ -171,6 +196,7 @@ export async function generateQuestionPaperDistributionPdf({
         'Reg No. To',
         'Students',
         'Question Papers Required',
+        'Total Subject Papers (Room)',
       ],
     ],
     body: tableRows,
@@ -190,13 +216,14 @@ export async function generateQuestionPaperDistributionPdf({
       minCellHeight: 6,
     },
     columnStyles: {
-      0: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
-      1: { cellWidth: 46, halign: 'left', fontStyle: 'bold' },
-      2: { cellWidth: 18, halign: 'center' },
-      3: { cellWidth: 26, halign: 'center' },
-      4: { cellWidth: 26, halign: 'center' },
-      5: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
-      6: { cellWidth: 28, halign: 'center', fontStyle: 'bold' },
+      0: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 38, halign: 'left', fontStyle: 'bold' },
+      2: { cellWidth: 14, halign: 'center' },
+      3: { cellWidth: 24, halign: 'center' },
+      4: { cellWidth: 24, halign: 'center' },
+      5: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
+      6: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
+      7: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
     },
     margin: { left: leftMargin, right: rightMargin, bottom: 25 },
     didDrawPage: (dataHook: any) => {

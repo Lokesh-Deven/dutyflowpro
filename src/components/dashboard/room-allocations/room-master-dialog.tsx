@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import {
   Dialog,
   DialogContent,
@@ -13,8 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAllotment } from '@/lib/allotment-context';
+import { useStudentSeating } from '@/lib/student-seating-context';
 import { useToast } from '@/hooks/use-toast';
-import { DoorOpen, Plus, Pencil, Trash2, Check, X, Building2 } from 'lucide-react';
+import { DoorOpen, Plus, Pencil, Trash2, Check, X, Building2, RefreshCw, CheckCircle2, ExternalLink } from 'lucide-react';
 import { MasterRoom } from '@/lib/types';
 
 interface RoomMasterDialogProps {
@@ -23,12 +25,25 @@ interface RoomMasterDialogProps {
 }
 
 export function RoomMasterDialog({ open, onOpenChange }: RoomMasterDialogProps) {
-  const { masterRooms, addMasterRoom, updateMasterRoom, deleteMasterRoom } = useAllotment();
+  const { masterRooms, addMasterRoom, updateMasterRoom, deleteMasterRoom, syncMasterRoomsFromExaminationRooms } = useAllotment();
+  const { rooms: examinationRooms } = useStudentSeating();
   const { toast } = useToast();
 
   const [newRoomName, setNewRoomName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+
+  // Auto-sync on open if examinationRooms has data and masterRooms is out of sync or empty
+  useEffect(() => {
+    if (open && examinationRooms && examinationRooms.length > 0) {
+      const hasUnsynced = examinationRooms.some(
+        er => !masterRooms.some(mr => mr.name.toLowerCase() === String(er.roomNo || '').trim().toLowerCase())
+      );
+      if (hasUnsynced || masterRooms.length === 0) {
+        syncMasterRoomsFromExaminationRooms(examinationRooms);
+      }
+    }
+  }, [open, examinationRooms, masterRooms, syncMasterRoomsFromExaminationRooms]);
 
   const handleAddRoom = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -103,14 +118,62 @@ export function RoomMasterDialog({ open, onOpenChange }: RoomMasterDialogProps) 
                 Examination Rooms (Master List)
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Configure all possible examination rooms. Names accept numbers, letters, and text (e.g., 101, N102, Seminar Hall).
+                Master examination rooms for all examination sessions. Auto-synced with the Examination Rooms page as the source of truth.
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
+        {/* Source of Truth / Sync Banner */}
+        {examinationRooms && examinationRooms.length > 0 ? (
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="text-emerald-800 dark:text-emerald-300">
+                Synced with <strong>Examination Rooms</strong> ({examinationRooms.length} defined). Changes update here automatically.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  syncMasterRoomsFromExaminationRooms(examinationRooms);
+                  toast({
+                    title: "Re-synced with Examination Rooms",
+                    description: `Successfully synchronized ${examinationRooms.length} room(s) from Examination Rooms.`,
+                  });
+                }}
+                className="h-7 text-xs px-2.5 gap-1.5 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/50"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Re-sync
+              </Button>
+              <Link
+                href="/dashboard/student-seating/master-rooms"
+                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-medium"
+              >
+                <span>Rooms Page</span>
+                <ExternalLink className="w-3 h-3" />
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400">
+            <span>No examination rooms configured on the Examination Rooms page yet. Configure them there or add rooms manually below.</span>
+            <Link
+              href="/dashboard/student-seating/master-rooms"
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-medium shrink-0 ml-2"
+            >
+              <span>Open Rooms Page</span>
+              <ExternalLink className="w-3 h-3" />
+            </Link>
+          </div>
+        )}
+
         {/* Add Room Input Form */}
-        <form onSubmit={handleAddRoom} className="flex gap-2 pt-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+        <form onSubmit={handleAddRoom} className="flex gap-2 pt-2 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div className="flex-1">
             <Label htmlFor="room-name" className="sr-only">Room No. / Name</Label>
             <Input
@@ -137,14 +200,14 @@ export function RoomMasterDialog({ open, onOpenChange }: RoomMasterDialogProps) 
             <div className="py-12 text-center text-slate-400 dark:text-slate-500">
               <Building2 className="w-10 h-10 mx-auto mb-2 opacity-30" />
               <p className="text-sm font-medium">No rooms configured yet.</p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Add your examination rooms above to begin.</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Add your examination rooms above or configure them on the Examination Rooms page.</p>
             </div>
           ) : (
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800 sticky top-0 z-10">
                 <tr>
                   <th className="py-2.5 px-3 w-16 text-center">Sl No</th>
-                  <th className="py-2.5 px-4">Room No. / Name</th>
+                  <th className="py-2.5 px-4">Room No. / Details</th>
                   <th className="py-2.5 px-4 w-32 text-center">Action</th>
                 </tr>
               </thead>
@@ -187,7 +250,24 @@ export function RoomMasterDialog({ open, onOpenChange }: RoomMasterDialogProps) 
                             </Button>
                           </div>
                         ) : (
-                          <span>{room.name}</span>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-slate-900 dark:text-white">{room.name}</span>
+                            {room.totalBenches !== undefined && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                {room.totalBenches} benches
+                              </span>
+                            )}
+                            {room.capacity !== undefined && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-800/50">
+                                Cap: {room.capacity}
+                              </span>
+                            )}
+                            {room.source === 'examination-rooms' && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
+                                Synced
+                              </span>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="py-2.5 px-4 text-center">

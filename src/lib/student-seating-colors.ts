@@ -270,8 +270,8 @@ export function getSubjectColor(
 
   const selected = (knownSubjectNames && knownSubjectNames.length > 0)
     ? (knownSubjectNames.indexOf(subjectName) !== -1
-        ? SUBJECT_PALETTES[knownSubjectNames.indexOf(subjectName) % SUBJECT_PALETTES.length]
-        : null)
+      ? SUBJECT_PALETTES[knownSubjectNames.indexOf(subjectName) % SUBJECT_PALETTES.length]
+      : null)
     : null;
 
   if (selected) {
@@ -348,7 +348,7 @@ export function getClassBadgeStyle(classCode?: string | null): ClassBadgeStyle {
     };
   }
 
-  // 2. Explicit 2 PUC mappings -> Soft Emerald
+  // 2. Explicit 2 PUC mappings -> Soft Light Purple (#F6F2FF)
   if (
     clean.includes('2PUC') ||
     clean.includes('IIPUC') ||
@@ -358,11 +358,11 @@ export function getClassBadgeStyle(classCode?: string | null): ClassBadgeStyle {
     clean.includes('GRADE12')
   ) {
     return {
-      badgeClass: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200/90 dark:border-emerald-800/80 shadow-2xs font-bold',
-      dotColor: 'bg-emerald-500 dark:bg-emerald-400',
-      bgHex: '#ECFDF5',
-      textHex: '#065F46',
-      borderHex: '#A7F3D0',
+      badgeClass: 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 border-purple-200/90 dark:border-purple-800/80 shadow-2xs font-bold',
+      dotColor: 'bg-purple-500 dark:bg-purple-400',
+      bgHex: '#F6F2FF',
+      textHex: '#3B0764',
+      borderHex: '#DDD6FE',
     };
   }
 

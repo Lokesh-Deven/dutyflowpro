@@ -11,6 +11,7 @@ export interface RoomSubjectDistributionItem {
   regNoTo: string;
   studentCount: number;
   questionPapersRequired: number; // 1 Student = 1 Question Paper
+  roomSubjectTotalPapers: number; // Total papers required for this subject across all sections within this room
   studentRollNumbers: string[];
 }
 
@@ -135,6 +136,7 @@ export function generateQuestionPaperDistribution(
         regNoTo: regTo,
         studentCount: count,
         questionPapersRequired: papers,
+        roomSubjectTotalPapers: papers, // Initialized, refined below across all sections
         studentRollNumbers: group.students.map((s) => s.rollNo),
       });
 
@@ -150,6 +152,17 @@ export function generateQuestionPaperDistribution(
       subEntry.totalStudents += count;
       subEntry.totalPapers += papers;
       subEntry.rooms.add(formattedRoomTitle);
+    });
+
+    // Compute total question papers required per subject across all sections within this same room
+    const roomSubjectTotalMap = new Map<string, number>();
+    items.forEach((item) => {
+      const current = roomSubjectTotalMap.get(item.subjectName) || 0;
+      roomSubjectTotalMap.set(item.subjectName, current + item.questionPapersRequired);
+    });
+
+    items.forEach((item) => {
+      item.roomSubjectTotalPapers = roomSubjectTotalMap.get(item.subjectName) || item.questionPapersRequired;
     });
 
     // Sort items by subject name then section
@@ -317,6 +330,47 @@ export function createSampleSeatingAllocation(
     };
   });
 
+  // 5. Room 112: Multi-Section & Multi-Subject:
+  // Chemistry: 1A (12 students) + 1B (2 students) = 14 Total Chemistry Papers
+  // Economics: 1F (20 students) + 1G (8 students) = 28 Total Economics Papers
+  const room112Chem1A = Array.from({ length: 12 }, (_, i) => {
+    const num = 5001 + i;
+    return {
+      name: `Student ${num}`,
+      rollNo: num.toString(),
+      section: '1A',
+      subject: 'Chemistry',
+    };
+  });
+  const room112Chem1B = Array.from({ length: 2 }, (_, i) => {
+    const num = 5013 + i;
+    return {
+      name: `Student ${num}`,
+      rollNo: num.toString(),
+      section: '1B',
+      subject: 'Chemistry',
+    };
+  });
+  const room112Econ1F = Array.from({ length: 20 }, (_, i) => {
+    const num = 6001 + i;
+    return {
+      name: `Student ${num}`,
+      rollNo: num.toString(),
+      section: '1F',
+      subject: 'Economics',
+    };
+  });
+  const room112Econ1G = Array.from({ length: 8 }, (_, i) => {
+    const num = 6021 + i;
+    return {
+      name: `Student ${num}`,
+      rollNo: num.toString(),
+      section: '1G',
+      subject: 'Economics',
+    };
+  });
+  const room112Students = [...room112Chem1A, ...room112Chem1B, ...room112Econ1F, ...room112Econ1G];
+
   const roomPlans: RoomSeatingPlan[] = [
     {
       roomId: 'room-plan-101',
@@ -366,9 +420,21 @@ export function createSampleSeatingAllocation(
       status: 'Partial',
       benches: buildBenchSeats(room106Students),
     },
+    {
+      roomId: 'room-plan-112',
+      roomNo: '112',
+      leftBenches: 11,
+      rightBenches: 11,
+      totalBenches: 22,
+      capacity: 44,
+      allocatedCount: 42,
+      vacantCount: 2,
+      status: 'Partial',
+      benches: buildBenchSeats(room112Students),
+    },
   ];
 
-  const totalAllocated = 30 + 35 + 30 + 28; // 123 students
+  const totalAllocated = 30 + 35 + 30 + 28 + 42; // 165 students
 
   return {
     id: `alloc-sample-qp-${Date.now()}`,
@@ -379,25 +445,26 @@ export function createSampleSeatingAllocation(
       startTime: '09:00',
       endTime: '12:00',
     },
-    subjectIds: ['subj-eng', 'subj-kan', 'subj-eco', 'subj-mat'],
+    subjectIds: ['subj-eng', 'subj-kan', 'subj-eco', 'subj-mat', 'subj-chem'],
     pattern: '2_PER_BENCH',
     positionMapping: {
       SIDE_A: 'subj-eng',
       CENTER: '',
       SIDE_B: 'subj-eco',
     },
-    roomIds: ['room-plan-101', 'room-plan-102', 'room-plan-105', 'room-plan-106'],
+    roomIds: ['room-plan-101', 'room-plan-102', 'room-plan-105', 'room-plan-106', 'room-plan-112'],
     roomPlans,
     subjectStats: [
       { subjectId: 'subj-eng', subjectName: 'English', totalStudents: 48, allocatedCount: 48, status: 'Complete' },
       { subjectId: 'subj-kan', subjectName: 'Kannada', totalStudents: 35, allocatedCount: 35, status: 'Complete' },
-      { subjectId: 'subj-eco', subjectName: 'Economics', totalStudents: 12, allocatedCount: 12, status: 'Complete' },
+      { subjectId: 'subj-eco', subjectName: 'Economics', totalStudents: 40, allocatedCount: 40, status: 'Complete' },
       { subjectId: 'subj-mat', subjectName: 'Mathematics', totalStudents: 28, allocatedCount: 28, status: 'Complete' },
+      { subjectId: 'subj-chem', subjectName: 'Chemistry', totalStudents: 14, allocatedCount: 14, status: 'Complete' },
     ],
     summary: {
       totalStudents: totalAllocated,
-      totalRooms: 4,
-      totalCapacity: 160,
+      totalRooms: 5,
+      totalCapacity: 200,
       allocatedStudents: totalAllocated,
       vacantSeats: 37,
       unallocatedStudents: 0,
@@ -449,12 +516,16 @@ export function exportQuestionPaperDistributionExcel(data: QuestionPaperDistribu
     'Register No. To',
     'Students',
     'Question Papers Required',
+    'Total Subject Papers (Room)',
     'Total Papers for Room',
     'Superintendent / Invigilator Sign',
   ]);
 
   data.rooms.forEach((room) => {
     room.items.forEach((item, index) => {
+      const isFirstOfSubject =
+        index === 0 || room.items[index - 1].subjectName !== item.subjectName;
+
       sheetData.push([
         index === 0 ? room.roomNo : '',
         item.subjectName,
@@ -463,6 +534,7 @@ export function exportQuestionPaperDistributionExcel(data: QuestionPaperDistribu
         item.regNoTo,
         item.studentCount,
         item.questionPapersRequired,
+        isFirstOfSubject ? (item.roomSubjectTotalPapers ?? item.questionPapersRequired) : '',
         index === 0 ? room.totalQuestionPapers : '',
         '',
       ]);
@@ -480,6 +552,7 @@ export function exportQuestionPaperDistributionExcel(data: QuestionPaperDistribu
     data.totalStudents,
     data.totalQuestionPapers,
     data.totalQuestionPapers,
+    data.totalQuestionPapers,
     '',
   ]);
 
@@ -493,7 +566,8 @@ export function exportQuestionPaperDistributionExcel(data: QuestionPaperDistribu
     { wch: 18 }, // Reg From
     { wch: 18 }, // Reg To
     { wch: 12 }, // Students
-    { wch: 24 }, // QP Required
+    { wch: 24 }, // QP Required (Section)
+    { wch: 26 }, // Total Subject Papers (Room)
     { wch: 22 }, // Total for Room
     { wch: 30 }, // Sign
   ];

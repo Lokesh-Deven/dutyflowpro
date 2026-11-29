@@ -9,6 +9,7 @@ import { SeatingAllocationRecord } from '@/lib/student-seating-types';
 import { generateRoomSeatingPlanPdf, generateStudentSeatingIndexPdf } from '@/lib/student-seating-pdf-service';
 import { completeAllocationTo100Percent } from '@/lib/student-seating-engine';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
+import { formatAppDate, parseAppDate } from '@/lib/date-utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -230,6 +231,36 @@ function getAllocationClass(alloc: SeatingAllocationRecord): string {
   return 'All Classes';
 }
 
+/**
+ * Computes an exact sortable timestamp for an allocation using its examination date and start time.
+ */
+function getAllocationTimestamp(alloc: SeatingAllocationRecord): number {
+  const dateObj = parseAppDate(alloc.examination?.date) || (alloc.createdAt ? new Date(alloc.createdAt) : null);
+  if (!dateObj || isNaN(dateObj.getTime())) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+
+  // Construct date in local timezone to avoid off-by-one offsets
+  const ts = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0);
+
+  const timeStr = alloc.examination?.startTime?.trim();
+  if (timeStr) {
+    const match = timeStr.match(/^(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?/);
+    if (match) {
+      let hours = parseInt(match[1], 10);
+      const minutes = parseInt(match[2], 10);
+      const ampm = match[3]?.toUpperCase();
+
+      if (ampm === 'PM' && hours < 12) hours += 12;
+      if (ampm === 'AM' && hours === 12) hours = 0;
+
+      ts.setHours(hours, minutes, 0, 0);
+    }
+  }
+
+  return ts.getTime();
+}
+
 export default function AllocationHistoryPage() {
   const {
     allocations,
@@ -287,14 +318,19 @@ export default function AllocationHistoryPage() {
       groupsMap[title].allocations.push(alloc);
     }
 
-    // Sort allocations within each exam by date / createdAt descending
+    // Sort allocations within each exam chronologically by date and time (earliest first)
     const groups = Object.values(groupsMap);
     groups.forEach((g) => {
       g.allocations.sort((a, b) => {
-        const timeA = new Date(a.examination?.date || a.createdAt).getTime();
-        const timeB = new Date(b.examination?.date || b.createdAt).getTime();
-        return timeB - timeA;
+        return getAllocationTimestamp(a) - getAllocationTimestamp(b);
       });
+    });
+
+    // Also sort exam groups chronologically by their earliest allocation date and time (earliest first)
+    groups.sort((a, b) => {
+      const timeA = a.allocations.length > 0 ? getAllocationTimestamp(a.allocations[0]) : Number.MAX_SAFE_INTEGER;
+      const timeB = b.allocations.length > 0 ? getAllocationTimestamp(b.allocations[0]) : Number.MAX_SAFE_INTEGER;
+      return timeA - timeB;
     });
 
     // Optional filter by search query (matching Exam Title, Subjects, or Class)
@@ -619,7 +655,14 @@ export default function AllocationHistoryPage() {
             });
 
             const uniqueDates = Array.from(
-              new Set(group.allocations.map((a) => a.examination?.date).filter(Boolean))
+              new Set(
+                group.allocations
+                  .map((a) => {
+                    const d = parseAppDate(a.examination?.date);
+                    return d ? formatAppDate(d) : a.examination?.date;
+                  })
+                  .filter(Boolean)
+              )
             ) as string[];
 
             const isGroupFullyPublished = group.allocations.length > 0 && group.allocations.every((a) => a.isPublished);
@@ -726,42 +769,19 @@ export default function AllocationHistoryPage() {
                   </div>
                 </div>
 
-                {/* Allocated Rooms Showcase Bar */}
-                {sortedExamRooms.length > 0 && (
-                  <div className={cn("px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2", theme.roomSectionBg, theme.roomSectionBorder)}>
-                    <div className="flex items-center gap-2">
-                      <div className={cn("p-1 rounded-md", theme.iconBg, theme.iconColor)}>
-                        <DoorOpen className="w-3.5 h-3.5" />
-                      </div>
-                      <span className={cn("text-xs font-bold uppercase tracking-wider", theme.roomSectionTitle)}>
-                        Allocated Rooms ({sortedExamRooms.length})
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {sortedExamRooms.map((rm) => (
-                        <span
-                          key={rm.roomNo}
-                          className={cn("inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold border transition-colors", theme.roomPillClass)}
-                        >
-                          <span className="font-headline font-black">Room {rm.roomNo}</span>
-                          <span className={cn("text-[11px] font-semibold", theme.roomCapacityText)}>({rm.capacity} Seats)</span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 {/* Expanded Panel Table */}
                 {isOpen && (
                   <div className="overflow-x-auto animate-in fade-in-50 duration-150">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50/50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-bold uppercase text-[10px]">
-                          {/* Column 1: Subjects (Replaced Examination) */}
-                          <th className="py-3 px-4 min-w-[200px]">Subjects</th>
-                          {/* Column 2: Date & Time */}
+                          {/* Sl. No. */}
+                          <th className="py-3 px-3 text-center w-14">Sl. No.</th>
+                          {/* Column 1: Date & Time */}
                           <th className="py-3 px-3 min-w-[130px]">Date & Time</th>
-                          {/* Column 3: Class (Replaced Subjects) */}
+                          {/* Column 2: Subject */}
+                          <th className="py-3 px-4 min-w-[200px]">Subject</th>
+                          {/* Column 3: Class */}
                           <th className="py-3 px-3 min-w-[110px]">Class</th>
                           {/* Column 4: Students */}
                           <th className="py-3 px-3 text-center">Students</th>
@@ -778,29 +798,35 @@ export default function AllocationHistoryPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-medium text-slate-700 dark:text-slate-200">
-                        {group.allocations.map((alloc) => {
+                        {group.allocations.map((alloc, allocIdx) => {
                           const subjectNames = alloc.subjectStats.map((s) => s.subjectName).join(', ');
-                          const dateFormatted = alloc.examination?.date || '—';
+                          const parsedDate = parseAppDate(alloc.examination?.date);
+                          const dateFormatted = parsedDate ? formatAppDate(parsedDate) : alloc.examination?.date || '—';
                           const allocClass = getAllocationClass(alloc);
 
                           return (
                             <tr key={alloc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                              {/* 1st Column: Subjects */}
+                              {/* Sl. No. */}
+                              <td className="py-3 px-3 text-center font-bold text-slate-500 dark:text-slate-400">
+                                {allocIdx + 1}
+                              </td>
+
+                              {/* 1st Column: Date & Time */}
+                              <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
+                                <div className="font-semibold text-slate-800 dark:text-slate-100">{dateFormatted}</div>
+                                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">
+                                  {alloc.examination?.startTime || '09:00 AM'} –{' '}
+                                  {alloc.examination?.endTime || '12:00 PM'}
+                                </div>
+                              </td>
+
+                              {/* 2nd Column: Subject */}
                               <td className="py-3 px-4">
                                 <div className="font-headline font-black text-xs text-slate-900 dark:text-white">
                                   {subjectNames || 'General Subjects'}
                                 </div>
                                 <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">
                                   Pattern: {alloc.pattern ? alloc.pattern.replace(/_/g, ' ') : '3 PER BENCH'}
-                                </div>
-                              </td>
-
-                              {/* 2nd Column: Date & Time */}
-                              <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
-                                <div className="font-semibold text-slate-800 dark:text-slate-100">{dateFormatted}</div>
-                                <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-                                  {alloc.examination?.startTime || '09:00 AM'} –{' '}
-                                  {alloc.examination?.endTime || '12:00 PM'}
                                 </div>
                               </td>
 
@@ -889,7 +915,7 @@ export default function AllocationHistoryPage() {
 
                               {/* 8th Column: Created On */}
                               <td className="py-3 px-3 text-center text-slate-400 dark:text-slate-500 text-[11px]">
-                                {alloc.createdAt ? new Date(alloc.createdAt).toLocaleDateString() : '—'}
+                                {alloc.createdAt ? formatAppDate(parseAppDate(alloc.createdAt) || alloc.createdAt) : '—'}
                               </td>
 
                               {/* 9th Column: Actions */}

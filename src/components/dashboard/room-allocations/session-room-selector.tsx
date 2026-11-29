@@ -338,7 +338,7 @@ export function SessionRoomSelector({
               return (
                 <label
                   key={room.id}
-                  className={`flex items-center gap-2.5 p-3 rounded-lg border text-xs font-semibold cursor-pointer transition-all ${
+                  className={`flex items-start gap-2.5 p-3 rounded-lg border text-xs font-semibold cursor-pointer transition-all ${
                     isChecked
                       ? 'bg-indigo-50/80 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-800 text-[#1E2A5E] dark:text-indigo-200 shadow-xs'
                       : 'bg-white dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -348,9 +348,18 @@ export function SessionRoomSelector({
                     checked={isChecked}
                     onCheckedChange={() => handleToggleRoom(room.name)}
                     disabled={isLocked}
-                    className="data-[state=checked]:bg-[#1E2A5E] dark:data-[state=checked]:bg-indigo-600 data-[state=checked]:border-[#1E2A5E]"
+                    className="mt-0.5 data-[state=checked]:bg-[#1E2A5E] dark:data-[state=checked]:bg-indigo-600 data-[state=checked]:border-[#1E2A5E]"
                   />
-                  <span className="truncate">{room.name}</span>
+                  <div className="flex-1 min-w-0">
+                    <span className="truncate block font-bold text-slate-800 dark:text-white leading-tight">{room.name}</span>
+                    {(room.totalBenches !== undefined || room.capacity !== undefined) && (
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal block truncate mt-0.5">
+                        {room.totalBenches !== undefined ? `${room.totalBenches} benches` : ''}
+                        {room.totalBenches !== undefined && room.capacity !== undefined ? ' • ' : ''}
+                        {room.capacity !== undefined ? `Cap: ${room.capacity}` : ''}
+                      </span>
+                    )}
+                  </div>
                 </label>
               );
             })}

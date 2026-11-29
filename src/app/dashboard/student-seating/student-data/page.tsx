@@ -89,18 +89,18 @@ function getClassGroupTheme(rawClass: string): ClassGroupConfig {
   if (norm.includes('2PUC') || norm === '2' || norm.includes('IIPUC') || norm.includes('CLASS12') || norm.includes('12TH')) {
     return {
       className: '2 PUC',
-      cardBg: 'bg-[#F0FDF4] dark:bg-[#0b2419]',
-      cardBorder: 'border-[#A7F3D0] dark:border-[#134e38]',
-      cardAccent: 'bg-emerald-500',
-      badgeClass: 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700 font-extrabold',
-      badgeDot: 'bg-emerald-500',
-      bannerBg: 'bg-gradient-to-r from-emerald-50 via-teal-50/70 to-green-50/40 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-green-950/20',
-      bannerBorder: 'border-emerald-200/90 dark:border-emerald-800/60',
-      bannerText: 'text-emerald-950 dark:text-emerald-100',
-      bannerPill: 'bg-white/80 dark:bg-emerald-900/50 text-emerald-850 dark:text-emerald-200 border-emerald-200/90 dark:border-emerald-700',
-      bannerIconColor: 'text-emerald-600 dark:text-emerald-400',
-      metricBg: 'bg-white/80 dark:bg-slate-900/70 border-emerald-200/70 dark:border-emerald-800/40',
-      metricText: 'text-emerald-950 dark:text-emerald-200',
+      cardBg: 'bg-[#F6F2FF] dark:bg-[#150e24]',
+      cardBorder: 'border-[#DDD6FE] dark:border-[#3d2a63]',
+      cardAccent: 'bg-purple-500',
+      badgeClass: 'bg-purple-100 dark:bg-purple-900/70 text-purple-900 dark:text-purple-200 border-purple-300 dark:border-purple-700 font-extrabold',
+      badgeDot: 'bg-purple-500',
+      bannerBg: 'bg-gradient-to-r from-purple-50 via-violet-50/70 to-fuchsia-50/40 dark:from-purple-950/40 dark:via-violet-950/30 dark:to-fuchsia-950/20',
+      bannerBorder: 'border-purple-200/90 dark:border-purple-800/60',
+      bannerText: 'text-purple-950 dark:text-purple-100',
+      bannerPill: 'bg-white/80 dark:bg-purple-900/50 text-purple-900 dark:text-purple-200 border-purple-200/90 dark:border-purple-700',
+      bannerIconColor: 'text-purple-600 dark:text-purple-400',
+      metricBg: 'bg-white/80 dark:bg-slate-900/70 border-purple-200/70 dark:border-purple-800/40',
+      metricText: 'text-purple-950 dark:text-purple-200',
     };
   }
 
@@ -139,7 +139,105 @@ function getClassGroupTheme(rawClass: string): ClassGroupConfig {
   };
 }
 
+/**
+ * Deduplicates student records within a class segment (e.g. 1 PUC or 2 PUC).
+ * Accurately counts each unique student once across all subjects they are enrolled in,
+ * preventing double-counting up to 6 times across subjects while preserving per-subject counts.
+ */
+function calculateClassSegmentUniqueStudents(
+  subjectsInClass: StudentSubject[],
+  getSubjectStudents: (subjectId: string) => StudentRecord[]
+): { uniqueCount: number; totalEnrollments: number } {
+  // Map of normalized roll number -> array of students with that roll number
+  const rollMap = new Map<string, StudentRecord[]>();
+  // Set of unique keys for students without a roll number (e.g. Name + Section)
+  const noRollKeys = new Set<string>();
 
+  let totalEnrollments = 0;
+  let maxSingleSubjectCount = 0;
+
+  for (const subj of subjectsInClass) {
+    const list = getSubjectStudents(subj.id);
+    totalEnrollments += list.length;
+    if (list.length > maxSingleSubjectCount) {
+      maxSingleSubjectCount = list.length;
+    }
+
+    for (const st of list) {
+      const rawRoll = st.rollNo ? String(st.rollNo).trim() : '';
+      // Sanitize numeric roll numbers (e.g. '101.0' -> '101')
+      const cleanRoll = rawRoll.replace(/\.0$/, '').toUpperCase();
+      const cleanName = st.name ? String(st.name).trim().toLowerCase().replace(/\s+/g, ' ') : '';
+      const cleanSec = st.section ? String(st.section).trim().toUpperCase() : '';
+
+      if (cleanRoll) {
+        const existing = rollMap.get(cleanRoll);
+        if (!existing) {
+          rollMap.set(cleanRoll, [st]);
+        } else {
+          // Check if this student matches an existing record under this roll number
+          const isSameStudent = existing.some((prev) => {
+            const prevName = prev.name ? String(prev.name).trim().toLowerCase().replace(/\s+/g, ' ') : '';
+            const prevSec = prev.section ? String(prev.section).trim().toUpperCase() : '';
+
+            // 1. If sections are identical, it's definitely the same student
+            if (cleanSec && prevSec && cleanSec === prevSec) {
+              return true;
+            }
+
+            // 2. If names match or are closely related (e.g. "Ramesh" & "Ramesh Kumar" or exact match)
+            if (cleanName && prevName) {
+              if (
+                cleanName === prevName ||
+                cleanName.includes(prevName) ||
+                prevName.includes(cleanName)
+              ) {
+                return true;
+              }
+            }
+
+            // 3. If either section is empty, default ('A'), or generic class tag ('1 PUC' / '2 PUC')
+            const isGenericSecA = !cleanSec || cleanSec === 'A' || cleanSec.includes('PUC') || cleanSec === 'DEFAULT';
+            const isGenericSecB = !prevSec || prevSec === 'A' || prevSec.includes('PUC') || prevSec === 'DEFAULT';
+            if (isGenericSecA || isGenericSecB) {
+              return true;
+            }
+
+            // Otherwise, if sections are distinctly different (e.g. 'B' vs 'C') AND names are different,
+            // they are distinct students who share roll numbers across sections.
+            return false;
+          });
+
+          if (!isSameStudent) {
+            existing.push(st);
+          }
+        }
+      } else if (cleanName) {
+        // Fallback for students with blank roll number: deduplicate by Section + Name
+        const key = cleanSec ? `${cleanSec}_${cleanName}` : cleanName;
+        noRollKeys.add(key);
+      } else if (st.id) {
+        noRollKeys.add(st.id);
+      }
+    }
+  }
+
+  // Count total unique students from roll number groups + no-roll groups
+  let uniqueFromRolls = 0;
+  rollMap.forEach((students) => {
+    uniqueFromRolls += students.length;
+  });
+
+  let uniqueCount = uniqueFromRolls + noRollKeys.size;
+
+  // Safeguard floor: A class segment's unique student headcount can never be less
+  // than the single largest subject enrollment roster uploaded for that class
+  if (maxSingleSubjectCount > uniqueCount) {
+    uniqueCount = maxSingleSubjectCount;
+  }
+
+  return { uniqueCount, totalEnrollments };
+}
 
 export default function StudentDataPage() {
   const {
@@ -263,62 +361,38 @@ export default function StudentDataPage() {
       return a.localeCompare(b);
     });
 
-    return sortedKeys.map((cls) => ({
-      className: cls,
-      theme: getClassGroupTheme(cls),
-      subjects: groups[cls],
-    }));
+    return sortedKeys.map((cls) => {
+      const groupSubjects = groups[cls];
+      const { uniqueCount, totalEnrollments: groupEnrollments } = calculateClassSegmentUniqueStudents(
+        groupSubjects,
+        getSubjectStudents
+      );
+
+      return {
+        className: cls,
+        theme: getClassGroupTheme(cls),
+        subjects: groupSubjects,
+        uniqueStudentCount: uniqueCount,
+        totalEnrollments: groupEnrollments,
+      };
+    });
   }, [subjects, getSubjectStudents]);
 
-  // Calculate unique student count across all subjects (deduplicating by roll number / name / ID)
+  // Calculate unique student count and total enrollments aggregated across all class segments
   const { totalUniqueStudents, totalEnrollments } = useMemo(() => {
-    const uniqueKeys = new Set<string>();
-    let enrollments = 0;
+    let sumUnique = 0;
+    let sumEnrollments = 0;
 
-    for (const subj of subjects) {
-      const list = getSubjectStudents(subj.id);
-      enrollments += list.length;
-
-      for (const student of list) {
-        const roll = student.rollNo?.trim().toUpperCase();
-        const name = student.name?.trim().toLowerCase();
-        const section = student.section?.trim().toUpperCase();
-
-        // Primary deduplication: normalized roll number (and section if applicable)
-        let key = '';
-        if (roll) {
-          key = section ? `ROLL:${section}_${roll}` : `ROLL:${roll}`;
-        } else if (name) {
-          key = section ? `NAME:${section}_${name}` : `NAME:${name}`;
-        } else if (student.id) {
-          key = `ID:${student.id}`;
-        }
-
-        if (key) {
-          uniqueKeys.add(key);
-        }
-      }
-    }
-
-    // Fallback Logic:
-    let uniqueCount = uniqueKeys.size;
-    const englishSubj = subjects.find((s) => {
-      const lower = s.name.trim().toLowerCase();
-      return lower === 'english' || lower.includes('english');
-    });
-
-    if (englishSubj) {
-      const englishList = getSubjectStudents(englishSubj.id);
-      if (uniqueCount === 0 || englishList.length > uniqueCount) {
-        uniqueCount = englishList.length;
-      }
+    for (const group of groupedSubjects) {
+      sumUnique += group.uniqueStudentCount;
+      sumEnrollments += group.totalEnrollments;
     }
 
     return {
-      totalUniqueStudents: uniqueCount,
-      totalEnrollments: enrollments,
+      totalUniqueStudents: sumUnique,
+      totalEnrollments: sumEnrollments,
     };
-  }, [subjects, getSubjectStudents]);
+  }, [groupedSubjects]);
 
   const totalUploadedStudents = totalUniqueStudents;
 
@@ -495,10 +569,6 @@ export default function StudentDataPage() {
       ) : (
         <div className="space-y-8">
           {groupedSubjects.map((group) => {
-            const classTotalEnrollments = group.subjects.reduce(
-              (sum, s) => sum + getSubjectStudents(s.id).length,
-              0
-            );
             const classUploadedCount = group.subjects.filter(
               (s) => getSubjectStudents(s.id).length > 0
             ).length;
@@ -534,7 +604,9 @@ export default function StudentDataPage() {
                           </span>
                         </div>
                         <p className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-0.5">
-                          Subject strength cards and student allocations for {group.className}
+                          {group.uniqueStudentCount > 0
+                            ? `${group.uniqueStudentCount.toLocaleString()} unique student${group.uniqueStudentCount === 1 ? '' : 's'} across ${group.subjects.length} subject${group.subjects.length === 1 ? '' : 's'} for ${group.className}`
+                            : `Subject strength cards and student allocations for ${group.className}`}
                         </p>
                       </div>
                     </div>
@@ -547,8 +619,18 @@ export default function StudentDataPage() {
 
                       <span className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-bold shadow-2xs", group.theme.bannerPill)}>
                         <Users className="w-3.5 h-3.5" />
-                        <span>{classTotalEnrollments.toLocaleString()} Students</span>
+                        <span>{group.uniqueStudentCount.toLocaleString()} Students</span>
                       </span>
+
+                      {group.totalEnrollments > group.uniqueStudentCount && (
+                        <span
+                          className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold opacity-90 shadow-2xs", group.theme.bannerPill)}
+                          title={`Total student entries enrolled across all ${group.subjects.length} subjects in ${group.className}`}
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          <span>{group.totalEnrollments.toLocaleString()} Enrollments</span>
+                        </span>
+                      )}
 
                       <span className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-bold shadow-2xs", group.theme.bannerPill)}>
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -575,7 +657,7 @@ export default function StudentDataPage() {
                 </div>
 
                 {/* Subject Cards Grid with Uniform Light Pastel Background */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                   {group.subjects.map((subj) => {
                     const students = getSubjectStudents(subj.id);
                     const hasUploaded = students.length > 0;
@@ -584,7 +666,7 @@ export default function StudentDataPage() {
                       <div
                         key={subj.id}
                         className={cn(
-                          "relative rounded-xl p-5 border shadow-2xs transition-all flex flex-col justify-between space-y-4 overflow-hidden hover:shadow-md",
+                          "relative rounded-xl p-3.5 border shadow-2xs transition-all flex flex-col justify-between space-y-3 overflow-hidden hover:shadow-md",
                           group.theme.cardBg,
                           group.theme.cardBorder
                         )}
@@ -592,12 +674,12 @@ export default function StudentDataPage() {
                         {/* Top Accent Bar */}
                         <div className={cn("absolute top-0 left-0 right-0 h-1", group.theme.cardAccent)} />
 
-                        <div className="space-y-3 pt-0.5">
+                        <div className="space-y-2.5 pt-0.5">
                           {/* Top Row: Class Badge & Upload Status Badge */}
                           <div className="flex items-start justify-between gap-2">
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs shadow-2xs",
+                                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-bold shadow-3xs",
                                 group.theme.badgeClass
                               )}
                             >
@@ -609,8 +691,8 @@ export default function StudentDataPage() {
                               variant="outline"
                               className={
                                 hasUploaded
-                                  ? "bg-emerald-100/95 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700 text-[10px] font-bold shadow-2xs"
-                                  : "bg-amber-100/95 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 text-[10px] font-bold shadow-2xs"
+                                  ? "bg-emerald-100/95 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700 text-[9.5px] font-bold h-5 px-1.5 shadow-3xs shrink-0"
+                                  : "bg-amber-100/95 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 text-[9.5px] font-bold h-5 px-1.5 shadow-3xs shrink-0"
                               }
                             >
                               {hasUploaded ? "Uploaded" : "No Data"}
@@ -618,61 +700,64 @@ export default function StudentDataPage() {
                           </div>
 
                           {/* Subject Title */}
-                          <div>
-                            <h3 className="font-headline font-black text-lg text-slate-900 dark:text-white leading-tight">
+                          <div className="min-w-0">
+                            <h3
+                              className="font-headline font-bold text-base text-slate-900 dark:text-white leading-tight truncate"
+                              title={subj.name}
+                            >
                               {subj.name}
                             </h3>
                             {subj.code && subj.code !== group.className ? (
-                              <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 mt-0.5">
+                              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                                 Class / Code: {subj.code}
                               </p>
                             ) : null}
                           </div>
 
                           {/* Student Strength Metric Box */}
-                          <div className={cn("p-3 rounded-lg border flex items-center justify-between shadow-2xs", group.theme.metricBg)}>
-                            <div>
-                              <div className="text-[10px] text-slate-600 dark:text-slate-400 uppercase font-black tracking-wider">
+                          <div className={cn("p-2.5 rounded-lg border flex items-center justify-between shadow-3xs", group.theme.metricBg)}>
+                            <div className="min-w-0">
+                              <div className="text-[9.5px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider truncate">
                                 Student Strength
                               </div>
-                              <div className={cn("font-headline font-black text-2xl mt-0.5", group.theme.metricText)}>
-                                {students.length}{" "}
-                                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                              <div className={cn("font-headline font-black text-xl text-slate-900 dark:text-white flex items-baseline gap-1.5 mt-0.5", group.theme.metricText)}>
+                                <span>{students.length}</span>
+                                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
                                   {subj.expectedStudents > 0 ? `/ ${subj.expectedStudents} Exp.` : 'Students'}
                                 </span>
                               </div>
                             </div>
-                            <div className="p-2.5 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 text-indigo-700 dark:text-indigo-300 shadow-2xs">
-                              <BookOpen className="w-5 h-5" />
+                            <div className={cn("p-1.5 bg-white/90 dark:bg-slate-800/90 rounded-md border border-slate-200/80 dark:border-slate-700 shadow-3xs shrink-0 ml-2", group.theme.bannerIconColor)}>
+                              <BookOpen className="w-4 h-4" />
                             </div>
                           </div>
                         </div>
 
                         {/* Action Buttons */}
-                        <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5">
                             <Button
                               size="sm"
                               variant="outline"
                               onClick={() => setViewingSubject(subj)}
                               disabled={!hasUploaded}
-                              className="h-8 text-xs font-bold px-2.5 gap-1 bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 shadow-2xs"
+                              className="h-7 text-[11px] font-bold px-2 gap-1 bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 shadow-3xs"
                             >
-                              <Eye className="w-3.5 h-3.5" />
+                              <Eye className="w-3 h-3" />
                               View
                             </Button>
 
                             <Button
                               size="sm"
                               onClick={() => setUploadSubject(subj)}
-                              className="h-8 text-xs font-bold px-3 gap-1 bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white cursor-pointer shadow-xs"
+                              className="h-7 text-[11px] font-bold px-2.5 gap-1 bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white cursor-pointer shadow-3xs"
                             >
-                              <Upload className="w-3.5 h-3.5" />
+                              <Upload className="w-3 h-3" />
                               {hasUploaded ? "Re-upload" : "Upload"}
                             </Button>
                           </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-0.5">
                             <Button
                               size="icon"
                               variant="ghost"
@@ -682,10 +767,10 @@ export default function StudentDataPage() {
                                 setEditSubjCode(subj.code || (group.className.includes('Unassigned') ? '' : group.className));
                                 setEditSubjExpected(subj.expectedStudents > 0 ? String(subj.expectedStudents) : '');
                               }}
-                              className="h-8 w-8 text-slate-600 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-white/80 dark:hover:bg-slate-800/80"
+                              className="h-7 w-7 text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-white/80 dark:hover:bg-slate-800/80"
                               title="Edit Subject or Change Class"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil className="w-3 h-3" />
                             </Button>
 
                             <Button
@@ -697,10 +782,10 @@ export default function StudentDataPage() {
                                   toast({ title: "Subject Deleted", description: `Deleted ${subj.name}.` });
                                 }
                               }}
-                              className="h-8 w-8 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                              className="h-7 w-7 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                               title="Delete Subject"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3 h-3" />
                             </Button>
                           </div>
                         </div>
@@ -849,8 +934,8 @@ export default function StudentDataPage() {
                       className={cn(
                         "px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer",
                         newSubjCode.trim() === '2 PUC'
-                          ? "bg-emerald-600 text-white border-emerald-700 shadow-2xs"
-                          : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                          ? "bg-purple-600 text-white border-purple-700 shadow-2xs"
+                          : "bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100"
                       )}
                     >
                       2 PUC
@@ -1001,8 +1086,8 @@ export default function StudentDataPage() {
                       className={cn(
                         "px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer",
                         editSubjCode.trim() === '2 PUC'
-                          ? "bg-emerald-600 text-white border-emerald-700 shadow-2xs"
-                          : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                          ? "bg-purple-600 text-white border-purple-700 shadow-2xs"
+                          : "bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100"
                       )}
                     >
                       2 PUC

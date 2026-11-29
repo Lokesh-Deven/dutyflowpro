@@ -102,6 +102,7 @@ export interface ThreeColumnPatternConfig {
   left?: ThreeColumnBenchConfig;
   middle?: ThreeColumnBenchConfig;
   right?: ThreeColumnBenchConfig;
+  rightOverridden?: { sideA?: boolean; center?: boolean; sideB?: boolean };
 }
 
 export interface MultiSubjectConfig {

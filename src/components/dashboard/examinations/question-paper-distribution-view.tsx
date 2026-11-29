@@ -40,6 +40,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { useStudentSeating } from '@/lib/student-seating-context';
+import { SeatingAllocationRecord } from '@/lib/student-seating-types';
 import { useAllotment } from '@/lib/allotment-context';
 import { useAuth } from '@/lib/auth-context';
 import { useToast } from '@/hooks/use-toast';
@@ -50,12 +51,49 @@ import {
   QuestionPaperDistributionResult,
 } from '@/lib/question-paper-distribution-service';
 import { generateQuestionPaperDistributionPdf } from '@/lib/question-paper-distribution-pdf';
-import { formatAppDateWithDay, formatTimingRange12Hour } from '@/lib/date-utils';
+import { formatAppDate, formatAppDateWithDay, formatTimingRange12Hour, parseAppDate } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 
 interface QuestionPaperDistributionViewProps {
   isDialog?: boolean;
   onClose?: () => void;
+}
+
+/**
+ * Parses a 12-hour or 24-hour time string into minutes from midnight (0-1439).
+ * Supports formats like "09:30 AM", "9:30 AM", "2:00 PM", "14:30", "09.30 AM".
+ */
+function parseTimeToMinutes(timeStr?: string): number {
+  if (!timeStr) return 0;
+  const match = timeStr.trim().match(/(\d{1,2})[:.](\d{2})(?:\s*([AaPp][Mm]))?/);
+  if (!match) return 0;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = match[3]?.toUpperCase();
+
+  if (ampm === 'PM' && hours < 12) hours += 12;
+  if (ampm === 'AM' && hours === 12) hours = 0;
+
+  return hours * 60 + minutes;
+}
+
+/**
+ * Computes an exact sortable timestamp for an allocation using its examination date and start time.
+ * Chronologically sorts by exam date first (earliest date first) and exam start time second (earliest time first).
+ */
+function getAllocationSortTimestamp(alloc: SeatingAllocationRecord): number {
+  const dateObj = parseAppDate(alloc.examination?.date) || (alloc.createdAt ? new Date(alloc.createdAt) : null);
+  if (!dateObj || isNaN(dateObj.getTime())) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+
+  // Construct pure date in local timezone to avoid timezone offset shifts
+  const ts = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), 0, 0, 0, 0);
+
+  const startMinutes = parseTimeToMinutes(alloc.examination?.startTime);
+  ts.setMinutes(startMinutes);
+
+  return ts.getTime();
 }
 
 export function QuestionPaperDistributionView({
@@ -79,16 +117,36 @@ export function QuestionPaperDistributionView({
     (user?.user_metadata?.institution_name as string) ||
     'Institution Name';
 
+  // Chronologically sort all available allocations: exam date first (earliest first), exam time second (earliest first)
+  const sortedAllocations = useMemo(() => {
+    return [...allocations].sort((a, b) => {
+      const tsA = getAllocationSortTimestamp(a);
+      const tsB = getAllocationSortTimestamp(b);
+      if (tsA !== tsB) {
+        return tsA - tsB;
+      }
+      const endA = parseTimeToMinutes(a.examination?.endTime);
+      const endB = parseTimeToMinutes(b.examination?.endTime);
+      if (endA !== endB) {
+        return endA - endB;
+      }
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [allocations]);
+
   // Determine current active allocation to use
   const currentAllocation = useMemo(() => {
     if (selectedAllocationId) {
-      const found = allocations.find((a) => a.id === selectedAllocationId);
+      const found = sortedAllocations.find((a) => a.id === selectedAllocationId);
       if (found) return found;
     }
-    if (activeAllocation) return activeAllocation;
-    if (allocations.length > 0) return allocations[0];
+    if (activeAllocation) {
+      const found = sortedAllocations.find((a) => a.id === activeAllocation.id);
+      if (found) return found;
+    }
+    if (sortedAllocations.length > 0) return sortedAllocations[0];
     return null;
-  }, [allocations, activeAllocation, selectedAllocationId]);
+  }, [sortedAllocations, activeAllocation, selectedAllocationId]);
 
   // Compute question paper distribution result
   const distributionResult: QuestionPaperDistributionResult | null = useMemo(() => {
@@ -132,7 +190,7 @@ export function QuestionPaperDistributionView({
     setSelectedAllocationId(sample.id);
     toast({
       title: 'Sample Allocation Loaded',
-      description: 'Loaded question paper distribution data for Rooms 101, 102, 105 (multi-subject), and 106.',
+      description: 'Loaded question paper distribution data for Rooms 101, 102, 105, 106, and 112 (multi-section & multi-subject).',
     });
   };
 
@@ -290,72 +348,140 @@ export function QuestionPaperDistributionView({
           </div>
         )}
 
-        {/* Allocation Selector Bar */}
-        <div className="relative z-10 mt-4 pt-3.5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs text-indigo-100">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-indigo-300 font-semibold shrink-0">Active Seating Allocation:</span>
-            {allocations.length > 0 ? (
-              <Select
-                value={currentAllocation?.id || undefined}
-                onValueChange={(val) => {
-                  setSelectedAllocationId(val);
-                  const found = allocations.find((a) => a.id === val);
-                  if (found) {
-                    setActiveAllocation(found);
-                  }
-                }}
-              >
-                <SelectTrigger className="h-9 w-[320px] max-w-full bg-white/15 hover:bg-white/25 border-white/30 text-white text-xs rounded-xl font-medium focus:ring-2 focus:ring-sky-400/50 cursor-pointer shadow-sm transition-all flex items-center justify-between">
-                  <SelectValue placeholder="Select Seating Allocation" />
-                </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  sideOffset={6}
-                  className="bg-[#1b154b] text-white border-[#382d8c] shadow-2xl z-[100] max-h-80 w-[340px] max-w-[90vw] p-1.5 rounded-xl"
-                >
-                  {allocations.map((alloc) => {
-                    const examTitle = alloc.examination?.examName || alloc.name || 'Seating Allocation';
-                    const examDate = alloc.examination?.date || 'No Date';
-                    return (
-                      <SelectItem
-                        key={alloc.id}
-                        value={alloc.id}
-                        className="text-xs text-white/90 hover:text-white focus:bg-[#6342e8] focus:text-white cursor-pointer py-2.5 px-3 my-0.5 rounded-lg transition-colors border-b border-white/5 last:border-b-0"
-                      >
-                        <div className="flex flex-col gap-0.5 text-left pr-2">
-                          <span className="font-semibold text-white truncate max-w-[260px]">
-                            {examTitle}
-                          </span>
-                          <span className="text-[11px] text-indigo-200">
-                            Date: {examDate}
-                          </span>
-                        </div>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleLoadSample}
-                  className="h-8 bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 text-xs rounded-xl font-medium cursor-pointer shadow-sm transition-all"
-                >
-                  <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-300" />
-                  Load Sample Allocation
-                </Button>
-              </div>
-            )}
+        {/* Examination Session Selector Grid (5 per row) */}
+        <div className="relative z-10 mt-4 pt-3.5 border-t border-white/15 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5 font-headline">
+                <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                Select Examination Session ({sortedAllocations.length})
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-indigo-200/80">
+              <span className="hidden sm:inline">Click any session to view and export its room-wise question paper distribution</span>
+              <span className="flex items-center gap-1 text-emerald-300 font-semibold">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Live Synced
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <span className="flex items-center gap-1.5 text-emerald-300 font-semibold">
-              <CheckCircle2 className="h-4 w-4" />
-              Live Synced from Room Allocation
-            </span>
-          </div>
+          {sortedAllocations.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+              {sortedAllocations.map((alloc) => {
+                const isSelected = currentAllocation?.id === alloc.id;
+                const examDate = alloc.examination?.date;
+                const dateDisplay = examDate ? formatAppDate(examDate) : 'No Date';
+
+                const subjectNames =
+                  alloc.subjectStats && alloc.subjectStats.length > 0
+                    ? alloc.subjectStats.map((s) => s.subjectName).join(', ')
+                    : alloc.examination?.examName || alloc.name || 'Examination';
+
+                let timingStr = '';
+                if (alloc.examination?.startTime && alloc.examination?.endTime) {
+                  timingStr = formatTimingRange12Hour(alloc.examination.startTime, alloc.examination.endTime, '–');
+                } else if (alloc.examination?.startTime) {
+                  timingStr = alloc.examination.startTime;
+                } else {
+                  timingStr = 'Session Exam';
+                }
+
+                const totalPapers =
+                  alloc.summary?.totalStudents ??
+                  (alloc.subjectStats?.reduce((sum, s) => sum + (s.allocatedCount || s.totalStudents || 0), 0) ?? 0);
+
+                return (
+                  <button
+                    key={alloc.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAllocationId(alloc.id);
+                      setActiveAllocation(alloc);
+                    }}
+                    className={cn(
+                      "text-left p-2.5 rounded-xl border transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between gap-1.5 min-w-0 shadow-xs group",
+                      isSelected
+                        ? "bg-white text-slate-900 border-2 border-sky-400 shadow-md ring-2 ring-sky-400/40"
+                        : "bg-white/10 hover:bg-white/15 text-white border-white/20 hover:border-white/40"
+                    )}
+                  >
+                    {/* Top Accent Strip */}
+                    <div
+                      className={cn(
+                        "absolute top-0 left-0 right-0 h-1",
+                        isSelected ? "bg-sky-500" : "bg-white/20 group-hover:bg-white/40"
+                      )}
+                    />
+
+                    {/* Row 1: Date & Papers Count Badge */}
+                    <div className="flex items-start justify-between gap-1.5 pt-0.5">
+                      <span
+                        className={cn(
+                          "text-[11px] font-bold flex items-center gap-1 truncate",
+                          isSelected ? "text-indigo-700" : "text-sky-300"
+                        )}
+                      >
+                        <Calendar className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{dateDisplay}</span>
+                      </span>
+
+                      <Badge
+                        variant={isSelected ? "default" : "outline"}
+                        className={cn(
+                          "h-4 text-[9.5px] font-bold px-1.5 shrink-0 shadow-3xs",
+                          isSelected
+                            ? "bg-emerald-600 text-white border-transparent"
+                            : "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                        )}
+                      >
+                        {totalPapers} Papers
+                      </Badge>
+                    </div>
+
+                    {/* Row 2: Subject Title */}
+                    <div
+                      className={cn(
+                        "font-headline font-bold text-xs truncate leading-snug",
+                        isSelected ? "text-slate-900" : "text-white"
+                      )}
+                      title={subjectNames}
+                    >
+                      {subjectNames}
+                    </div>
+
+                    {/* Row 3: Timings */}
+                    <div
+                      className={cn(
+                        "flex items-center gap-1 text-[10px] font-medium truncate pt-1 border-t",
+                        isSelected
+                          ? "text-slate-500 border-slate-100"
+                          : "text-indigo-200/80 border-white/10"
+                      )}
+                    >
+                      <Clock className="w-2.5 h-2.5 shrink-0 opacity-80" />
+                      <span className="truncate">{timingStr}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-white/10 border border-white/15">
+              <span className="text-xs text-indigo-200">
+                No saved seating allocations found. Generate a seating allocation or load demonstration data.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleLoadSample}
+                className="h-8 bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/30 text-xs rounded-xl font-medium cursor-pointer shadow-sm transition-all shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-300" />
+                Load Sample Allocation
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -517,33 +643,36 @@ export function QuestionPaperDistributionView({
             <Table>
               <TableHeader>
                 <TableRow className="bg-[#f8f9fc] dark:bg-slate-800/60 hover:bg-[#f8f9fc] border-b border-slate-200/80 dark:border-slate-800">
-                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 w-32">
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 w-28">
                     Room
                   </TableHead>
                   <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Subject(s)
                   </TableHead>
-                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-24">
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-20">
                     Section
                   </TableHead>
-                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-40">
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-36">
                     Register No. From
                   </TableHead>
-                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-40">
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-36">
                     Register No. To
                   </TableHead>
-                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-28">
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-center w-24">
                     Students
                   </TableHead>
-                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-right w-48">
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-right w-44">
                     Question Papers Required
+                  </TableHead>
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-600 dark:text-slate-300 text-right w-48">
+                    Total Subject Papers (Room)
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredRooms.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-12 text-xs text-slate-500">
+                    <TableCell colSpan={8} className="text-center py-12 text-xs text-slate-500">
                       No matching rooms or subjects found for &quot;{searchQuery}&quot;.
                     </TableCell>
                   </TableRow>
@@ -553,70 +682,105 @@ export function QuestionPaperDistributionView({
 
                     return (
                       <React.Fragment key={room.roomNo}>
-                        {room.items.map((item, itemIdx) => (
-                          <TableRow
-                            key={item.id}
-                            className={cn(
-                              "transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40",
-                              itemIdx === 0 && isMultiSubject && "border-t border-slate-200/90 dark:border-slate-800"
-                            )}
-                          >
-                            {/* Room column */}
-                            <TableCell className="align-middle">
-                              {itemIdx === 0 ? (
-                                <div className="space-y-1">
-                                  <span className="font-bold text-sm text-slate-900 dark:text-white">
-                                    {room.roomNo}
-                                  </span>
-                                  {isMultiSubject && (
-                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4.5 bg-purple-50 text-[#6342e8] border-purple-200 block w-fit font-semibold">
-                                      {room.items.length} Subjects
-                                    </Badge>
-                                  )}
+                        {room.items.map((item, itemIdx) => {
+                          const isFirstOfSubject =
+                            itemIdx === 0 || room.items[itemIdx - 1].subjectName !== item.subjectName;
+
+                          let subjectSpan = 1;
+                          if (isFirstOfSubject) {
+                            for (let i = itemIdx + 1; i < room.items.length; i++) {
+                              if (room.items[i].subjectName === item.subjectName) {
+                                subjectSpan++;
+                              } else {
+                                break;
+                              }
+                            }
+                          }
+
+                          return (
+                            <TableRow
+                              key={item.id}
+                              className={cn(
+                                "transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40",
+                                itemIdx === 0 && isMultiSubject && "border-t border-slate-200/90 dark:border-slate-800"
+                              )}
+                            >
+                              {/* Room column */}
+                              <TableCell className="align-middle">
+                                {itemIdx === 0 ? (
+                                  <div className="space-y-1">
+                                    <span className="font-bold text-sm text-slate-900 dark:text-white">
+                                      {room.roomNo}
+                                    </span>
+                                    {isMultiSubject && (
+                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4.5 bg-purple-50 text-[#6342e8] border-purple-200 block w-fit font-semibold">
+                                        {room.items.length} Subjects
+                                      </Badge>
+                                    )}
+                                  </div>
+                                ) : null}
+                              </TableCell>
+
+                              {/* Subject */}
+                              <TableCell className="font-semibold text-xs text-slate-800 dark:text-slate-200">
+                                <div className="flex items-center gap-2">
+                                  <span className="h-2 w-2 rounded-full bg-[#6342e8]" />
+                                  <span>{item.subjectName}</span>
                                 </div>
+                              </TableCell>
+
+                              {/* Section */}
+                              <TableCell className="text-center font-medium text-xs text-slate-600 dark:text-slate-300">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold">
+                                  {item.section}
+                                </span>
+                              </TableCell>
+
+                              {/* Register No. From */}
+                              <TableCell className="text-center font-mono font-semibold text-xs text-slate-700 dark:text-slate-300">
+                                {item.regNoFrom}
+                              </TableCell>
+
+                              {/* Register No. To */}
+                              <TableCell className="text-center font-mono font-semibold text-xs text-slate-700 dark:text-slate-300">
+                                {item.regNoTo}
+                              </TableCell>
+
+                              {/* Students */}
+                              <TableCell className="text-center font-bold text-xs text-slate-900 dark:text-white">
+                                {item.studentCount}
+                              </TableCell>
+
+                              {/* Exact Question Papers Required (Section-level count) */}
+                              <TableCell className="text-right">
+                                <span className="inline-flex items-center justify-center min-w-10 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                  {item.questionPapersRequired}
+                                </span>
+                              </TableCell>
+
+                              {/* Total Question Papers for this Subject across all sections in this Room (Single entry per subject) */}
+                              {isFirstOfSubject ? (
+                                <TableCell
+                                  rowSpan={subjectSpan}
+                                  className="text-right align-middle bg-indigo-50/25 dark:bg-indigo-950/20 border-l border-slate-200/60 dark:border-slate-800/60"
+                                >
+                                  <div className="flex flex-col items-end justify-center py-1">
+                                    <span className="inline-flex items-center justify-center min-w-10 px-2.5 py-1 rounded-full text-xs font-black bg-indigo-100/90 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300/80 dark:border-indigo-800 shadow-2xs">
+                                      {item.roomSubjectTotalPapers ?? item.questionPapersRequired}
+                                    </span>
+                                    {subjectSpan > 1 && (
+                                      <span className="text-[9.5px] text-indigo-600 dark:text-indigo-400 font-medium leading-tight mt-1 whitespace-nowrap">
+                                        Across {subjectSpan} sections
+                                      </span>
+                                    )}
+                                  </div>
+                                </TableCell>
                               ) : null}
-                            </TableCell>
+                            </TableRow>
+                          );
+                        })}
 
-                            {/* Subject */}
-                            <TableCell className="font-semibold text-xs text-slate-800 dark:text-slate-200">
-                              <div className="flex items-center gap-2">
-                                <span className="h-2 w-2 rounded-full bg-[#6342e8]" />
-                                <span>{item.subjectName}</span>
-                              </div>
-                            </TableCell>
-
-                            {/* Section */}
-                            <TableCell className="text-center font-medium text-xs text-slate-600 dark:text-slate-300">
-                              <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold">
-                                {item.section}
-                              </span>
-                            </TableCell>
-
-                            {/* Register No. From */}
-                            <TableCell className="text-center font-mono font-semibold text-xs text-slate-700 dark:text-slate-300">
-                              {item.regNoFrom}
-                            </TableCell>
-
-                            {/* Register No. To */}
-                            <TableCell className="text-center font-mono font-semibold text-xs text-slate-700 dark:text-slate-300">
-                              {item.regNoTo}
-                            </TableCell>
-
-                            {/* Students */}
-                            <TableCell className="text-center font-bold text-xs text-slate-900 dark:text-white">
-                              {item.studentCount}
-                            </TableCell>
-
-                            {/* Exact Question Papers Required */}
-                            <TableCell className="text-right">
-                              <span className="inline-flex items-center justify-center min-w-10 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                {item.questionPapersRequired}
-                              </span>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-
-                        {/* Subtotal Row for Rooms with Multiple Subjects (e.g. Room 105: English 18 + Economics 12 = Total 30) */}
+                        {/* Subtotal Row for Rooms with Multiple Subjects (e.g. Room 105 or Room 112) */}
                         {isMultiSubject && (
                           <TableRow className="bg-purple-50/40 dark:bg-purple-950/20 border-b-2 border-slate-200 dark:border-slate-800">
                             <TableCell colSpan={5} className="py-2.5 text-right font-bold text-xs text-[#6342e8] dark:text-purple-300 uppercase tracking-wide">
@@ -628,6 +792,11 @@ export function QuestionPaperDistributionView({
                             <TableCell className="py-2.5 text-right font-black text-xs text-emerald-700 dark:text-emerald-400">
                               <span className="px-2.5 py-1 rounded-md bg-emerald-100/70 dark:bg-emerald-950 border border-emerald-300/60 dark:border-emerald-800 shadow-sm">
                                 {room.totalQuestionPapers} Papers Total
+                              </span>
+                            </TableCell>
+                            <TableCell className="py-2.5 text-right font-black text-xs text-indigo-700 dark:text-indigo-400">
+                              <span className="px-2.5 py-1 rounded-md bg-indigo-100/70 dark:bg-indigo-950 border border-indigo-300/60 dark:border-indigo-800 shadow-sm">
+                                {room.totalQuestionPapers} Room Total
                               </span>
                             </TableCell>
                           </TableRow>
@@ -649,6 +818,9 @@ export function QuestionPaperDistributionView({
                       {filteredRooms.reduce((sum, r) => sum + r.totalStudents, 0)}
                     </TableCell>
                     <TableCell className="text-right font-extrabold text-sm text-emerald-600 dark:text-emerald-400">
+                      {filteredRooms.reduce((sum, r) => sum + r.totalQuestionPapers, 0)} Papers
+                    </TableCell>
+                    <TableCell className="text-right font-extrabold text-sm text-indigo-600 dark:text-indigo-400">
                       {filteredRooms.reduce((sum, r) => sum + r.totalQuestionPapers, 0)} Papers Total
                     </TableCell>
                   </TableRow>

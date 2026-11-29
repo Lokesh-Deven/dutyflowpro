@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useAllotment } from '@/lib/allotment-context';
@@ -54,6 +54,7 @@ import {
 import { formatAppDate } from '@/lib/date-utils';
 import { Examination } from '@/lib/types';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
+import { useStudentSeating } from '@/lib/student-seating-context';
 
 export default function RoomAllocationsPage() {
   const { user, profile, isApproved } = useAuth();
@@ -65,10 +66,12 @@ export default function RoomAllocationsPage() {
     setActiveAllotment,
     updateSavedAllotment,
     masterRooms,
+    syncMasterRoomsFromExaminationRooms,
     signatory,
     pdfPaletteId,
     clearAllSessionAllocations,
   } = useAllotment();
+  const { rooms: seatingRooms } = useStudentSeating();
 
   const [isMasterRoomsOpen, setIsMasterRoomsOpen] = useState(false);
   const [isMasterAllocationsOpen, setIsMasterAllocationsOpen] = useState(false);
@@ -76,6 +79,18 @@ export default function RoomAllocationsPage() {
   const [selectedExamId, setSelectedExamId] = useState<string | null>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const allocationSectionRef = useRef<HTMLDivElement>(null);
+
+  // Auto-sync Master Rooms from Examination Rooms (Source of Truth)
+  useEffect(() => {
+    if (seatingRooms && seatingRooms.length > 0) {
+      const hasUnsynced = seatingRooms.some(
+        (sr) => !masterRooms.some((mr) => mr.name.toLowerCase() === String(sr.roomNo || '').trim().toLowerCase())
+      );
+      if (hasUnsynced || masterRooms.length === 0) {
+        syncMasterRoomsFromExaminationRooms(seatingRooms);
+      }
+    }
+  }, [seatingRooms, masterRooms, syncMasterRoomsFromExaminationRooms]);
 
   const institutionName =
     (profile?.institution_name && profile.institution_name !== 'Guest Profile'
@@ -314,6 +329,12 @@ export default function RoomAllocationsPage() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {seatingRooms && seatingRooms.length > 0 && (
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Synced with Examination Rooms ({seatingRooms.length})</span>
+            </div>
+          )}
           <Button
             onClick={() => setIsMasterRoomsOpen(true)}
             className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 gap-2 shadow-xs"
