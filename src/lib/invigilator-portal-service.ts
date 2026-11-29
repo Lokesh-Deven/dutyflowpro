@@ -55,6 +55,87 @@ function saveStoredPins(pins: Record<string, InvigilatorPinRecord>) {
 }
 
 /**
+ * Fetches invigilator directory and allotment data from the cloud sync API.
+ * Populates localStorage so subsequent calls to findInvigilatorByIdentifier
+ * and getInvigilatorDuties work seamlessly.
+ */
+export async function syncInvigilatorPortalFromCloud(
+  institutionCode: string,
+  institutionId?: string,
+  identifier?: string
+): Promise<{
+  success: boolean;
+  invigilator?: any;
+  invigilatorDirectory?: any[];
+  savedAllotments?: any[];
+  institutionId?: string;
+  institutionCode?: string;
+  institutionName?: string;
+  error?: string;
+}> {
+  try {
+    const params = new URLSearchParams({
+      institutionCode: (institutionCode || '').trim(),
+      institutionId: (institutionId || '').trim(),
+      identifier: (identifier || '').trim(),
+      _t: String(Date.now()),
+    });
+
+    const res = await fetch(`/api/invigilator-portal/sync?${params.toString()}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+      },
+    });
+
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success) {
+        const effInstId = json.institutionId || institutionId || 'guest-session';
+
+        // Cache invigilator directory to localStorage for instant future lookups
+        if (Array.isArray(json.invigilatorDirectory) && json.invigilatorDirectory.length > 0 && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(
+              `dutyflow_${effInstId}_invigilator_directory`,
+              JSON.stringify(json.invigilatorDirectory)
+            );
+          } catch (_) {}
+        }
+
+        // Cache saved allotments to localStorage for duty lookups
+        if (Array.isArray(json.savedAllotments) && json.savedAllotments.length > 0 && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(
+              `dutyflow_${effInstId}_saved_allotments`,
+              JSON.stringify(json.savedAllotments)
+            );
+          } catch (_) {}
+        }
+
+        return {
+          success: true,
+          invigilator: json.matchedInvigilator || null,
+          invigilatorDirectory: json.invigilatorDirectory || [],
+          savedAllotments: json.savedAllotments || [],
+          institutionId: json.institutionId,
+          institutionCode: json.institutionCode,
+          institutionName: json.institutionName,
+        };
+      }
+    }
+  } catch (err: any) {
+    console.warn('Invigilator portal cloud sync notice:', err);
+  }
+
+  return {
+    success: false,
+    error: 'Could not connect to synchronization service.',
+  };
+}
+
+/**
  * Finds invigilator record strictly within the specified institution.
  * Never searches or leaks across other institutions.
  */
@@ -74,6 +155,9 @@ export function findInvigilatorByIdentifier(
       ];
       if (institutionId === 'guest-session') {
         keysToCheck.push('dutyflow_guest_invigilator_directory');
+      } else {
+        // Also check guest-session scope since admin may have used guest mode
+        keysToCheck.push('dutyflow_guest-session_invigilator_directory', 'dutyflow_guest_invigilator_directory');
       }
 
       for (const key of keysToCheck) {
@@ -100,6 +184,8 @@ export function findInvigilatorByIdentifier(
       ];
       if (institutionId === 'guest-session') {
         allotKeysToCheck.push('dutyflow_guest_saved_allotments');
+      } else {
+        allotKeysToCheck.push('dutyflow_guest-session_saved_allotments', 'dutyflow_guest_saved_allotments');
       }
 
       for (const k of allotKeysToCheck) {
@@ -183,7 +269,26 @@ export async function authenticateInvigilator(
   }
 
   // 2. Locate Invigilator STRICTLY within that institution's ecosystem
-  const record = findInvigilatorByIdentifier(cleanId, inst.institutionId);
+  let record = findInvigilatorByIdentifier(cleanId, inst.institutionId);
+
+  // 2b. Cloud sync fallback: fetch from server if not found locally (new device / mobile)
+  if (!record) {
+    const cloudRes = await syncInvigilatorPortalFromCloud(
+      inst.institutionCode,
+      inst.institutionId,
+      cleanId
+    );
+    if (cloudRes.success) {
+      // Cloud sync has populated localStorage — retry local lookup
+      record = findInvigilatorByIdentifier(cleanId, inst.institutionId);
+
+      // If still not found but cloud returned a matched invigilator, use it directly
+      if (!record && cloudRes.invigilator) {
+        record = { invigilator: cloudRes.invigilator, source: 'cloud' };
+      }
+    }
+  }
+
   if (!record) {
     return {
       success: false,
@@ -407,9 +512,14 @@ export function getInvigilatorDuties(
   try {
     const allotKeysToCheck = [`dutyflow_${institutionId}_saved_allotments`];
     const allocKeysToCheck = [`dutyflow_${institutionId}_seating_allocations`];
+    // Also check guest-session keys as admin may have used guest mode
     if (institutionId === 'guest-session') {
       allotKeysToCheck.push('dutyflow_guest_saved_allotments');
       allocKeysToCheck.push('dutyflow_guest_seating_allocations');
+    } else {
+      // Cross-check: data might be under guest-session if admin used guest mode
+      allotKeysToCheck.push('dutyflow_guest-session_saved_allotments', 'dutyflow_guest_saved_allotments');
+      allocKeysToCheck.push('dutyflow_guest-session_seating_allocations', 'dutyflow_guest_seating_allocations');
     }
 
     for (const key of allotKeysToCheck) {

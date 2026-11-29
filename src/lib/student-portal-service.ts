@@ -111,11 +111,17 @@ export function findStudentRecordByRegisterNumber(
 
   if (institutionId === 'guest-session' || institutionId === 'guest') {
     scopedKeys.push('dutyflow_guest_seating_students', 'dutyflow_guest_seating_subjects');
+  } else {
+    // Also check guest-session scope since admin may have used guest mode
+    scopedKeys.push('dutyflow_guest-session_seating_students', 'dutyflow_guest-session_seating_subjects');
+    scopedKeys.push('dutyflow_guest_seating_students', 'dutyflow_guest_seating_subjects');
   }
 
   try {
     const rawStudents = localStorage.getItem(`dutyflow_${institutionId}_seating_students`)
-      || (institutionId === 'guest-session' || institutionId === 'guest' ? localStorage.getItem('dutyflow_guest_seating_students') : null);
+      || (institutionId === 'guest-session' || institutionId === 'guest' ? localStorage.getItem('dutyflow_guest_seating_students') : null)
+      || localStorage.getItem('dutyflow_guest-session_seating_students')
+      || localStorage.getItem('dutyflow_guest_seating_students');
     if (rawStudents) {
       const parsed = JSON.parse(rawStudents);
       if (parsed && typeof parsed === 'object') {
@@ -128,7 +134,9 @@ export function findStudentRecordByRegisterNumber(
     }
 
     const rawSubjects = localStorage.getItem(`dutyflow_${institutionId}_seating_subjects`)
-      || (institutionId === 'guest-session' || institutionId === 'guest' ? localStorage.getItem('dutyflow_guest_seating_subjects') : null);
+      || (institutionId === 'guest-session' || institutionId === 'guest' ? localStorage.getItem('dutyflow_guest_seating_subjects') : null)
+      || localStorage.getItem('dutyflow_guest-session_seating_subjects')
+      || localStorage.getItem('dutyflow_guest_seating_subjects');
     if (rawSubjects) {
       const parsed = JSON.parse(rawSubjects);
       if (Array.isArray(parsed) && parsed.length > 0) {

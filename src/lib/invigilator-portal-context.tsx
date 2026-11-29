@@ -19,6 +19,7 @@ import {
   authenticateInvigilator,
   changeInvigilatorPin,
   getInvigilatorDuties,
+  syncInvigilatorPortalFromCloud,
 } from './invigilator-portal-service';
 
 interface InvigilatorPortalContextType {
@@ -80,6 +81,28 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
         const todayPending = allDuties.find((d) => d.isToday && !d.attendanceSubmitted);
         return todayPending || allDuties[0] || null;
       });
+
+      // If no duties found locally, attempt cloud sync to populate localStorage
+      if (allDuties.length === 0) {
+        syncInvigilatorPortalFromCloud(
+          cur.institutionCode || '001',
+          cur.institutionId,
+          cur.email || cur.mobile
+        ).then((res) => {
+          if (res.success) {
+            // Retry after cloud sync has populated localStorage
+            const retryDuties = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
+            if (retryDuties.length > 0) {
+              setDuties(retryDuties);
+              setActiveDuty((prev) => {
+                if (prev) return prev;
+                const todayPending = retryDuties.find((d) => d.isToday && !d.attendanceSubmitted);
+                return todayPending || retryDuties[0] || null;
+              });
+            }
+          }
+        }).catch(() => {});
+      }
     } else {
       setDuties([]);
       setActiveDuty(null);
@@ -111,7 +134,21 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
     const res = await authenticateInvigilator(institutionCode, identifier, pin);
     if (res.success && res.session) {
       setSessionState(res.session);
-      const allDuties = getInvigilatorDuties(res.session.invigilatorId, res.session.name, res.session.institutionId);
+      let allDuties = getInvigilatorDuties(res.session.invigilatorId, res.session.name, res.session.institutionId);
+
+      // If no duties found locally after auth, cloud sync should have already populated localStorage
+      // but retry once more just in case
+      if (allDuties.length === 0) {
+        try {
+          await syncInvigilatorPortalFromCloud(
+            res.session.institutionCode || '001',
+            res.session.institutionId,
+            identifier
+          );
+          allDuties = getInvigilatorDuties(res.session.invigilatorId, res.session.name, res.session.institutionId);
+        } catch (_) {}
+      }
+
       setDuties(allDuties);
       const todayPending = allDuties.find((d) => d.isToday && !d.attendanceSubmitted);
       setActiveDuty(todayPending || allDuties[0] || null);
@@ -137,7 +174,23 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
     if (!session?.invigilatorId) return;
     const allDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
     setDuties(allDuties);
-  }, [session?.invigilatorId, session?.name, session?.institutionId]);
+
+    // Also trigger background cloud sync to pick up any new assignments
+    if (allDuties.length === 0 || true) {
+      syncInvigilatorPortalFromCloud(
+        session.institutionCode || '001',
+        session.institutionId,
+        session.email || session.mobile
+      ).then((res) => {
+        if (res.success) {
+          const retryDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
+          if (retryDuties.length > allDuties.length) {
+            setDuties(retryDuties);
+          }
+        }
+      }).catch(() => {});
+    }
+  }, [session?.invigilatorId, session?.name, session?.institutionId, session?.institutionCode, session?.email, session?.mobile]);
 
   const todayDuties = duties.filter((d) => d.isToday);
   const historyDuties = duties.filter((d) => d.isPast || d.attendanceSubmitted);

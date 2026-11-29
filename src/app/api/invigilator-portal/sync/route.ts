@@ -1,0 +1,258 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { supabase } from '@/lib/supabase';
+import {
+  getInvigilatorDataServer,
+  saveInvigilatorDataServer,
+} from '@/lib/server-published-store';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+const NO_CACHE_HEADERS = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+  'Pragma': 'no-cache',
+  'Expires': '0',
+};
+
+function normalizeIdentifier(id: string): string {
+  return (id || '').trim().toLowerCase();
+}
+
+/**
+ * GET /api/invigilator-portal/sync
+ *
+ * Resolves institution by code, then returns the invigilator directory,
+ * saved allotments (with room-invigilator assignments), and published
+ * seating allocations from the shared server store + Supabase fallback.
+ *
+ * Query params:
+ *   institutionCode - 3-digit code (e.g. '001')
+ *   institutionId   - optional UUID
+ *   identifier      - email or mobile of the invigilator
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const institutionCode = (searchParams.get('institutionCode') || '').trim();
+    const institutionIdParam = (searchParams.get('institutionId') || '').trim();
+    const identifier = (searchParams.get('identifier') || '').trim();
+
+    if (!institutionCode && !institutionIdParam) {
+      return NextResponse.json(
+        { success: false, error: 'Institution code or id is required.' },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    let institutionId: string = institutionIdParam;
+    let resolvedCode: string = institutionCode;
+    let institutionName: string = 'Institution';
+    let invigilatorDirectory: any[] = [];
+    let savedAllotments: any[] = [];
+
+    // Step 1: Load from shared server store (file-persisted, cross-device)
+    const serverData = getInvigilatorDataServer(resolvedCode, institutionId);
+    if (serverData) {
+      if (serverData.institutionName && institutionName === 'Institution') {
+        institutionName = serverData.institutionName;
+      }
+      if (serverData.institutionId && !institutionId) {
+        institutionId = serverData.institutionId;
+      }
+      invigilatorDirectory = serverData.invigilatorDirectory || [];
+      savedAllotments = serverData.savedAllotments || [];
+    }
+
+    // Step 2: Resolve institution from Supabase if needed
+    if (!institutionId && resolvedCode) {
+      const cleanFormatted = resolvedCode.padStart(3, '0');
+      try {
+        const { data: regData } = await supabase
+          .from('institution_code_registry')
+          .select('institution_id, institution_code, institution_name')
+          .eq('institution_code', cleanFormatted)
+          .maybeSingle();
+
+        if (regData?.institution_id) {
+          institutionId = regData.institution_id;
+          resolvedCode = regData.institution_code;
+          institutionName = regData.institution_name || institutionName;
+        } else {
+          const { data: profData } = await supabase
+            .from('profiles')
+            .select('id, institution_code, institution_name')
+            .eq('institution_code', cleanFormatted)
+            .maybeSingle();
+
+          if (profData?.id) {
+            institutionId = profData.id;
+            resolvedCode = profData.institution_code || cleanFormatted;
+            institutionName = profData.institution_name || institutionName;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Step 3: Fetch invigilator directory from Supabase profiles if still empty
+    if (invigilatorDirectory.length === 0 && institutionId) {
+      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
+      if (isUUID) {
+        try {
+          const { data: profData } = await supabase
+            .from('profiles')
+            .select('invigilator_directory, institution_name')
+            .eq('id', institutionId)
+            .maybeSingle();
+
+          if (profData?.invigilator_directory && Array.isArray(profData.invigilator_directory)) {
+            invigilatorDirectory = profData.invigilator_directory;
+            if (profData.institution_name) {
+              institutionName = profData.institution_name;
+            }
+          }
+        } catch (_) {}
+
+        // Also fetch saved allotments from Supabase
+        if (savedAllotments.length === 0) {
+          try {
+            const { data: allotmentsData } = await supabase
+              .from('saved_allotments')
+              .select('*')
+              .eq('user_id', institutionId)
+              .order('created_at', { ascending: false });
+
+            if (allotmentsData && Array.isArray(allotmentsData)) {
+              for (const row of allotmentsData) {
+                // Extract saved allotment data
+                if (row.assignments?._record_type !== 'SeatingAllocation') {
+                  // This is an allotment record (not a seating allocation record)
+                  const allot = {
+                    id: row.id,
+                    name: row.name,
+                    invigilators: row.invigilators || [],
+                    examinations: row.examinations || [],
+                    assignments: row.assignments || {},
+                    createdAt: row.created_at,
+                    status: row.status || 'Draft',
+                    roomAllocations: row.assignments?.roomAllocations || row.room_allocations || undefined,
+                  };
+                  savedAllotments.push(allot);
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        // Persist fetched data to server store for next cross-device access
+        if (invigilatorDirectory.length > 0 || savedAllotments.length > 0) {
+          saveInvigilatorDataServer({
+            institutionCode: resolvedCode,
+            institutionId,
+            institutionName,
+            invigilatorDirectory,
+            savedAllotments,
+          });
+        }
+      }
+    }
+
+    // Step 4: Find matching invigilator if identifier provided
+    let matchedInvigilator: any = null;
+    if (identifier) {
+      const cleanId = normalizeIdentifier(identifier);
+      const cleanMob = cleanId.replace(/[^0-9]/g, '');
+
+      for (const inv of invigilatorDirectory) {
+        const em = (inv.email || '').trim().toLowerCase();
+        const mob = (inv.mobile || '').trim().replace(/[^0-9]/g, '');
+
+        if (em === cleanId || (mob && cleanMob && mob.endsWith(cleanMob))) {
+          matchedInvigilator = inv;
+          break;
+        }
+      }
+
+      // Also search within saved allotment invigilator lists
+      if (!matchedInvigilator) {
+        for (const allot of savedAllotments) {
+          if (Array.isArray(allot.invigilators)) {
+            const found = allot.invigilators.find((inv: any) => {
+              const em = (inv.email || '').trim().toLowerCase();
+              const mob = (inv.mobile || '').trim().replace(/[^0-9]/g, '');
+              return em === cleanId || (mob && cleanMob && mob.endsWith(cleanMob));
+            });
+            if (found) {
+              matchedInvigilator = found;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        institutionId,
+        institutionCode: resolvedCode,
+        institutionName,
+        invigilatorDirectory,
+        savedAllotments,
+        matchedInvigilator,
+        allocationsCount: serverData?.allocations?.length || 0,
+        timestamp: new Date().toISOString(),
+      },
+      { headers: NO_CACHE_HEADERS }
+    );
+  } catch (err: any) {
+    console.error('Error in invigilator-portal sync API:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Internal server error' },
+      { status: 500, headers: NO_CACHE_HEADERS }
+    );
+  }
+}
+
+/**
+ * POST /api/invigilator-portal/sync
+ *
+ * Syncs invigilator directory and allotments to the server store
+ * so they are accessible from any device.
+ */
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const action = (body.action || '').trim();
+    const institutionCode = (body.institutionCode || '').trim() || '001';
+    const institutionId = (body.institutionId || '').trim();
+    const institutionName = (body.institutionName || '').trim();
+
+    if (action === 'sync-invigilators') {
+      saveInvigilatorDataServer({
+        institutionCode,
+        institutionId,
+        institutionName,
+        invigilatorDirectory: body.invigilatorDirectory || [],
+        savedAllotments: body.savedAllotments || [],
+      });
+
+      return NextResponse.json(
+        { success: true, synced: true },
+        { headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    // Fallback: redirect as GET
+    const getUrl = new URL(req.url);
+    if (institutionCode) getUrl.searchParams.set('institutionCode', institutionCode);
+    if (institutionId) getUrl.searchParams.set('institutionId', institutionId);
+    if (body.identifier) getUrl.searchParams.set('identifier', body.identifier);
+
+    return GET(new NextRequest(getUrl.toString(), { headers: req.headers }));
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Invalid request body' },
+      { status: 400, headers: NO_CACHE_HEADERS }
+    );
+  }
+}

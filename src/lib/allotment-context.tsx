@@ -172,7 +172,7 @@ interface AllotmentContextType {
 const AllotmentContext = createContext<AllotmentContextType | undefined>(undefined);
 
 export function AllotmentProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [invigilators, setInvigilators] = useState<Invigilator[]>([]);
   const [examinations, setExaminations] = useState<Examination[]>([]);
   const [savedAllotments, setSavedAllotments] = useState<SavedAllotment[]>([]);
@@ -639,7 +639,26 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       console.error("Failed to save invigilator directory to localStorage:", e);
     }
-  }, [directoryInvigilators, isLoaded, getStorageKey]);
+
+    // Best-effort sync invigilator directory + saved allotments to server store
+    // so the invigilator portal can find them on any device
+    if (directoryInvigilators.length > 0 || savedAllotments.length > 0) {
+      try {
+        fetch('/api/invigilator-portal/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'sync-invigilators',
+            institutionCode: profile?.institution_code || '001',
+            institutionId: user?.id || 'guest-session',
+            institutionName: profile?.institution_name || 'Institution',
+            invigilatorDirectory: directoryInvigilators,
+            savedAllotments,
+          }),
+        }).catch(() => {});
+      } catch (_) {}
+    }
+  }, [directoryInvigilators, isLoaded, getStorageKey, savedAllotments, profile?.institution_code, profile?.institution_name, user?.id]);
 
   // When activeAllotment changes to a specific saved allotment, sync its exams & invigilators
   useEffect(() => {

@@ -7,6 +7,7 @@ import {
   unpublishAllocationServer,
   deleteAllocationServer,
   getPublishedDataServer,
+  saveInvigilatorDataServer,
 } from '@/lib/server-published-store';
 
 export const dynamic = 'force-dynamic';
@@ -446,6 +447,17 @@ export async function POST(req: NextRequest) {
         institutionName,
         workspace: body.workspace,
       });
+
+      // Also sync invigilator data if provided during publish
+      if (body.invigilatorDirectory || body.savedAllotments) {
+        saveInvigilatorDataServer({
+          institutionCode,
+          institutionId: targetInstId,
+          institutionName,
+          invigilatorDirectory: body.invigilatorDirectory || [],
+          savedAllotments: body.savedAllotments || [],
+        });
+      }
 
       // Best-effort database sync (without invalid columns or crashing)
       if (targetInstId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetInstId)) {

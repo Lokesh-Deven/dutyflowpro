@@ -6,6 +6,8 @@ export interface PublishedWorkspaceData {
   subjects?: any[];
   studentsBySubject?: Record<string, any[]>;
   rooms?: any[];
+  invigilatorDirectory?: any[];
+  savedAllotments?: any[];
 }
 
 export interface InstitutionPublishedRecord {
@@ -253,6 +255,114 @@ export function getPublishedDataServer(
   return {
     allocations: publishedAllocations,
     workspace: inst.workspace || null,
+    institutionName: inst.institutionName,
+    institutionId: inst.institutionId,
+    institutionCode: inst.institutionCode,
+  };
+}
+
+/**
+ * Saves invigilator directory and saved allotments for an institution.
+ * Called when admin publishes or syncs data, ensuring invigilator portal
+ * can function on new devices / mobile.
+ */
+export function saveInvigilatorDataServer(params: {
+  institutionCode?: string;
+  institutionId?: string;
+  institutionName?: string;
+  invigilatorDirectory?: any[];
+  savedAllotments?: any[];
+}): void {
+  const store = loadStore();
+  const code = normalizeCode(params.institutionCode);
+  const now = new Date().toISOString();
+
+  const currentInst = store.institutions[code] || {
+    institutionCode: code,
+    institutionId: params.institutionId || undefined,
+    institutionName: params.institutionName || 'Institution',
+    updatedAt: now,
+    allocations: [],
+    workspace: { subjects: [], studentsBySubject: {}, rooms: [] },
+  };
+
+  if (!currentInst.workspace) {
+    currentInst.workspace = { subjects: [], studentsBySubject: {}, rooms: [] };
+  }
+
+  if (params.invigilatorDirectory && params.invigilatorDirectory.length > 0) {
+    currentInst.workspace.invigilatorDirectory = params.invigilatorDirectory;
+  }
+
+  if (params.savedAllotments && params.savedAllotments.length > 0) {
+    currentInst.workspace.savedAllotments = params.savedAllotments;
+  }
+
+  if (params.institutionId && !currentInst.institutionId) {
+    currentInst.institutionId = params.institutionId;
+  }
+  if (params.institutionName && currentInst.institutionName === 'Institution') {
+    currentInst.institutionName = params.institutionName;
+  }
+
+  currentInst.updatedAt = now;
+  store.institutions[code] = currentInst;
+  saveStore();
+}
+
+/**
+ * Retrieves invigilator-specific data for an institution from the server store.
+ * Returns directory, saved allotments, and published allocations so the
+ * invigilator portal can authenticate and show duties on any device.
+ */
+export function getInvigilatorDataServer(
+  institutionCode?: string,
+  institutionId?: string
+): {
+  invigilatorDirectory: any[];
+  savedAllotments: any[];
+  allocations: SeatingAllocationRecord[];
+  institutionName?: string;
+  institutionId?: string;
+  institutionCode: string;
+} {
+  const store = loadStore();
+  const code = normalizeCode(institutionCode);
+
+  let inst = store.institutions[code];
+
+  // If not found directly by code, check by institutionId
+  if (!inst && institutionId) {
+    for (const item of Object.values(store.institutions)) {
+      if (item.institutionId === institutionId) {
+        inst = item;
+        break;
+      }
+    }
+  }
+
+  // Fallback to default '001' if specific code not found and 001 exists
+  if (!inst && code !== '001' && store.institutions['001']) {
+    inst = store.institutions['001'];
+  }
+
+  if (!inst) {
+    return {
+      invigilatorDirectory: [],
+      savedAllotments: [],
+      allocations: [],
+      institutionCode: code,
+    };
+  }
+
+  const publishedAllocations = (inst.allocations || []).filter(
+    (a) => a && (a.isPublished === true || a.status === 'Published')
+  );
+
+  return {
+    invigilatorDirectory: inst.workspace?.invigilatorDirectory || [],
+    savedAllotments: inst.workspace?.savedAllotments || [],
+    allocations: publishedAllocations,
     institutionName: inst.institutionName,
     institutionId: inst.institutionId,
     institutionCode: inst.institutionCode,
