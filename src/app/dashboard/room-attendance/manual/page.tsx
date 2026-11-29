@@ -11,16 +11,29 @@ import {
   BenchPositionSeat,
   PhysicalBench,
 } from '@/lib/student-seating-types';
-import { getDemoSeatingAllocation } from '@/lib/room-attendance-sample-data';
 import {
   saveAttendanceSubmission,
   getAllAttendanceSubmissions,
 } from '@/lib/invigilator-portal-service';
 import { RoomAttendanceSubmission, StudentAttendanceRecord } from '@/lib/invigilator-portal-types';
+import {
+  buildAttendanceExamGroups,
+  buildSessionRoomRows,
+  AttendanceExamGroup,
+  AttendanceSessionItem,
+  AttendanceRoomRow,
+} from '@/lib/room-attendance-sync';
 import { RoomAttendanceTabs } from '@/components/dashboard/room-attendance/room-attendance-tabs';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -63,6 +76,10 @@ import {
   List,
   Eye,
   CheckCheck,
+  UserCheck,
+  UserX,
+  ArrowRight,
+  BookOpen,
 } from 'lucide-react';
 
 type AttendanceMode = 'manual_printable' | 'digital_interactive';
@@ -82,7 +99,7 @@ interface AttendanceStudentState {
 
 export default function RoomAttendanceManualPage() {
   const { user, profile } = useAuth();
-  const { examinations } = useAllotment();
+  const { examinations, activeAllotment, savedAllotments } = useAllotment();
   const { allocations } = useStudentSeating();
   const { toast } = useToast();
 
@@ -90,25 +107,75 @@ export default function RoomAttendanceManualPage() {
   const [activeMode, setActiveMode] = useState<AttendanceMode>('manual_printable');
   const [viewSubToggle, setViewSubToggle] = useState<ViewSubToggle>('web_grid');
 
-  // Selected Allocation / Exam
-  const availableAllocations = useMemo(() => {
-    if (allocations && allocations.length > 0) {
-      return allocations;
+  // Build exam groups & chronologically ordered sessions from Seating Allocations + Room Allocations
+  const examGroups: AttendanceExamGroup[] = useMemo(() => {
+    return buildAttendanceExamGroups(allocations, activeAllotment, savedAllotments);
+  }, [allocations, activeAllotment, savedAllotments]);
+
+  const [selectedExamName, setSelectedExamName] = useState<string>('');
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+
+  const selectedExamGroup: AttendanceExamGroup | null = useMemo(() => {
+    if (examGroups.length === 0) return null;
+    if (selectedExamName) {
+      const found = examGroups.find((g) => g.examName === selectedExamName);
+      if (found) return found;
     }
-    return [getDemoSeatingAllocation()];
-  }, [allocations]);
+    return examGroups[0];
+  }, [examGroups, selectedExamName]);
 
-  const [selectedAllocationId, setSelectedAllocationId] = useState<string>(
-    availableAllocations[0]?.id || 'demo-seating-allocation'
-  );
+  const availableSessions: AttendanceSessionItem[] = useMemo(() => {
+    return selectedExamGroup?.sessions || [];
+  }, [selectedExamGroup]);
 
-  const currentAllocation: SeatingAllocationRecord = useMemo(() => {
-    const found = availableAllocations.find((a) => a.id === selectedAllocationId);
-    return found || availableAllocations[0] || getDemoSeatingAllocation();
-  }, [availableAllocations, selectedAllocationId]);
+  const selectedSession: AttendanceSessionItem | null = useMemo(() => {
+    if (availableSessions.length === 0) return null;
+    if (selectedSessionId) {
+      const found = availableSessions.find((s) => s.id === selectedSessionId);
+      if (found) return found;
+    }
+    return availableSessions[0];
+  }, [availableSessions, selectedSessionId]);
+
+  useEffect(() => {
+    if (selectedExamGroup && selectedExamName !== selectedExamGroup.examName) {
+      setSelectedExamName(selectedExamGroup.examName);
+    }
+  }, [selectedExamGroup, selectedExamName]);
+
+  useEffect(() => {
+    if (selectedSession && selectedSessionId !== selectedSession.id) {
+      setSelectedSessionId(selectedSession.id);
+    }
+  }, [selectedSession, selectedSessionId]);
+
+  const currentAllocation: SeatingAllocationRecord | null = selectedSession?.allocation || null;
+
+  // Room-wise metadata (including assigned invigilators from Invigilator Room Allocations)
+  const roomInfoByRoomNo = useMemo(() => {
+    const map = new Map<string, AttendanceRoomRow>();
+    if (!selectedSession) return map;
+    const rows = buildSessionRoomRows(selectedSession);
+    for (const row of rows) {
+      map.set(row.roomNo, row);
+    }
+    return map;
+  }, [selectedSession]);
 
   // Selected Room Filter: 'ALL' or specific roomNo
   const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>('ALL');
+
+  const handleExamChange = (examName: string) => {
+    setSelectedExamName(examName);
+    const group = examGroups.find((g) => g.examName === examName);
+    setSelectedSessionId(group?.sessions[0]?.id || '');
+    setSelectedRoomFilter('ALL');
+  };
+
+  const handleSessionChange = (sessionId: string) => {
+    setSelectedSessionId(sessionId);
+    setSelectedRoomFilter('ALL');
+  };
 
   // Interactive Attendance Records State: Keyed by rollNo
   const [attendanceState, setAttendanceState] = useState<Record<string, AttendanceStudentState>>({});
@@ -132,40 +199,42 @@ export default function RoomAttendanceManualPage() {
     'DUTYFLOW EXAMINATIONS INSTITUTION';
 
   const examTitle =
+    selectedSession?.examName ||
     currentAllocation?.examination?.examName ||
     currentAllocation?.name ||
-    'Semester End Examination 2026';
+    'Examination';
 
-  const examDate = currentAllocation?.examination?.date || '2026-12-10';
-  const examTimings = `${currentAllocation?.examination?.startTime || '11:00 AM'} – ${
-    currentAllocation?.examination?.endTime || '12:30 PM'
-  }`;
+  const examDate = selectedSession?.date || currentAllocation?.examination?.date || '';
+  const examTimings = selectedSession?.formattedTimings || '';
+  const dateWithDay = selectedSession?.formattedDateWithDay || examDate || 'Date TBA';
 
-  // Format date with day name
-  const dateWithDay = useMemo(() => {
-    if (!examDate) return '10.12.2026 (Thursday)';
-    try {
-      const d = new Date(examDate);
-      if (isNaN(d.getTime())) return examDate;
-      const dayName = d.toLocaleDateString('en-US', { weekday: 'long' });
-      const dayNum = String(d.getDate()).padStart(2, '0');
-      const monthNum = String(d.getMonth() + 1).padStart(2, '0');
-      const year = d.getFullYear();
-      return `${dayNum}.${monthNum}.${year} (${dayName})`;
-    } catch {
-      return examDate;
-    }
-  }, [examDate]);
-
-  // Initialize or re-initialize attendance records when allocation changes
+  // Initialize or re-initialize attendance records when selected session changes
   useEffect(() => {
+    if (!currentAllocation || !selectedSession) {
+      setAttendanceState({});
+      setIsAttendanceInitialized(true);
+      return;
+    }
+
     const initialMap: Record<string, AttendanceStudentState> = {};
     const submissions = getAllAttendanceSubmissions();
 
-    // Check if any existing submission matches this allocation's rooms
+    // Scope existing submissions to the selected session
     const subMapByRoll: Record<string, { status: 'Present' | 'Absent'; ansScriptNo?: string }> = {};
     for (const sub of submissions) {
-      if (sub.records) {
+      const matchesSessionId =
+        sub.examinationId &&
+        (sub.examinationId === selectedSession.id ||
+          (selectedSession.examId && sub.examinationId === selectedSession.examId));
+      const matchesDateAndTime =
+        sub.date &&
+        selectedSession.date &&
+        sub.date === selectedSession.date &&
+        (!sub.sessionTime ||
+          !selectedSession.formattedTimings ||
+          sub.sessionTime === selectedSession.formattedTimings);
+
+      if ((matchesSessionId || matchesDateAndTime) && sub.records) {
         for (const rec of sub.records) {
           subMapByRoll[rec.registerNumber] = {
             status: rec.status === 'Absent' ? 'Absent' : 'Present',
@@ -196,7 +265,7 @@ export default function RoomAttendanceManualPage() {
               roomNo: String(room.roomNo),
               benchLabel,
               position: posLabel,
-              status: existing ? existing.status : 'Present', // Default to Present as required
+              status: existing ? existing.status : 'Present',
               ansScriptNo: existing?.ansScriptNo || '',
             };
           }
@@ -206,11 +275,11 @@ export default function RoomAttendanceManualPage() {
 
     setAttendanceState(initialMap);
     setIsAttendanceInitialized(true);
-  }, [currentAllocation]);
+  }, [currentAllocation, selectedSession]);
 
-  // Rooms to display based on selected room filter
+  // Rooms to display based on selected room filter (or all rooms when printing all)
   const displayedRooms: RoomSeatingPlan[] = useMemo(() => {
-    if (!currentAllocation.roomPlans) return [];
+    if (!currentAllocation?.roomPlans) return [];
     if (selectedRoomFilter === 'ALL') {
       return currentAllocation.roomPlans;
     }
@@ -301,70 +370,106 @@ export default function RoomAttendanceManualPage() {
     return { total, present, absent };
   }, [attendanceState, selectedRoomFilter]);
 
-  // Submit attendance for the selected room(s)
+  // Submit attendance for the selected room(s) — Ans. Script No. is strictly optional
   const handleSubmitAttendance = (roomNo?: string) => {
-    const targetRoom = roomNo || (selectedRoomFilter !== 'ALL' ? selectedRoomFilter : displayedRooms[0]?.roomNo);
-    if (!targetRoom) {
+    if (!currentAllocation || !selectedSession) return;
+
+    const targetRooms = roomNo
+      ? [String(roomNo)]
+      : selectedRoomFilter !== 'ALL'
+        ? [String(selectedRoomFilter)]
+        : displayedRooms.map((r) => String(r.roomNo));
+
+    if (targetRooms.length === 0) {
       toast({
         title: "No Room Selected",
-        description: "Please select a specific room to submit attendance.",
+        description: "Please select a specific room or session with rooms to submit attendance.",
         variant: "destructive",
       });
       return;
     }
 
-    const studentsInRoom = Object.values(attendanceState).filter((s) => s.roomNo === String(targetRoom));
-    if (studentsInRoom.length === 0) {
+    let submittedRoomsCount = 0;
+    let totalPresent = 0;
+    let totalAbsent = 0;
+    const now = new Date();
+
+    for (const targetRoom of targetRooms) {
+      const studentsInRoom = Object.values(attendanceState).filter(
+        (s) => s.roomNo === String(targetRoom)
+      );
+      if (studentsInRoom.length === 0) continue;
+
+      const presentCount = studentsInRoom.filter((s) => s.status === 'Present').length;
+      const absentCount = studentsInRoom.filter((s) => s.status === 'Absent').length;
+      totalPresent += presentCount;
+      totalAbsent += absentCount;
+
+      const formattedRecords: StudentAttendanceRecord[] = studentsInRoom.map((s) => ({
+        registerNumber: s.rollNo,
+        studentName: s.name,
+        section: s.section,
+        benchNumber: s.benchLabel,
+        position: s.position === 'Side A' ? 'Left' : s.position === 'Side B' ? 'Right' : 'Center',
+        status: s.status,
+        ansScriptNo: s.ansScriptNo?.trim() || '',
+        subject: s.subject,
+        markedAt: now.toISOString(),
+      }));
+
+      const roomInfo = roomInfoByRoomNo.get(String(targetRoom).trim());
+      const invigilatorName =
+        (roomInfo?.isInvigilatorAssigned ? roomInfo.invigilator : null) ||
+        profile?.signatory_name ||
+        'Chief Superintendent';
+
+      const submission: RoomAttendanceSubmission = {
+        id: `sub-room-${selectedSession.id}-${targetRoom}-${Date.now()}`,
+        dutyId: `duty-${selectedSession.id}-${targetRoom}`,
+        examinationId: selectedSession.id,
+        examName: examTitle,
+        subjectName:
+          roomInfo?.subject ||
+          currentAllocation.subjectStats?.map((s) => s.subjectName).join(', ') ||
+          'Examinations',
+        date: examDate,
+        sessionTime: examTimings,
+        roomNo: String(targetRoom),
+        invigilatorId: roomInfo?.invigilatorId || user?.id || 'admin-user',
+        invigilatorName,
+        totalStudents: studentsInRoom.length,
+        presentCount,
+        absentCount,
+        submittedAt: now.toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        }),
+        submittedTimestamp: now.toISOString(),
+        isLocked: true,
+        source: 'Manual',
+        records: formattedRecords,
+      };
+
+      saveAttendanceSubmission(submission);
+      submittedRoomsCount++;
+    }
+
+    if (submittedRoomsCount === 0) {
       toast({
         title: "No Students Allocated",
-        description: `Room ${targetRoom} has no student records allocated.`,
+        description: "The selected room(s) have no student records allocated.",
         variant: "destructive",
       });
       return;
     }
 
-    const presentCount = studentsInRoom.filter((s) => s.status === 'Present').length;
-    const absentCount = studentsInRoom.filter((s) => s.status === 'Absent').length;
-
-    const formattedRecords: StudentAttendanceRecord[] = studentsInRoom.map((s) => ({
-      registerNumber: s.rollNo,
-      studentName: s.name,
-      section: s.section,
-      benchNumber: s.benchLabel,
-      position: s.position === 'Side A' ? 'Left' : s.position === 'Side B' ? 'Right' : 'Center',
-      status: s.status,
-      ansScriptNo: s.ansScriptNo,
-      subject: s.subject,
-      markedAt: new Date().toISOString(),
-    }));
-
-    const now = new Date();
-    const submission: RoomAttendanceSubmission = {
-      id: `sub-room-${targetRoom}-${Date.now()}`,
-      dutyId: `duty-${currentAllocation.id}-${targetRoom}`,
-      examinationId: currentAllocation.examination?.examId || currentAllocation.id,
-      examName: examTitle,
-      subjectName: currentAllocation.subjectStats?.map((s) => s.subjectName).join(', ') || 'Examinations',
-      date: examDate,
-      sessionTime: examTimings,
-      roomNo: String(targetRoom),
-      invigilatorId: user?.id || 'admin-user',
-      invigilatorName: profile?.signatory_name || 'Chief Superintendent',
-      totalStudents: studentsInRoom.length,
-      presentCount,
-      absentCount,
-      submittedAt: now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
-      submittedTimestamp: now.toISOString(),
-      isLocked: true,
-      source: 'Manual',
-      records: formattedRecords,
-    };
-
-    saveAttendanceSubmission(submission);
-
     toast({
-      title: `Room ${targetRoom} Attendance Submitted!`,
-      description: `Saved: ${presentCount} Present, ${absentCount} Absent. Live monitors updated.`,
+      title:
+        submittedRoomsCount === 1
+          ? `Room ${targetRooms[0]} Attendance Submitted!`
+          : `${submittedRoomsCount} Rooms Attendance Submitted!`,
+      description: `Saved: ${totalPresent} Present, ${totalAbsent} Absent. Live monitors updated.`,
     });
   };
 
@@ -510,12 +615,12 @@ export default function RoomAttendanceManualPage() {
         @media print {
           @page {
             size: A4 landscape;
-            margin: 5mm 6mm 5mm 6mm;
+            margin: 6mm;
           }
           html,
           body {
             width: 100% !important;
-            height: 100% !important;
+            height: auto !important;
             margin: 0 !important;
             padding: 0 !important;
             background-color: #ffffff !important;
@@ -541,8 +646,8 @@ export default function RoomAttendanceManualPage() {
             justify-content: space-between !important;
             box-sizing: border-box !important;
             width: 100% !important;
-            height: 196mm !important;
-            max-height: 196mm !important;
+            height: 192mm !important;
+            max-height: 192mm !important;
             page-break-after: always !important;
             break-after: page !important;
             page-break-inside: avoid !important;
@@ -651,7 +756,7 @@ export default function RoomAttendanceManualPage() {
           </div>
         </div>
 
-        {/* Top Mode Switcher Tabs */}
+        {/* Top Mode Switcher Tabs (Distinct High-Contrast Color Themes) */}
         <div className="bg-slate-100/90 dark:bg-slate-900 p-1.5 rounded-2xl flex flex-col sm:flex-row items-center gap-2 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
           <button
             type="button"
@@ -659,14 +764,27 @@ export default function RoomAttendanceManualPage() {
             className={cn(
               "flex-1 w-full py-2.5 px-4 rounded-xl font-headline font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer",
               activeMode === 'manual_printable'
-                ? "bg-white dark:bg-slate-800 text-[#1E2A5E] dark:text-white shadow-sm border border-slate-200/80 dark:border-slate-700"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
+                ? "bg-[#1E2A5E] text-white shadow-md ring-2 ring-indigo-500/30"
+                : "text-slate-600 dark:text-slate-400 hover:text-indigo-900 dark:hover:text-indigo-200 hover:bg-indigo-50/80 dark:hover:bg-indigo-950/40"
             )}
           >
-            <Printer className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <Printer
+              className={cn(
+                "w-4 h-4",
+                activeMode === 'manual_printable' ? "text-sky-300" : "text-indigo-600 dark:text-indigo-400"
+              )}
+            />
             <span>Mode 1: Manual Attendance (Printable Sheet)</span>
-            <Badge variant="outline" className="text-[10px] bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-600 ml-1 font-semibold">
-              Ink-Friendly B&amp;W
+            <Badge
+              variant="outline"
+              className={cn(
+                "text-[10px] ml-1 font-semibold",
+                activeMode === 'manual_printable'
+                  ? "bg-indigo-500/30 text-white border-indigo-300/40"
+                  : "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+              )}
+            >
+              A4 Landscape B&amp;W
             </Badge>
           </button>
 
@@ -676,128 +794,183 @@ export default function RoomAttendanceManualPage() {
             className={cn(
               "flex-1 w-full py-2.5 px-4 rounded-xl font-headline font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer",
               activeMode === 'digital_interactive'
-                ? "bg-white dark:bg-slate-800 text-[#1E2A5E] dark:text-white shadow-sm border border-slate-200/80 dark:border-slate-700"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60"
+                ? "bg-emerald-600 text-white shadow-md ring-2 ring-emerald-500/30"
+                : "text-slate-600 dark:text-slate-400 hover:text-emerald-900 dark:hover:text-emerald-200 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40"
             )}
           >
-            <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <Smartphone
+              className={cn(
+                "w-4 h-4",
+                activeMode === 'digital_interactive' ? "text-emerald-100" : "text-emerald-600 dark:text-emerald-400"
+              )}
+            />
             <span>Mode 2: Digital Attendance (Web app Entry)</span>
-            <Badge className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 text-[10px] ml-1 font-bold">
+            <Badge
+              className={cn(
+                "text-[10px] ml-1 font-bold",
+                activeMode === 'digital_interactive'
+                  ? "bg-emerald-700/80 text-white border-emerald-400/50"
+                  : "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+              )}
+            >
               Live Digitization
             </Badge>
           </button>
         </div>
 
-        {/* Multi-Level Filters Bar */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Examination / Allocation Selector */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Exam:</span>
-              <select
-                value={selectedAllocationId}
-                onChange={(e) => {
-                  setSelectedAllocationId(e.target.value);
-                  setSelectedRoomFilter('ALL');
-                }}
-                className="text-xs font-bold text-slate-800 dark:text-white bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-              >
-                {availableAllocations.map((alloc) => (
-                  <option key={alloc.id} value={alloc.id}>
-                    {alloc.examination?.examName || alloc.name}
-                  </option>
-                ))}
-              </select>
+        {/* Multi-Level Filters Bar: Exam -> Dynamic Session -> Room */}
+        {examGroups.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-8 text-center space-y-3">
+            <div className="mx-auto w-10 h-10 rounded-full bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+              <DoorOpen className="w-5 h-5" />
             </div>
-
-            {/* Date & Session Info */}
-            <div className="flex items-center gap-2 bg-indigo-50/60 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800/60 rounded-lg px-3 py-1.5 text-xs text-indigo-900 dark:text-indigo-300 font-semibold">
-              <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>{dateWithDay}</span>
-              <span className="text-indigo-300 dark:text-indigo-700">|</span>
-              <Clock className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>{examTimings}</span>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                No Seating Allocations Found
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Generate seating allocations for an examination first. Printable sheets, room layouts, and assigned invigilators will sync automatically.
+              </p>
             </div>
-
-            {/* Room Filter Selector */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Room:</span>
-              <select
-                value={selectedRoomFilter}
-                onChange={(e) => setSelectedRoomFilter(e.target.value)}
-                className="text-xs font-bold text-slate-800 dark:text-white bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-              >
-                <option value="ALL">All Rooms ({currentAllocation.roomPlans?.length || 0})</option>
-                {currentAllocation.roomPlans?.map((r) => (
-                  <option key={r.roomId || r.roomNo} value={r.roomNo}>
-                    Room No. {r.roomNo} ({r.allocatedCount} Allocated)
-                  </option>
-                ))}
-              </select>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <Button asChild size="sm" className="text-xs h-8 bg-[#1E2A5E] hover:bg-[#151D42] text-white">
+                <Link href="/dashboard/student-seating/seating-allocation">
+                  Go to Seating Allocation
+                  <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="text-xs h-8">
+                <Link href="/dashboard/room-allocations">
+                  Go to Room Allocations
+                </Link>
+              </Button>
             </div>
           </div>
+        ) : (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+              {/* Dropdown 1: Examination Selector */}
+              <div className="flex items-center gap-2 min-w-[200px]">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+                  Exam:
+                </span>
+                <Select value={selectedExamGroup?.examName || ''} onValueChange={handleExamChange}>
+                  <SelectTrigger className="h-9 text-xs font-bold bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 min-w-[190px]">
+                    <SelectValue placeholder="Select Examination" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {examGroups.map((group) => (
+                      <SelectItem key={group.examName} value={group.examName} className="text-xs">
+                        {group.examName} ({group.sessions.length} sessions)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-          {/* Mode 2 View Sub-Toggle (Web Grid vs Mobile Cards) */}
-          {activeMode === 'digital_interactive' && (
-            <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setViewSubToggle('web_grid')}
-                className={cn(
-                  "px-3 py-1 text-xs font-bold rounded-md flex items-center gap-1.5 transition-all cursor-pointer",
-                  viewSubToggle === 'web_grid'
-                    ? "bg-white dark:bg-slate-700 text-indigo-900 dark:text-white shadow-2xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                )}
-              >
-                <Monitor className="w-3.5 h-3.5" />
-                <span>Web Grid View</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewSubToggle('mobile_cards')}
-                className={cn(
-                  "px-3 py-1 text-xs font-bold rounded-md flex items-center gap-1.5 transition-all cursor-pointer",
-                  viewSubToggle === 'mobile_cards'
-                    ? "bg-white dark:bg-slate-700 text-indigo-900 dark:text-white shadow-2xs"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                )}
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>Mobile View</span>
-              </button>
+              {/* Dropdown 2: Dynamic Session Selector (Ordered Chronologically) */}
+              <div className="flex items-center gap-2 min-w-[260px] flex-1 max-w-md">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+                  Session:
+                </span>
+                <Select
+                  value={selectedSession?.id || ''}
+                  onValueChange={handleSessionChange}
+                  disabled={availableSessions.length === 0}
+                >
+                  <SelectTrigger className="h-9 text-xs font-bold bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700">
+                    <SelectValue placeholder="Select Session" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-80">
+                    {availableSessions.map((sess, idx) => {
+                      const subjPreview =
+                        sess.subjects.length > 0 ? ` • ${sess.subjects.join(', ')}` : '';
+                      return (
+                        <SelectItem key={sess.id} value={sess.id} className="text-xs">
+                          <span className="font-bold text-indigo-700 dark:text-indigo-400 mr-1.5">
+                            S{idx + 1}:
+                          </span>
+                          <span className="font-semibold">{sess.formattedDate}</span>
+                          <span className="text-slate-400 mx-1">•</span>
+                          <span>{sess.formattedTimings}</span>
+                          {sess.sessionPeriod !== 'General' && (
+                            <span className="text-slate-400 ml-1">({sess.sessionPeriod})</span>
+                          )}
+                          <span className="text-slate-500 dark:text-slate-400">{subjPreview}</span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Dropdown 3: Room Filter Selector */}
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+                  Room:
+                </span>
+                <Select value={selectedRoomFilter} onValueChange={setSelectedRoomFilter}>
+                  <SelectTrigger className="h-9 text-xs font-bold bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 min-w-[170px]">
+                    <SelectValue placeholder="All Rooms" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL" className="text-xs font-semibold">
+                      All Rooms ({currentAllocation?.roomPlans?.length || 0})
+                    </SelectItem>
+                    {currentAllocation?.roomPlans?.map((r) => (
+                      <SelectItem
+                        key={r.roomId || r.roomNo}
+                        value={String(r.roomNo)}
+                        className="text-xs"
+                      >
+                        Room No. {r.roomNo} ({r.allocatedCount} Allocated)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-          )}
-        </div>
+
+            {/* Mode 2 View Sub-Toggle (Web Grid vs Mobile Cards) */}
+            {activeMode === 'digital_interactive' && (
+              <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewSubToggle('web_grid')}
+                  className={cn(
+                    "px-3 py-1 text-xs font-bold rounded-md flex items-center gap-1.5 transition-all cursor-pointer",
+                    viewSubToggle === 'web_grid'
+                      ? "bg-emerald-600 text-white shadow-2xs"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  )}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>Web Grid View</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewSubToggle('mobile_cards')}
+                  className={cn(
+                    "px-3 py-1 text-xs font-bold rounded-md flex items-center gap-1.5 transition-all cursor-pointer",
+                    viewSubToggle === 'mobile_cards'
+                      ? "bg-emerald-600 text-white shadow-2xs"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  )}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Mobile View</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
       {/* MODE 1: PRINTABLE "ROOM ATTENDANCE (MANUAL)" SHEET (MIRRORS SEATING PLAN) */}
       {/* ========================================================================= */}
-      {activeMode === 'manual_printable' && (
+      {activeMode === 'manual_printable' && selectedSession && (
         <div className="space-y-8">
-          {/* Informational Banner on Screen */}
-          <div className="screen-only-controls bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-300">
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-              <span>
-                <strong>A4 Landscape Format (Strict 1-Page Per Room):</strong> Optimized for ink-saving black &amp; white printing. Automatically configured in Landscape orientation so each examination room fits completely onto a single A4 page with handwriting lines for Ans. Script No. &amp; Signature.
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <Badge className="bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-[10px] font-bold">
-                A4 Landscape
-              </Badge>
-              <Button
-                size="sm"
-                onClick={() => handlePrintManualSheets('all')}
-                className="bg-[#1E2A5E] hover:bg-[#151D42] text-white font-bold text-xs h-8 px-3 gap-1.5"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Landscape Sheets</span>
-              </Button>
-            </div>
-          </div>
 
           {/* Render Each Room's Manual Sheet (A4 Landscape strictly fits 1 page) */}
           {displayedRooms.map((room) => {
@@ -816,37 +989,31 @@ export default function RoomAttendanceManualPage() {
               )
             ).join(', ') || 'Prescribed Examination Subjects';
 
+            const roomInfo = roomInfoByRoomNo.get(String(room.roomNo).trim());
+            const assignedInvigilator = roomInfo?.isInvigilatorAssigned ? roomInfo.invigilator : '';
+
             return (
               <div
                 key={room.roomId || room.roomNo}
                 className="manual-sheet-page bg-white text-black p-4 sm:p-5 rounded-xl border border-slate-300 shadow-sm max-w-[1100px] mx-auto flex flex-col justify-between print:max-w-none print:m-0 print:p-0 print:border-none print:shadow-none print:rounded-none"
               >
                 <div>
-                  {/* 1. Centered Institutional Header */}
-                  <div className="text-center space-y-0.5 pb-1">
-                    <h2 className="text-sm sm:text-base font-black tracking-tight uppercase text-black leading-tight">
-                      {collegeName}
-                    </h2>
-                    <h3 className="text-xs sm:text-sm font-bold text-black uppercase tracking-wide leading-tight">
-                      {examTitle}
-                    </h3>
-                    <div className="text-[10px] font-bold text-black uppercase tracking-wider underline leading-none py-0.5">
-                      STUDENT ATTENDANCE SHEET
-                    </div>
-                    <h4 className="text-xs sm:text-sm font-black text-black tracking-tight pt-0.5 leading-none">
+                  {/* 1. Compact Room Title Header (Starts directly with Examination Room No) */}
+                  <div className="text-center pb-0.5 print:pb-0">
+                    <h4 className="text-xs sm:text-sm font-black text-black tracking-tight uppercase leading-none">
                       EXAMINATION ROOM NO: {room.roomNo}
                     </h4>
                   </div>
 
-                  {/* 2. Two-Column Metadata Bar */}
-                  <div className="border-y border-black py-1 my-1.5 flex justify-between text-[10px] text-black font-medium gap-2 leading-tight">
-                    {/* Left Side */}
-                    <div className="space-y-0.5">
+                  {/* 2. Compact 2-Line Session Metadata Bar (3 items per line) */}
+                  <div className="border-y border-black py-1 my-1 print:py-0.5 print:my-0.5 text-[10px] print:text-[9px] text-black font-medium space-y-0.5 print:space-y-[1px] leading-tight">
+                    {/* Line 1: Date | Subject(s) | Timings */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
                       <div>
                         <span className="font-bold">Date: </span>
                         <span>{dateWithDay}</span>
                       </div>
-                      <div>
+                      <div className="truncate max-w-[45%]">
                         <span className="font-bold">Subject(s): </span>
                         <span>{roomSubjects}</span>
                       </div>
@@ -856,44 +1023,47 @@ export default function RoomAttendanceManualPage() {
                       </div>
                     </div>
 
-                    {/* Right Side */}
-                    <div className="text-right space-y-0.5">
+                    {/* Line 2: Invigilator | Total Capacity | Allocated / Vacant */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                      <div>
+                        <span className="font-bold">Invigilator: </span>
+                        <span>{assignedInvigilator || 'Not Assigned'}</span>
+                      </div>
                       <div>
                         <span className="font-bold">Total Capacity: </span>
                         <span>{room.capacity || room.totalBenches * 2} Students</span>
                       </div>
                       <div>
                         <span className="font-bold">Allocated: </span>
-                        <span>{room.allocatedCount} Students</span>
-                      </div>
-                      <div>
+                        <span>{room.allocatedCount}</span>
+                        <span className="mx-1">|</span>
                         <span className="font-bold">Vacant: </span>
-                        <span>{room.vacantCount} Seats</span>
+                        <span>{room.vacantCount}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* 3. Blackboard • Front of Room Header */}
-                  <div className="border border-black text-center py-0.5 text-[9.5px] font-bold uppercase tracking-wider mb-1.5 bg-white leading-tight">
+                  <div className="border border-black text-center py-0.5 text-[9.5px] print:text-[9px] font-bold uppercase tracking-wider mb-1 print:mb-0.5 bg-white leading-tight">
                     Blackboard • Front of Room (Teacher&apos;s Stage)
                   </div>
 
                   {/* 4. Column Headers */}
                   <div
                     className={cn(
-                      "grid gap-2 sm:gap-3 mb-1 text-center text-[10px] font-bold uppercase tracking-wider text-black",
+                      "grid gap-2 sm:gap-3 print:gap-2 mb-1 print:mb-0.5 text-center text-[10px] print:text-[9.5px] font-bold uppercase tracking-wider text-black",
                       hasMiddleColumn ? "grid-cols-3" : "grid-cols-2"
                     )}
                   >
-                    <div className="border-b border-black pb-0.5">
+                    <div className="border-b border-black pb-0.5 print:pb-0">
                       Left Side Benches ({leftBenches.length})
                     </div>
                     {hasMiddleColumn && (
-                      <div className="border-b border-black pb-0.5">
+                      <div className="border-b border-black pb-0.5 print:pb-0">
                         Middle Benches ({middleBenches.length})
                       </div>
                     )}
-                    <div className="border-b border-black pb-0.5">
+                    <div className="border-b border-black pb-0.5 print:pb-0">
                       Right Side Benches ({rightBenches.length})
                     </div>
                   </div>
@@ -901,12 +1071,12 @@ export default function RoomAttendanceManualPage() {
                   {/* 5. Seating Columns Layout (Mirrors Seating Allocation) */}
                   <div
                     className={cn(
-                      "grid gap-2 sm:gap-3 items-start",
+                      "grid gap-2 sm:gap-3 print:gap-2 items-start",
                       hasMiddleColumn ? "grid-cols-3" : "grid-cols-2"
                     )}
                   >
                     {/* Left Column Benches */}
-                    <div className="space-y-1">
+                    <div className="space-y-1 print:space-y-[2px]">
                       {leftBenches.map((bench) => (
                         <ManualBenchRow key={`left-${bench.benchNumber}`} bench={bench} />
                       ))}
@@ -914,7 +1084,7 @@ export default function RoomAttendanceManualPage() {
 
                     {/* Middle Column Benches (if 3-column room) */}
                     {hasMiddleColumn && (
-                      <div className="space-y-1">
+                      <div className="space-y-1 print:space-y-[2px]">
                         {middleBenches.map((bench) => (
                           <ManualBenchRow key={`mid-${bench.benchNumber}`} bench={bench} />
                         ))}
@@ -922,7 +1092,7 @@ export default function RoomAttendanceManualPage() {
                     )}
 
                     {/* Right Column Benches */}
-                    <div className="space-y-1">
+                    <div className="space-y-1 print:space-y-[2px]">
                       {rightBenches.map((bench) => (
                         <ManualBenchRow key={`right-${bench.benchNumber}`} bench={bench} />
                       ))}
@@ -930,20 +1100,21 @@ export default function RoomAttendanceManualPage() {
                   </div>
                 </div>
 
-                {/* 6. Bottom Invigilator Summary Footer */}
-                <div className="border-t border-black mt-2 pt-1.5 text-[10px] text-black space-y-1 leading-tight">
-                  <div className="flex items-center justify-between font-bold">
+                {/* 6. Bottom Invigilator Summary Footer (Single Horizontal Line) */}
+                <div className="border-t border-black mt-1.5 pt-1 print:mt-1 print:pt-0.5 text-[9.5px] print:text-[8.5px] text-black leading-tight">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 font-bold">
                     <span>Total: {room.allocatedCount}</span>
-                    <span>Present: ______________</span>
-                    <span>Absent: ______________</span>
-                  </div>
-                  <div className="flex items-center justify-between font-bold pt-0.5">
-                    <span className="flex-1">
-                      Invigilator Name: ________________________________
+                    <span>Present: __________</span>
+                    <span>Absent: __________</span>
+                    <span>
+                      Invigilator Name:{' '}
+                      {assignedInvigilator ? (
+                        <span className="underline underline-offset-2">{assignedInvigilator}</span>
+                      ) : (
+                        '____________________'
+                      )}
                     </span>
-                    <span className="flex-1 text-right">
-                      Invigilator Sign: ________________________________
-                    </span>
+                    <span>Invigilator Sign: ____________________</span>
                   </div>
                 </div>
               </div>
@@ -955,7 +1126,7 @@ export default function RoomAttendanceManualPage() {
       {/* ========================================================================= */}
       {/* MODE 2: DIGITAL ATTENDANCE (INTERACTIVE WEB & MOBILE ENTRY)               */}
       {/* ========================================================================= */}
-      {activeMode === 'digital_interactive' && (
+      {activeMode === 'digital_interactive' && selectedSession && (
         <div className="space-y-6">
           {/* Quick Filter & Global Action Bar */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1025,6 +1196,7 @@ export default function RoomAttendanceManualPage() {
                 const rightBenches = room.benches?.filter((b) => b.side === 'RIGHT') || [];
                 const hasMiddleColumn = middleBenches.length > 0;
                 const stats = getRoomStats(room.roomNo);
+                const roomInfo = roomInfoByRoomNo.get(String(room.roomNo).trim());
 
                 return (
                   <div
@@ -1034,17 +1206,28 @@ export default function RoomAttendanceManualPage() {
                     {/* Room Diagram Header */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
                       <div className="flex items-center gap-2.5">
-                        <div className="p-2 bg-[#1E2A5E]/10 dark:bg-indigo-950/60 text-[#1E2A5E] dark:text-indigo-400 rounded-xl">
-                          <DoorOpen className="w-5 h-5 text-indigo-800 dark:text-indigo-400" />
+                        <div className="p-2 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 rounded-xl">
+                          <DoorOpen className="w-5 h-5" />
                         </div>
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <h3 className="font-headline text-lg font-black text-slate-800 dark:text-white">
                               Room No. {room.roomNo}
                             </h3>
                             <Badge variant="outline" className="text-[10px] font-bold text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700">
                               {hasMiddleColumn ? '3-Column Layout' : '2-Column Layout'}
                             </Badge>
+                            {roomInfo?.isInvigilatorAssigned ? (
+                              <Badge className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold gap-1">
+                                <UserCheck className="w-3 h-3" />
+                                Invigilator: {roomInfo.invigilator}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800 gap-1">
+                                <UserX className="w-3 h-3" />
+                                Invigilator: Unassigned
+                              </Badge>
+                            )}
                           </div>
                           <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                             {room.totalBenches} Benches • Capacity: {room.capacity}
@@ -1142,17 +1325,26 @@ export default function RoomAttendanceManualPage() {
                   (s) => s.roomNo === String(room.roomNo)
                 );
                 const stats = getRoomStats(room.roomNo);
+                const roomInfo = roomInfoByRoomNo.get(String(room.roomNo).trim());
 
                 return (
                   <div
                     key={`mob-${room.roomId || room.roomNo}`}
                     className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4"
                   >
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 gap-2">
                       <div>
-                        <h3 className="font-headline text-lg font-black text-slate-800 dark:text-white">
-                          Room No. {room.roomNo}
-                        </h3>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-headline text-lg font-black text-slate-800 dark:text-white">
+                            Room No. {room.roomNo}
+                          </h3>
+                          {roomInfo?.isInvigilatorAssigned && (
+                            <Badge className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold gap-1">
+                              <UserCheck className="w-3 h-3" />
+                              {roomInfo.invigilator}
+                            </Badge>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
                           {studentsInRoom.length} Candidates • Touch card to toggle Absent
                         </p>
@@ -1271,7 +1463,7 @@ export default function RoomAttendanceManualPage() {
                 className="text-xs font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 focus:ring-2 focus:ring-indigo-500 cursor-pointer"
               >
                 <option value="ALL">All Rooms in Session ({displayedRooms.length} Rooms)</option>
-                {currentAllocation.roomPlans?.map((r) => (
+                {currentAllocation?.roomPlans?.map((r) => (
                   <option key={`rep-${r.roomId || r.roomNo}`} value={r.roomNo}>
                     Room No. {r.roomNo}
                   </option>
@@ -1428,35 +1620,30 @@ export default function RoomAttendanceManualPage() {
 
 /**
  * Mode 1: Manual Printable Bench Row
- * Renders bench card in pure black-and-white for ink-friendly printing
- * Formatted compactly for Landscape A4 so 8-10 benches strictly fit 1 page
+ * Minimal plain black-and-white layout so every room fits strictly on 1 A4 Landscape page
  */
 function ManualBenchRow({ bench }: { bench: PhysicalBench }) {
   const benchPrefix = bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R';
   const benchLabel = `${benchPrefix}${bench.benchNumber}`;
 
   return (
-    <div className="flex items-stretch gap-1 border border-black p-0.5 sm:p-1 rounded bg-white">
+    <div className="flex items-stretch gap-1 border border-black p-0.5 print:p-[1px] print:gap-[2px] rounded-xs bg-white">
       {/* Bench Label Box */}
-      <div className="w-8 sm:w-9 shrink-0 flex flex-col items-center justify-center border-r border-black pr-0.5 font-bold text-black select-none">
-        <span className="text-[7.5px] uppercase tracking-tighter leading-none">BENCH</span>
-        <span className="font-black text-[11px] leading-tight">{benchLabel}</span>
+      <div className="w-8 sm:w-9 print:w-7 shrink-0 flex flex-col items-center justify-center border-r border-black pr-0.5 font-bold text-black select-none">
+        <span className="text-[7px] print:text-[6px] uppercase tracking-tighter leading-none">BENCH</span>
+        <span className="font-black text-[10.5px] print:text-[9px] leading-tight">{benchLabel}</span>
       </div>
 
       {/* Bench Seats */}
-      <div className="flex-1 flex gap-1 min-w-0">
+      <div className="flex-1 flex gap-1 print:gap-[2px] min-w-0">
         {bench.seats?.map((seat, sIdx) => {
-          const posLabel =
-            seat.position === 'SIDE_A' ? 'A' : seat.position === 'SIDE_B' ? 'B' : 'C';
-
           if (seat.isDisabled || (!seat.student && seat.isVacant)) {
             return (
               <div
                 key={sIdx}
-                className="flex-1 p-0.5 rounded border border-black/40 text-center flex flex-col justify-center items-center min-w-0 text-black/50"
+                className="flex-1 p-0.5 print:p-[1px] rounded-xs border border-black/40 text-center flex flex-col justify-center items-center min-w-0 text-black/50"
               >
-                <span className="text-[7.5px] font-bold leading-none">[{posLabel}]</span>
-                <span className="text-[8.5px] font-semibold tracking-wider italic leading-none mt-0.5">VACANT</span>
+                <span className="text-[8px] print:text-[7px] font-semibold tracking-wider italic leading-none">VACANT</span>
               </div>
             );
           }
@@ -1464,43 +1651,20 @@ function ManualBenchRow({ bench }: { bench: PhysicalBench }) {
           return (
             <div
               key={sIdx}
-              className="flex-1 p-0.5 sm:p-1 rounded border border-black text-left flex flex-col justify-between min-w-0 bg-white leading-tight"
+              className="flex-1 p-1 print:p-[1.5px] rounded-xs border border-black text-left flex flex-col justify-between min-w-0 bg-white leading-tight print:leading-[1.1]"
             >
-              {/* Header: Roll No, Section & Position */}
-              <div className="flex items-center justify-between gap-1 leading-none">
-                <span className="font-black text-[10.5px] text-black">
-                  {seat.student?.rollNo}
-                </span>
-                <div className="flex items-center gap-0.5">
-                  {seat.student?.section && (
-                    <span className="text-[8px] font-semibold text-black/70">
-                      {seat.student.section}
-                    </span>
-                  )}
-                  <span className="text-[8px] font-bold text-black border border-black px-0.5 rounded-xs leading-none">
-                    {posLabel}
-                  </span>
-                </div>
+              {/* Roll No. & Student Name */}
+              <div className="font-black text-[10px] print:text-[8.5px] text-black leading-tight print:leading-none">
+                {seat.student?.rollNo}
               </div>
-
-              {/* Name & Subject */}
-              <div className="truncate text-[9.5px] font-bold text-black leading-tight mt-0.5">
+              <div className="truncate text-[9px] print:text-[8px] font-bold text-black leading-tight print:leading-tight">
                 {seat.student?.name}
               </div>
-              <div className="text-[8px] text-black uppercase tracking-wider truncate leading-none">
-                {seat.subjectName}
-              </div>
 
-              {/* Handwriting Lines: Ans. Script No & Sign */}
-              <div className="mt-0.5 pt-0.5 border-t border-black/50 text-[8px] text-black space-y-0.5">
-                <div className="flex items-baseline justify-between leading-none">
-                  <span className="font-semibold shrink-0">Ans. Script No:</span>
-                  <span className="border-b border-black flex-1 ml-1 h-2 inline-block" />
-                </div>
-                <div className="flex items-baseline justify-between leading-none">
-                  <span className="font-semibold shrink-0">Sign:</span>
-                  <span className="border-b border-black flex-1 ml-1 h-2 inline-block" />
-                </div>
+              {/* Plain Labels: Booklet No: & Sign: (no underline strokes) */}
+              <div className="mt-0.5 pt-0.5 print:mt-[1px] print:pt-[1px] border-t border-black/40 text-[8px] print:text-[7px] text-black space-y-0.5 print:space-y-0">
+                <div className="font-semibold leading-tight print:leading-[1.15]">Booklet No:</div>
+                <div className="font-semibold leading-tight print:leading-[1.15]">Sign:</div>
               </div>
             </div>
           );
@@ -1610,7 +1774,7 @@ function InteractiveBenchCard({
                   type="text"
                   value={curState.ansScriptNo || ''}
                   onChange={(e) => onAnsScriptChange(roll, e.target.value)}
-                  placeholder="Script No."
+                  placeholder="Script No. (Optional)"
                   className="w-full text-[10px] font-mono px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
@@ -1698,7 +1862,7 @@ function DigitalStudentCard({
           type="text"
           value={student.ansScriptNo || ''}
           onChange={(e) => onAnsScriptChange(e.target.value)}
-          placeholder="Ans. Script No."
+          placeholder="Ans. Script No. (Optional)"
           className="flex-1 text-[11px] font-mono px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
         />
       </div>

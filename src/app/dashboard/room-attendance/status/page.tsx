@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useAllotment } from '@/lib/allotment-context';
 import { useStudentSeating } from '@/lib/student-seating-context';
-import { getDemoSeatingAllocation } from '@/lib/room-attendance-sample-data';
-import {
-  getAllAttendanceSubmissions,
-  getInvigilatorDuties,
-} from '@/lib/invigilator-portal-service';
+import { getAllAttendanceSubmissions } from '@/lib/invigilator-portal-service';
 import { RoomAttendanceSubmission } from '@/lib/invigilator-portal-types';
+import {
+  buildAttendanceExamGroups,
+  buildSessionRoomRows,
+  AttendanceExamGroup,
+  AttendanceSessionItem,
+} from '@/lib/room-attendance-sync';
 import { RoomAttendanceTabs } from '@/components/dashboard/room-attendance/room-attendance-tabs';
 import {
   generateAttendanceStatusPdf,
@@ -19,6 +21,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -32,153 +41,169 @@ import {
   BarChart2,
   FileText,
   Download,
-  Printer,
   Search,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   RefreshCw,
   Eye,
   DoorOpen,
   Users,
   Calendar,
-  Clock,
-  ShieldCheck,
   Smartphone,
   UserCheck,
   FileSpreadsheet,
+  BookOpen,
+  ArrowRight,
+  UserX,
 } from 'lucide-react';
 
 export default function AttendanceStatusPage() {
-  const { user, profile } = useAuth();
-  const { activeAllotment, signatory, pdfPaletteId } = useAllotment();
+  const { profile } = useAuth();
+  const { activeAllotment, savedAllotments, signatory, pdfPaletteId } = useAllotment();
   const { allocations } = useStudentSeating();
   const { toast } = useToast();
 
+  const [selectedExamName, setSelectedExamName] = useState<string>('');
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [submissions, setSubmissions] = useState<RoomAttendanceSubmission[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSub, setSelectedSub] = useState<RoomAttendanceSubmission | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
-  // Institution & Exam Info
+  // Institution Info
   const institutionName =
     profile?.institution_name?.trim() ||
     activeAllotment?.examinations?.[0]?.college?.trim() ||
     'DUTYFLOW EXAMINATIONS INSTITUTION';
 
-  const currentAllocation = useMemo(() => {
-    if (allocations && allocations.length > 0) return allocations[0];
-    return getDemoSeatingAllocation();
-  }, [allocations]);
+  // Build exam groups & chronologically ordered sessions from Seating Allocations + Room Allocations
+  const examGroups: AttendanceExamGroup[] = useMemo(() => {
+    return buildAttendanceExamGroups(allocations, activeAllotment, savedAllotments);
+  }, [allocations, activeAllotment, savedAllotments]);
 
-  const examName = currentAllocation?.examination?.examName || 'Semester Examination 2026';
-  const examDate = currentAllocation?.examination?.date || '2026-12-10';
-  const examTimings = `${currentAllocation?.examination?.startTime || '11:00 AM'} – ${
-    currentAllocation?.examination?.endTime || '12:30 PM'
-  }`;
+  const selectedExamGroup: AttendanceExamGroup | null = useMemo(() => {
+    if (examGroups.length === 0) return null;
+    if (selectedExamName) {
+      const found = examGroups.find((g) => g.examName === selectedExamName);
+      if (found) return found;
+    }
+    return examGroups[0];
+  }, [examGroups, selectedExamName]);
 
-  // Load submissions
+  const availableSessions: AttendanceSessionItem[] = useMemo(() => {
+    return selectedExamGroup?.sessions || [];
+  }, [selectedExamGroup]);
+
+  const selectedSession: AttendanceSessionItem | null = useMemo(() => {
+    if (availableSessions.length === 0) return null;
+    if (selectedSessionId) {
+      const found = availableSessions.find((s) => s.id === selectedSessionId);
+      if (found) return found;
+    }
+    return availableSessions[0];
+  }, [availableSessions, selectedSessionId]);
+
+  useEffect(() => {
+    if (selectedExamGroup && selectedExamName !== selectedExamGroup.examName) {
+      setSelectedExamName(selectedExamGroup.examName);
+    }
+  }, [selectedExamGroup, selectedExamName]);
+
+  useEffect(() => {
+    if (selectedSession && selectedSessionId !== selectedSession.id) {
+      setSelectedSessionId(selectedSession.id);
+    }
+  }, [selectedSession, selectedSessionId]);
+
+  const handleExamChange = (examName: string) => {
+    setSelectedExamName(examName);
+    const group = examGroups.find((g) => g.examName === examName);
+    setSelectedSessionId(group?.sessions[0]?.id || '');
+    setSearchQuery('');
+  };
+
+  const handleSessionChange = (sessionId: string) => {
+    setSelectedSessionId(sessionId);
+    setSearchQuery('');
+  };
+
+  const examName = selectedSession?.examName || 'Examination';
+  const examDate = selectedSession?.formattedDate || selectedSession?.date || '';
+  const examTimings = selectedSession?.formattedTimings || '';
+
+  // Load submissions from single-source-of-truth storage
   const loadSubmissions = () => {
     setIsRefreshing(true);
     const list = getAllAttendanceSubmissions();
-
-    // If no submissions in localStorage yet, include sample demo Room 108 submission for instant administrative preview
-    if (list.length === 0) {
-      const demoSub: RoomAttendanceSubmission = {
-        id: 'sub-demo-108',
-        dutyId: 'demo-duty-108-english',
-        examinationId: 'exam-eng-midterm',
-        examName: examName,
-        subjectName: 'English',
-        date: examDate,
-        sessionTime: examTimings,
-        roomNo: '108',
-        invigilatorId: 'inv-kumar-001',
-        invigilatorName: 'Mr. Kumar',
-        totalStudents: 32,
-        presentCount: 29,
-        absentCount: 3,
-        submittedAt: '10:45 AM',
-        submittedTimestamp: new Date().toISOString(),
-        isLocked: true,
-        source: 'Invigilator',
-        records: [
-          { registerNumber: '101', studentName: 'Aarav Patel', section: '2A', benchNumber: 'B1', position: 'Left', status: 'Present' },
-          { registerNumber: '102', studentName: 'Ananya Sharma', section: '2A', benchNumber: 'B1', position: 'Right', status: 'Present' },
-          { registerNumber: '103', studentName: 'Bhavya Rao', section: '2A', benchNumber: 'B2', position: 'Left', status: 'Absent' },
-          { registerNumber: '104', studentName: 'Chirag Mehta', section: '2A', benchNumber: 'B2', position: 'Right', status: 'Present' },
-          { registerNumber: '105', studentName: 'Divya Nair', section: '2A', benchNumber: 'B3', position: 'Left', status: 'Present' },
-          { registerNumber: '106', studentName: 'Eshan Roy', section: '2A', benchNumber: 'B3', position: 'Right', status: 'Absent' },
-          { registerNumber: '123456', studentName: 'Rahul Kumar', section: '2A', benchNumber: 'B12', position: 'Left', status: 'Present' },
-        ],
-      };
-      setSubmissions([demoSub]);
-    } else {
-      setSubmissions(list);
-    }
-    setTimeout(() => setIsRefreshing(false), 250);
+    setSubmissions(list);
+    setTimeout(() => setIsRefreshing(false), 200);
   };
 
   useEffect(() => {
     loadSubmissions();
     const handleUpdate = () => loadSubmissions();
     window.addEventListener('dutyflow:attendance-updated', handleUpdate);
-    return () => window.removeEventListener('dutyflow:attendance-updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    return () => {
+      window.removeEventListener('dutyflow:attendance-updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+    };
   }, []);
 
-  // Invigilator by room
-  const invigilatorByRoom = useMemo(() => {
-    const map = new Map<string, string>();
-    if (activeAllotment?.roomAllocations) {
-      Object.values(activeAllotment.roomAllocations).forEach((sessionAlloc) => {
-        sessionAlloc.invigilatorDuties?.forEach((duty) => {
-          map.set(String(duty.room).trim(), duty.invigilatorName);
-        });
-      });
-    }
-    return map;
-  }, [activeAllotment]);
+  // Submissions scoped strictly to the selected session (latest submission per room wins)
+  const sessionSubmissions = useMemo(() => {
+    if (!selectedSession) return [];
+    return submissions.filter((sub) => {
+      const matchesSessionId =
+        sub.examinationId &&
+        (sub.examinationId === selectedSession.id ||
+          (selectedSession.examId && sub.examinationId === selectedSession.examId));
+      const matchesDateAndTime =
+        sub.date &&
+        selectedSession.date &&
+        sub.date === selectedSession.date &&
+        (!sub.sessionTime ||
+          !selectedSession.formattedTimings ||
+          sub.sessionTime === selectedSession.formattedTimings);
+      return Boolean(matchesSessionId || matchesDateAndTime);
+    });
+  }, [submissions, selectedSession]);
 
-  // Submission map by roomNo
+  // Submission map by roomNo (first/newest match per room)
   const subMap = useMemo(() => {
     const map = new Map<string, RoomAttendanceSubmission>();
-    submissions.forEach((s) => map.set(String(s.roomNo).trim(), s));
+    for (const s of sessionSubmissions) {
+      const key = String(s.roomNo).trim();
+      if (!map.has(key)) {
+        map.set(key, s);
+      }
+    }
     return map;
-  }, [submissions]);
+  }, [sessionSubmissions]);
 
-  // Combined master room status list across all allocated rooms
-  const roomStatusItems: RoomStatusReportItem[] = useMemo(() => {
-    const plans = currentAllocation?.roomPlans || [];
-    return plans.map((plan) => {
-      const roomNo = String(plan.roomNo).trim();
-      const sub = subMap.get(roomNo);
-      const invigilator =
-        sub?.invigilatorName ||
-        invigilatorByRoom.get(roomNo) ||
-        (roomNo === '101' ? 'Dr. Ramesh Kumar' : roomNo === '104' ? 'Prof. Anita Sharma' : 'Faculty Invigilator');
+  // Combined master room status list across all allocated rooms in the selected session
+  const roomStatusItems: (RoomStatusReportItem & { isInvigilatorAssigned: boolean })[] = useMemo(() => {
+    if (!selectedSession) return [];
+    const baseRows = buildSessionRoomRows(selectedSession);
 
-      const subjects =
-        sub?.subjectName ||
-        Array.from(
-          new Set(
-            plan.benches
-              ?.flatMap((b) => b.seats)
-              ?.map((s) => s.subjectName)
-              ?.filter((n): n is string => Boolean(n))
-          )
-        ).join(', ') || 'Subjects';
+    return baseRows.map((row) => {
+      const sub = subMap.get(row.roomNo);
+      const invigilator = row.isInvigilatorAssigned
+        ? row.invigilator
+        : sub?.invigilatorName || 'Unassigned';
 
-      const totalStudents = sub?.totalStudents || plan.allocatedCount || 30;
-      const presentCount = sub?.presentCount || 0;
-      const absentCount = sub?.absentCount || 0;
-      const source = (sub?.source as any) || (sub ? 'Invigilator' : 'Pending');
+      const totalStudents = row.studentCount || sub?.totalStudents || 0;
+      const presentCount = sub ? sub.presentCount : 0;
+      const absentCount = sub ? sub.absentCount : 0;
+      const source = (sub?.source as RoomStatusReportItem['source']) || (sub ? 'Invigilator' : 'Pending');
       const status = sub ? 'Completed' : 'Pending';
 
       return {
-        roomNo,
+        roomNo: row.roomNo,
         invigilator,
-        subject: subjects,
+        isInvigilatorAssigned: row.isInvigilatorAssigned || Boolean(sub?.invigilatorName),
+        subject: row.subject || sub?.subjectName || 'Prescribed Subjects',
         totalStudents,
         presentCount,
         absentCount,
@@ -187,24 +212,36 @@ export default function AttendanceStatusPage() {
         submittedAt: sub?.submittedAt,
       };
     });
-  }, [currentAllocation, subMap, invigilatorByRoom]);
+  }, [selectedSession, subMap]);
 
-  // Filtered rooms
+  // Filtered rooms (Room No, Invigilator, Subject, Collection Source, Status)
   const filteredRooms = useMemo(() => {
     if (!searchQuery.trim()) return roomStatusItems;
     const q = searchQuery.toLowerCase().trim();
-    return roomStatusItems.filter(
-      (r) =>
+    return roomStatusItems.filter((r) => {
+      const sourceLabel =
+        r.source === 'Invigilator'
+          ? 'submitted via invigilator portal'
+          : r.source === 'Admin'
+            ? 'submitted via admin floor walk'
+            : r.source === 'Manual'
+              ? 'submitted via manual'
+              : 'pending collection';
+      return (
         r.roomNo.toLowerCase().includes(q) ||
+        `room ${r.roomNo}`.toLowerCase().includes(q) ||
         r.invigilator.toLowerCase().includes(q) ||
         r.subject.toLowerCase().includes(q) ||
-        r.source.toLowerCase().includes(q)
-    );
+        r.source.toLowerCase().includes(q) ||
+        sourceLabel.includes(q) ||
+        r.status.toLowerCase().includes(q)
+      );
+    });
   }, [roomStatusItems, searchQuery]);
 
-  // Summary Metrics
+  // Summary Metrics for selected session
   const summaryMetrics = useMemo(() => {
-    let totalRooms = roomStatusItems.length;
+    const totalRooms = roomStatusItems.length;
     let completedRooms = 0;
     let pendingRooms = 0;
     let totalStrength = 0;
@@ -214,7 +251,9 @@ export default function AttendanceStatusPage() {
     const invigilatorsSet = new Set<string>();
 
     roomStatusItems.forEach((item) => {
-      if (item.invigilator) invigilatorsSet.add(item.invigilator);
+      if (item.isInvigilatorAssigned && item.invigilator && item.invigilator !== 'Unassigned') {
+        invigilatorsSet.add(item.invigilator);
+      }
       totalStrength += item.totalStudents;
       if (item.status === 'Completed') {
         completedRooms++;
@@ -225,39 +264,53 @@ export default function AttendanceStatusPage() {
       }
     });
 
-    const completionRate = totalRooms > 0 ? Math.round((completedRooms / totalRooms) * 100) : 0;
-    const attendancePercentage = totalStrength > 0 ? Math.round((totalPresent / Math.max(1, totalPresent + totalAbsent)) * 100) : 0;
+    const markedTotal = totalPresent + totalAbsent;
+    const attendancePercentage =
+      markedTotal > 0 ? Math.round((totalPresent / markedTotal) * 100) : 0;
 
     return {
       totalRooms,
       completedRooms,
       pendingRooms,
-      invigilatorsAllocated: invigilatorsSet.size || totalRooms,
+      invigilatorsAllocated: invigilatorsSet.size,
       totalStrength,
       totalPresent,
       totalAbsent,
-      completionRate,
       attendancePercentage,
     };
   }, [roomStatusItems]);
 
-  // PDF Export
+  // PDF Export (exports exact filtered/selected session's rooms & submissions)
   const handleGeneratePdfReport = async () => {
+    if (!selectedSession || filteredRooms.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nothing to Export',
+        description: 'Select a session with rooms before generating a PDF report.',
+      });
+      return;
+    }
+
     setIsGeneratingPdf(true);
     try {
+      const filteredRoomSet = new Set(filteredRooms.map((r) => r.roomNo));
+      const filteredSubs = sessionSubmissions.filter((s) =>
+        filteredRoomSet.has(String(s.roomNo).trim())
+      );
+
       await generateAttendanceStatusPdf({
         institutionName,
         examName,
         dateStr: examDate,
         sessionTime: examTimings,
-        items: roomStatusItems,
-        submissions,
+        items: filteredRooms,
+        submissions: filteredSubs,
         signatory,
         paletteId: pdfPaletteId,
       });
       toast({
         title: 'PDF Report Generated',
-        description: 'Attendance Status & Absentees Report downloaded successfully.',
+        description: `Downloaded Attendance Status report for ${examDate} (${filteredRooms.length} rooms).`,
       });
     } catch (err: any) {
       toast({
@@ -270,8 +323,17 @@ export default function AttendanceStatusPage() {
     }
   };
 
-  // CSV Export
+  // CSV Export (exports exact filtered/selected session's rows)
   const handleDownloadCsv = () => {
+    if (!selectedSession || filteredRooms.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Nothing to Export',
+        description: 'No rooms match the current session or filter.',
+      });
+      return;
+    }
+
     const headers = [
       'Room No',
       'Allocated Invigilator',
@@ -283,16 +345,26 @@ export default function AttendanceStatusPage() {
       'Completion Status',
     ];
 
-    const rows = roomStatusItems.map((r) => [
-      `"Room ${r.roomNo}"`,
-      `"${r.invigilator}"`,
-      `"${r.subject}"`,
-      r.totalStudents,
-      r.presentCount,
-      r.absentCount,
-      `"${r.source}"`,
-      `"${r.status}"`,
-    ]);
+    const rows = filteredRooms.map((r) => {
+      const sourceText =
+        r.source === 'Invigilator'
+          ? 'Submitted via Invigilator Portal'
+          : r.source === 'Admin'
+            ? 'Submitted via Admin Floor Walk'
+            : r.source === 'Manual'
+              ? 'Submitted via Manual'
+              : 'Pending Collection';
+      return [
+        `"Room ${r.roomNo}"`,
+        `"${r.invigilator}"`,
+        `"${r.subject}"`,
+        r.totalStudents,
+        r.status === 'Completed' ? r.presentCount : 0,
+        r.status === 'Completed' ? r.absentCount : 0,
+        `"${sourceText}"`,
+        `"${r.status}"`,
+      ];
+    });
 
     const csvContent =
       'data:text/csv;charset=utf-8,' +
@@ -301,14 +373,14 @@ export default function AttendanceStatusPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `DutyFlow_Attendance_Status_${examDate}.csv`);
+    link.setAttribute('download', `DutyFlow_Attendance_Status_${selectedSession.date || examDate}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
     toast({
       title: 'CSV Exported',
-      description: 'Room Attendance Status CSV report downloaded.',
+      description: `Exported ${filteredRooms.length} room records for ${examDate}.`,
     });
   };
 
@@ -319,24 +391,22 @@ export default function AttendanceStatusPage() {
 
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 rounded-xl">
-              <BarChart2 className="w-5 h-5 text-indigo-700 dark:text-indigo-400" />
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 rounded-xl shrink-0">
+            <BarChart2 className="w-5 h-5 text-indigo-700 dark:text-indigo-400" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
+                Attendance Status
+              </h1>
+              <Badge className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                Single Source of Truth
+              </Badge>
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
-                  Attendance Status
-                </h1>
-                <Badge className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full">
-                  Single Source of Truth
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                Central real-time monitoring across Invigilator, Admin floor walk, and Manual workflows
-              </p>
-            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+              Central real-time monitoring across Invigilator, Admin floor walk, and Manual workflows
+            </p>
           </div>
         </div>
 
@@ -359,6 +429,7 @@ export default function AttendanceStatusPage() {
             variant="outline"
             size="sm"
             onClick={handleDownloadCsv}
+            disabled={!selectedSession || filteredRooms.length === 0}
             className="text-xs h-9 px-3 gap-1.5 font-bold text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <Download className="w-3.5 h-3.5" />
@@ -369,7 +440,7 @@ export default function AttendanceStatusPage() {
             type="button"
             size="sm"
             onClick={handleGeneratePdfReport}
-            disabled={isGeneratingPdf}
+            disabled={isGeneratingPdf || !selectedSession || filteredRooms.length === 0}
             className="bg-[#1E2A5E] hover:bg-[#151D42] text-white font-bold text-xs h-9 px-4 gap-1.5 shadow-sm"
           >
             <FileText className="w-3.5 h-3.5" />
@@ -446,16 +517,20 @@ export default function AttendanceStatusPage() {
             {summaryMetrics.totalAbsent}
           </div>
           <div className="text-[11px] text-rose-700 dark:text-rose-400 font-bold">
-            {summaryMetrics.totalAbsent > 0 ? `${summaryMetrics.totalAbsent} Candidates Absent` : '100% Present'}
+            {summaryMetrics.totalAbsent > 0
+              ? `${summaryMetrics.totalAbsent} Candidates Absent`
+              : summaryMetrics.completedRooms > 0
+                ? '100% Present'
+                : '0 Absent'}
           </div>
         </div>
       </div>
 
       {/* Central Rooms Status Table Card */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
-        {/* Table Toolbar */}
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/40">
-          <div className="relative w-72">
+        {/* Table Toolbar with Cascading Examination & Session Dropdowns */}
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50/50 dark:bg-slate-800/40">
+          <div className="relative w-full lg:w-72 shrink-0">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               type="text"
@@ -466,164 +541,256 @@ export default function AttendanceStatusPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            <span>{examDate} ({examTimings})</span>
-          </div>
-        </div>
+          {examGroups.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 lg:justify-end">
+              {/* Dropdown 1: Select Examination */}
+              <div className="flex items-center gap-2 min-w-[200px]">
+                <BookOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 hidden sm:block" />
+                <Select
+                  value={selectedExamGroup?.examName || ''}
+                  onValueChange={handleExamChange}
+                >
+                  <SelectTrigger className="h-9 text-xs font-semibold bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 min-w-[210px]">
+                    <SelectValue placeholder="Select Examination..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {examGroups.map((group) => (
+                      <SelectItem key={group.examName} value={group.examName} className="text-xs">
+                        {group.examName} ({group.sessions.length} sessions)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase font-bold text-slate-500 dark:text-slate-400">
-              <tr>
-                <th className="py-3 px-4 text-center w-12">#</th>
-                <th className="py-3 px-4">Room No</th>
-                <th className="py-3 px-4">Allocated Invigilator</th>
-                <th className="py-3 px-4">Subject</th>
-                <th className="py-3 px-3 text-center">Strength</th>
-                <th className="py-3 px-3 text-center">Present</th>
-                <th className="py-3 px-3 text-center">Absent</th>
-                <th className="py-3 px-4 text-center">Collection Source</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Roster</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-              {filteredRooms.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-10 text-center text-slate-400 dark:text-slate-500 font-medium">
-                    No examination rooms found matching your search.
-                  </td>
-                </tr>
-              ) : (
-                filteredRooms.map((item, idx) => {
-                  const sub = subMap.get(item.roomNo);
-
-                  return (
-                    <tr key={item.roomNo} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3.5 px-4 text-center font-bold text-slate-400 dark:text-slate-500">
-                        {idx + 1}
-                      </td>
-
-                      {/* Room No */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-lg bg-[#1E2A5E] text-white flex items-center justify-center font-mono font-bold text-xs shrink-0">
-                            {item.roomNo}
-                          </div>
-                          <span className="font-headline font-bold text-slate-900 dark:text-white text-sm">
-                            Room {item.roomNo}
+              {/* Dropdown 2: Select Examination Session */}
+              <div className="flex items-center gap-2 min-w-[260px] max-w-md">
+                <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 hidden sm:block" />
+                <Select
+                  value={selectedSession?.id || ''}
+                  onValueChange={handleSessionChange}
+                  disabled={availableSessions.length === 0}
+                >
+                  <SelectTrigger className="h-9 text-xs font-semibold bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700">
+                    <SelectValue placeholder="Select Examination Session..." />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-80">
+                    {availableSessions.map((sess, idx) => {
+                      const subjPreview =
+                        sess.subjects.length > 0 ? ` • ${sess.subjects.join(', ')}` : '';
+                      return (
+                        <SelectItem key={sess.id} value={sess.id} className="text-xs">
+                          <span className="font-bold text-indigo-700 dark:text-indigo-400 mr-1.5">
+                            S{idx + 1}:
                           </span>
-                        </div>
-                      </td>
-
-                      {/* Invigilator */}
-                      <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-200">
-                        {item.invigilator}
-                      </td>
-
-                      {/* Subject */}
-                      <td className="py-3.5 px-4 font-medium text-slate-600 dark:text-slate-400">
-                        {item.subject}
-                      </td>
-
-                      {/* Total Strength */}
-                      <td className="py-3.5 px-3 text-center font-mono font-bold text-slate-900 dark:text-white">
-                        {item.totalStudents}
-                      </td>
-
-                      {/* Present */}
-                      <td className="py-3.5 px-3 text-center">
-                        <span className="font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full text-xs">
-                          {item.status === 'Completed' ? item.presentCount : '—'}
-                        </span>
-                      </td>
-
-                      {/* Absent */}
-                      <td className="py-3.5 px-3 text-center">
-                        <span
-                          className={cn(
-                            "font-mono font-bold px-2 py-0.5 rounded-full text-xs",
-                            item.absentCount > 0
-                              ? "text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800"
-                              : "text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800"
+                          <span className="font-semibold">{sess.formattedDate}</span>
+                          <span className="text-slate-400 mx-1">•</span>
+                          <span>{sess.formattedTimings}</span>
+                          {sess.sessionPeriod !== 'General' && (
+                            <span className="text-slate-400 ml-1">({sess.sessionPeriod})</span>
                           )}
-                        >
-                          {item.status === 'Completed' ? item.absentCount : '—'}
-                        </span>
-                      </td>
-
-                      {/* Collection Source Indicator */}
-                      <td className="py-3.5 px-4 text-center">
-                        {item.source === 'Invigilator' ? (
-                          <Badge className="bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[10px] font-bold gap-1">
-                            <UserCheck className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                            Submitted via Invigilator
-                          </Badge>
-                        ) : item.source === 'Admin' ? (
-                          <Badge className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 text-[10px] font-bold gap-1">
-                            <Smartphone className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                            Submitted via Admin
-                          </Badge>
-                        ) : item.source === 'Manual' ? (
-                          <Badge className="bg-purple-50 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-800 text-[10px] font-bold gap-1">
-                            <FileSpreadsheet className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-                            Submitted via Manual
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-slate-400 dark:text-slate-500 border-slate-300 dark:border-slate-700 text-[10px]">
-                            Pending Collection
-                          </Badge>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4 text-center">
-                        {item.status === 'Completed' ? (
-                          <Badge className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 font-bold text-[10px] gap-1">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                            Completed
-                          </Badge>
-                        ) : (
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 rounded-full">
-                            Pending
-                          </span>
-                        )}
-                      </td>
-
-                      {/* View Roster Action */}
-                      <td className="py-3.5 px-4 text-right">
-                        {sub ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSelectedSub(sub)}
-                            className="text-xs h-8 px-2.5 gap-1 font-bold text-indigo-700 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>View Roster</span>
-                          </Button>
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500 text-[11px] italic">No submission</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                          <span className="text-slate-500 dark:text-slate-400">{subjPreview}</span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* Empty State or Table */}
+        {examGroups.length === 0 ? (
+          <div className="p-10 text-center space-y-3">
+            <div className="mx-auto w-10 h-10 rounded-full bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+              <DoorOpen className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                No Seating Allocations Found
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Generate seating allocations for an examination first. Live attendance status across Invigilator Portal, Admin Floor Walk, and Manual Entry will appear here.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <Button asChild size="sm" className="text-xs h-8 bg-[#1E2A5E] hover:bg-[#151D42] text-white">
+                <Link href="/dashboard/student-seating/seating-allocation">
+                  Go to Seating Allocation
+                  <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="text-xs h-8">
+                <Link href="/dashboard/room-allocations">
+                  Go to Room Allocations
+                </Link>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase font-bold text-slate-500 dark:text-slate-400">
+                <tr>
+                  <th className="py-3 px-4 text-center w-12">#</th>
+                  <th className="py-3 px-4">Room No</th>
+                  <th className="py-3 px-4">Allocated Invigilator</th>
+                  <th className="py-3 px-4">Subject</th>
+                  <th className="py-3 px-3 text-center">Strength</th>
+                  <th className="py-3 px-3 text-center">Present</th>
+                  <th className="py-3 px-3 text-center">Absent</th>
+                  <th className="py-3 px-4 text-center">Collection Source</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Roster</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {filteredRooms.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-10 text-center text-slate-400 dark:text-slate-500 font-medium">
+                      No examination rooms found matching your search.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRooms.map((item, idx) => {
+                    const sub = subMap.get(item.roomNo);
+
+                    return (
+                      <tr key={item.roomNo} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="py-3.5 px-4 text-center font-bold text-slate-400 dark:text-slate-500">
+                          {idx + 1}
+                        </td>
+
+                        {/* Room No */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-lg bg-[#1E2A5E] text-white flex items-center justify-center font-mono font-bold text-xs shrink-0">
+                              {item.roomNo}
+                            </div>
+                            <span className="font-headline font-bold text-slate-900 dark:text-white text-sm">
+                              Room {item.roomNo}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Invigilator */}
+                        <td className="py-3.5 px-4">
+                          {item.isInvigilatorAssigned ? (
+                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                              {item.invigilator}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
+                              <UserX className="w-3.5 h-3.5" />
+                              Unassigned
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Subject */}
+                        <td className="py-3.5 px-4 font-medium text-slate-600 dark:text-slate-400">
+                          {item.subject}
+                        </td>
+
+                        {/* Total Strength */}
+                        <td className="py-3.5 px-3 text-center font-mono font-bold text-slate-900 dark:text-white">
+                          {item.totalStudents}
+                        </td>
+
+                        {/* Present */}
+                        <td className="py-3.5 px-3 text-center">
+                          <span className="font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full text-xs">
+                            {item.status === 'Completed' ? item.presentCount : '—'}
+                          </span>
+                        </td>
+
+                        {/* Absent */}
+                        <td className="py-3.5 px-3 text-center">
+                          <span
+                            className={cn(
+                              "font-mono font-bold px-2 py-0.5 rounded-full text-xs",
+                              item.status === 'Completed' && item.absentCount > 0
+                                ? "text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800"
+                                : "text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800"
+                            )}
+                          >
+                            {item.status === 'Completed' ? item.absentCount : '—'}
+                          </span>
+                        </td>
+
+                        {/* Collection Source Indicator */}
+                        <td className="py-3.5 px-4 text-center">
+                          {item.source === 'Invigilator' ? (
+                            <Badge className="bg-blue-50 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[10px] font-bold gap-1">
+                              <UserCheck className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                              Submitted via Invigilator Portal
+                            </Badge>
+                          ) : item.source === 'Admin' ? (
+                            <Badge className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 text-[10px] font-bold gap-1">
+                              <Smartphone className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              Submitted via Admin Floor Walk
+                            </Badge>
+                          ) : item.source === 'Manual' ? (
+                            <Badge className="bg-purple-50 dark:bg-purple-950/60 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-800 text-[10px] font-bold gap-1">
+                              <FileSpreadsheet className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                              Submitted via Manual
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-slate-400 dark:text-slate-500 border-slate-300 dark:border-slate-700 text-[10px]">
+                              Pending Collection
+                            </Badge>
+                          )}
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3.5 px-4 text-center">
+                          {item.status === 'Completed' ? (
+                            <Badge className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 font-bold text-[10px] gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              Completed
+                            </Badge>
+                          ) : (
+                            <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-2.5 py-0.5 rounded-full">
+                              Pending
+                            </span>
+                          )}
+                        </td>
+
+                        {/* View Roster Action */}
+                        <td className="py-3.5 px-4 text-right">
+                          {sub ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setSelectedSub(sub)}
+                              className="text-xs h-8 px-2.5 gap-1 font-bold text-indigo-700 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>View Roster</span>
+                            </Button>
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-500 text-[11px] italic">No submission</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* View Student Roster Dialog */}
+      {/* View Student Roster Dialog (Read-Only) */}
       <Dialog open={Boolean(selectedSub)} onOpenChange={(open) => !open && setSelectedSub(null)}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
           {selectedSub && (
             <>
               <DialogHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2.5">
                     <div className="p-2 bg-[#1E2A5E] text-white rounded-xl font-bold font-mono text-sm">
                       {selectedSub.roomNo}
@@ -633,7 +800,13 @@ export default function AttendanceStatusPage() {
                         Room {selectedSub.roomNo} Student Attendance Roster
                       </DialogTitle>
                       <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
-                        Submitted via {selectedSub.source || 'Invigilator'} ({selectedSub.invigilatorName}) at {selectedSub.submittedAt}
+                        Submitted via{' '}
+                        {selectedSub.source === 'Admin'
+                          ? 'Admin Floor Walk'
+                          : selectedSub.source === 'Manual'
+                            ? 'Manual'
+                            : 'Invigilator Portal'}{' '}
+                        ({selectedSub.invigilatorName}) at {selectedSub.submittedAt}
                       </DialogDescription>
                     </div>
                   </div>
@@ -657,6 +830,7 @@ export default function AttendanceStatusPage() {
                       <th className="py-2 px-3">Student Name</th>
                       <th className="py-2 px-2 text-center w-14">Section</th>
                       <th className="py-2 px-2 text-center w-16">Bench</th>
+                      <th className="py-2 px-2 text-center w-24">Booklet No.</th>
                       <th className="py-2 px-3 text-center w-20">Status</th>
                     </tr>
                   </thead>
@@ -668,6 +842,9 @@ export default function AttendanceStatusPage() {
                         <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">{rec.studentName}</td>
                         <td className="py-2 px-2 text-center font-semibold text-slate-600 dark:text-slate-400">{rec.section}</td>
                         <td className="py-2 px-2 text-center font-semibold text-slate-600 dark:text-slate-400">{rec.benchNumber || '—'}</td>
+                        <td className="py-2 px-2 text-center font-mono text-slate-600 dark:text-slate-400">
+                          {(rec as any).ansScriptNo || '—'}
+                        </td>
                         <td className="py-2 px-3 text-center">
                           {rec.status === 'Present' ? (
                             <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-full">
