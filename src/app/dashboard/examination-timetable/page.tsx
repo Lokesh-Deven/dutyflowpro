@@ -725,11 +725,22 @@ export default function ExaminationTimetablePage() {
   }, [timetable.rows]);
 
   const allExamSubjects = useMemo(() => {
-    const list: string[] = [];
+    const list: { course: string; subject: string }[] = [];
     (timetable.rows || []).forEach((r) => {
-      const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+      const slots =
+        r.slots && r.slots.length > 0
+          ? r.slots
+          : [{ course: r.course, subjects: r.subjects || [] }];
       slots.forEach((s) => {
-        if (Array.isArray(s.subjects)) list.push(...s.subjects);
+        const courseLabel = (s.course || r.course || 'General').trim();
+        if (Array.isArray(s.subjects)) {
+          s.subjects.forEach((subj) => {
+            const cleanSubj = (subj || '').trim();
+            if (cleanSubj) {
+              list.push({ course: courseLabel, subject: cleanSubj });
+            }
+          });
+        }
       });
     });
     return list;
@@ -737,8 +748,13 @@ export default function ExaminationTimetablePage() {
 
   const totalSubjects = allExamSubjects.length;
 
+  // Count distinct subjects per class/course + subject title (e.g. I PUC Statistics != II PUC Statistics)
   const uniqueSubjectsCount = useMemo(() => {
-    return new Set(allExamSubjects).size;
+    const keys = new Set<string>();
+    allExamSubjects.forEach(({ course, subject }) => {
+      keys.add(`${course.toLowerCase()}::${subject.toLowerCase()}`);
+    });
+    return keys.size;
   }, [allExamSubjects]);
 
   const sessionProgressPct = useMemo(() => {
@@ -1163,10 +1179,10 @@ export default function ExaminationTimetablePage() {
             <thead>
               {/* Row 0: Basic Columns + Classes with "+" button */}
               <tr className="bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
-                <th rowSpan={2} className="py-3 px-3 text-center w-14 border-r border-slate-200 dark:border-slate-800">
+                <th rowSpan={2} className="py-3 px-3 text-center min-w-[88px] border-r border-slate-200 dark:border-slate-800">
                   Sl. No.
                 </th>
-                <th rowSpan={2} className="py-3 px-3 text-center w-40 border-r border-slate-200 dark:border-slate-800">
+                <th rowSpan={2} className="py-3 px-3 text-center w-44 border-r border-slate-200 dark:border-slate-800">
                   Date (DD.MM.YYYY)
                 </th>
                 <th rowSpan={2} className="py-3 px-3 text-center w-28 border-r border-slate-200 dark:border-slate-800">
@@ -1276,29 +1292,44 @@ export default function ExaminationTimetablePage() {
                         >
                           <div className="font-bold text-slate-800 dark:text-slate-200 text-sm tabular-nums">{dateIdx + 1}</div>
                           {slotCount > 1 && (
-                            <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 mt-1.5 font-semibold">
+                            <Badge
+                              variant="outline"
+                              className="whitespace-nowrap min-w-fit px-2.5 py-1 h-auto text-[10px] leading-none text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 mt-1.5 font-semibold"
+                            >
                               {slotCount} slots
                             </Badge>
                           )}
                         </td>
                       )}
 
-                      {/* Date Picker + DD.MM.YYYY + "+ Add Row" */}
+                      {/* Single DD.MM.YYYY Date Display + Interactive Picker + "+ Add Row" */}
                       {isFirstSlot && (
                         <td
                           rowSpan={slotCount}
                           className="py-3 px-3 border-r border-slate-200 dark:border-slate-800 align-middle bg-inherit"
                         >
                           <div className="space-y-2 max-w-[160px] mx-auto">
-                            <Input
-                              type="date"
-                              value={row.date}
-                              onChange={(e) => handleDateChange(row.id, e.target.value)}
-                              disabled={timetable.isLocked}
-                              className="h-9 text-xs font-semibold bg-white dark:bg-slate-800/50 dark:border-slate-700 dark:text-white tabular-nums"
-                            />
-                            <div className="text-[11px] text-center font-mono font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/50 rounded-md px-2 py-1 border border-indigo-100 dark:border-indigo-900/60 tabular-nums">
-                              {row.displayDate || formatDateToDDMMYYYY(row.date) || '—'}
+                            <div
+                              className={cn(
+                                "relative flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors",
+                                timetable.isLocked
+                                  ? "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                                  : "bg-indigo-50/70 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/60 cursor-pointer"
+                              )}
+                            >
+                              <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <span className="whitespace-nowrap">
+                                {formatDateToDDMMYYYY(row.date) || formatDateToDDMMYYYY(row.displayDate) || '—'}
+                              </span>
+                              {!timetable.isLocked && (
+                                <input
+                                  type="date"
+                                  value={row.date}
+                                  onChange={(e) => handleDateChange(row.id, e.target.value)}
+                                  aria-label={`Select date for row ${dateIdx + 1}`}
+                                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                />
+                              )}
                             </div>
                             {!timetable.isLocked && (
                               <Button
@@ -1307,7 +1338,7 @@ export default function ExaminationTimetablePage() {
                                 variant="outline"
                                 onClick={() => handleAddSlotToDate(row.id)}
                                 className="w-full text-[10px] h-7 px-2 font-bold text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/60 hover:bg-indigo-100/90 dark:hover:bg-indigo-900/80 gap-1 shadow-2xs cursor-pointer rounded-lg"
-                                title={`Add another examination schedule under ${row.displayDate || row.date}`}
+                                title={`Add another examination schedule under ${formatDateToDDMMYYYY(row.date) || row.date}`}
                               >
                                 <Plus className="w-3 h-3" />
                                 Add Row
@@ -1432,7 +1463,7 @@ export default function ExaminationTimetablePage() {
           </Button>
         </div>
 
-        {/* Action Bar Toolbar */}
+        {/* Action Bar Toolbar: Preview Timetable -> Save Timetable -> Lock Timetable -> Download PDF -> Publish */}
         <div className="pt-5 border-t border-slate-200/90 dark:border-slate-800 flex flex-wrap items-center gap-2.5">
           {/* 1. Preview Timetable */}
           <Button
@@ -1445,7 +1476,21 @@ export default function ExaminationTimetablePage() {
             Preview Timetable
           </Button>
 
-          {/* 2. Lock Timetable */}
+          {/* 2. Save Timetable */}
+          <Button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving || timetable.isLocked}
+            className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-5 gap-2 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            {hasUnsavedChanges && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse mr-0.5" />
+            )}
+            {isSaving ? "Saving..." : "Save Timetable"}
+          </Button>
+
+          {/* 3. Lock Timetable */}
           {timetable.isLocked ? (
             <Button
               type="button"
@@ -1468,7 +1513,7 @@ export default function ExaminationTimetablePage() {
             </Button>
           )}
 
-          {/* 3. Download PDF — primary action */}
+          {/* 4. Download PDF */}
           <Button
             type="button"
             onClick={handleDownloadPdf}
@@ -1478,7 +1523,7 @@ export default function ExaminationTimetablePage() {
             Download PDF
           </Button>
 
-          {/* 4. Publish/Update on Student Portal — semantic */}
+          {/* 5. Publish/Update on Student Portal */}
           <Button
             type="button"
             onClick={() => handlePublishToStudentPortal()}
@@ -1498,21 +1543,6 @@ export default function ExaminationTimetablePage() {
               <Globe className="w-4 h-4" />
             )}
             <span>{timetable.isPublished ? "Update on Student Portal" : "Publish on Student Portal"}</span>
-          </Button>
-
-          {/* 5. Save Timetable — primary right-aligned */}
-          <div className="flex-1" />
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={isSaving || timetable.isLocked}
-            className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-5 gap-2 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all disabled:opacity-50"
-          >
-            <Save className="w-4 h-4" />
-            {hasUnsavedChanges && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse mr-0.5" />
-            )}
-            {isSaving ? "Saving..." : "Save Timetable"}
           </Button>
         </div>
       </div>

@@ -25,7 +25,6 @@ import {
 import {
   ClipboardCheck,
   Download,
-  FileSpreadsheet,
   Printer,
   Search,
   Building2,
@@ -47,7 +46,6 @@ import { useToast } from '@/hooks/use-toast';
 import {
   generateQuestionPaperDistribution,
   createSampleSeatingAllocation,
-  exportQuestionPaperDistributionExcel,
   QuestionPaperDistributionResult,
 } from '@/lib/question-paper-distribution-service';
 import { generateQuestionPaperDistributionPdf } from '@/lib/question-paper-distribution-pdf';
@@ -220,25 +218,6 @@ export function QuestionPaperDistributionView({
     }
   };
 
-  // Handle Excel Export
-  const handleExportExcel = () => {
-    if (!distributionResult) return;
-    try {
-      exportQuestionPaperDistributionExcel(distributionResult);
-      toast({
-        title: 'Excel Exported Successfully',
-        description: 'Question Paper Distribution list downloaded as .xlsx spreadsheet.',
-      });
-    } catch (err) {
-      console.error('Error exporting Excel:', err);
-      toast({
-        variant: 'destructive',
-        title: 'Excel Export Failed',
-        description: 'Failed to generate Excel file. Please try again.',
-      });
-    }
-  };
-
   // Handle Print
   const handlePrint = () => {
     window.print();
@@ -246,8 +225,32 @@ export function QuestionPaperDistributionView({
 
   return (
     <div className={cn("space-y-6", !isDialog && "pb-12")}>
-      {/* Top Banner Card / Header Board */}
-      <div className="rounded-2xl bg-[#151241] bg-gradient-to-r from-[#151241] via-[#1f195e] to-[#2e2478] text-white p-6 sm:p-7 shadow-xl border border-[#2b2272] relative overflow-hidden">
+      {/* Print-Only Stylesheet: Prints ONLY the downloadable PDF sheet content */}
+      <style jsx global>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+          html,
+          body {
+            background: #ffffff !important;
+            color: #000000 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          header,
+          nav,
+          aside,
+          .sidebar-container,
+          .no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Top Banner Card / Header Board (Hidden in Print) */}
+      <div className="print:hidden rounded-2xl bg-[#151241] bg-gradient-to-r from-[#151241] via-[#1f195e] to-[#2e2478] text-white p-6 sm:p-7 shadow-xl border border-[#2b2272] relative overflow-hidden">
         {/* Subtle Decorative Glow Orbs */}
         <div className="absolute -right-20 -top-20 w-72 h-72 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -left-20 -bottom-20 w-72 h-72 bg-sky-500/15 rounded-full blur-3xl pointer-events-none" />
@@ -258,21 +261,13 @@ export function QuestionPaperDistributionView({
               <ClipboardCheck className="h-6 w-6 text-sky-300" />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-black font-headline tracking-tight text-white">
-                  Question Paper Distribution
-                </h1>
-                <Badge className="bg-sky-400/20 text-sky-200 border-sky-400/30 font-semibold text-xs px-2.5 py-0.5">
-                  1 Student = 1 Paper
-                </Badge>
-              </div>
-              <p className="text-xs sm:text-sm text-indigo-200/90 mt-1 max-w-2xl leading-relaxed">
-                Room-wise question-paper requirements generated automatically from the latest seating allocation.
-              </p>
+              <h1 className="text-xl sm:text-2xl font-black font-headline tracking-tight text-white">
+                Question Paper Distribution
+              </h1>
             </div>
           </div>
 
-          {/* Action Buttons (PDF, Excel, Print) */}
+          {/* Action Buttons (PDF & Print) */}
           {distributionResult && (
             <div className="flex items-center gap-2 self-start md:self-center shrink-0">
               <Button
@@ -285,16 +280,6 @@ export function QuestionPaperDistributionView({
               >
                 <Download className="h-4 w-4 mr-1.5 text-sky-300" />
                 <span>{isExportingPdf ? 'Exporting...' : 'Download PDF'}</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleExportExcel}
-                className="bg-white/15 hover:bg-white/25 text-white border-white/30 text-xs font-semibold rounded-xl h-9 px-3.5 shadow-sm transition-all cursor-pointer"
-              >
-                <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-300" />
-                <span>Excel</span>
               </Button>
               <Button
                 type="button"
@@ -337,13 +322,6 @@ export function QuestionPaperDistributionView({
                   </>
                 )}
               </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="px-3 py-1 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 text-xs font-bold flex items-center gap-1.5 shadow-sm">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                Official Header Board
-              </span>
             </div>
           </div>
         )}
@@ -523,9 +501,25 @@ export function QuestionPaperDistributionView({
           </div>
         </Card>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-5 print:space-y-4">
+          {/* Print-Only PDF Header Banner (Matches Downloadable PDF Export) */}
+          <div className="hidden print:block bg-[#1E2A5E] text-white p-4 rounded-md border-b-4 border-sky-400 text-center space-y-1">
+            <div className="text-base font-black uppercase tracking-wide">
+              {distributionResult.institutionName}
+            </div>
+            <div className="text-xs font-medium text-indigo-100 uppercase tracking-wider">
+              {distributionResult.examinationName} • QUESTION PAPER DISTRIBUTION LIST
+            </div>
+            <div className="text-xs font-bold text-white">
+              Date: {formatAppDateWithDay(distributionResult.date, distributionResult.date || '—')}
+              {distributionResult.startTime
+                ? `  |  Timings: ${formatTimingRange12Hour(distributionResult.startTime, distributionResult.endTime, '–')}`
+                : ''}
+            </div>
+          </div>
+
           {/* Top Distribution Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-4 print:gap-3">
             {/* 1. Total Examination Rooms */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -605,8 +599,8 @@ export function QuestionPaperDistributionView({
             </CardContent>
           </Card>
 
-          {/* Search & Subject Filter Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+          {/* Search & Subject Filter Bar (Hidden in Print) */}
+          <div className="print:hidden flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <Input
@@ -827,6 +821,21 @@ export function QuestionPaperDistributionView({
                 </TableFooter>
               )}
             </Table>
+          </div>
+
+          {/* Print-Only Signatory Footer (Matches Downloadable PDF Export) */}
+          <div className="hidden print:flex items-end justify-between pt-8 px-2 text-xs text-slate-800">
+            <div className="text-[10px] text-slate-500">
+              Generated via DutyFlow • Question Paper Distribution
+            </div>
+            <div className="text-right space-y-0.5">
+              <div className="border-t border-slate-700 pt-1 min-w-[180px] font-bold">
+                {signatory?.name || 'Chief Superintendent'}
+              </div>
+              <div className="text-[10px] text-slate-600">
+                {signatory?.designation || 'Examination Authority'}
+              </div>
+            </div>
           </div>
         </div>
       )}

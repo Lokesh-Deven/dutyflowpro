@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import {
   Bookmark,
-  CalendarDays,
   CalendarRange,
   BarChart2,
   ListChecks,
@@ -68,6 +67,7 @@ export const invigilationDutySubmenu = [
   { href: '/dashboard/examinations', label: 'Duty Allocation', icon: PlusSquare },
   { href: '/dashboard/saved', label: 'Saved Allocations', icon: Bookmark },
   { href: '/dashboard/room-allocations', label: 'Room Allocations', icon: DoorOpen },
+  { href: '/dashboard/instructions', label: 'Add Instructions', icon: ListChecks },
 ];
 
 export const roomAttendanceSubmenu = [
@@ -80,14 +80,11 @@ export const roomAttendanceSubmenu = [
 export const navItems = [
   { href: '/dashboard/examination-timetable', label: 'Examination Timetable', icon: CalendarClock },
   { href: '/dashboard/question-paper-distribution', label: 'Question Paper Distribution', icon: ClipboardCheck },
-  { href: '/dashboard/schedule', label: 'Day-wise Schedule', icon: CalendarDays },
-  { href: '/dashboard/analytics', label: 'Analytics', icon: BarChart2 },
-  { href: '/dashboard/instructions', label: 'Add Instructions', icon: ListChecks },
-  { href: '/dashboard/signatory', label: 'Add Signatory', icon: Signature },
-  { href: '/dashboard/templates', label: 'Download Templates', icon: FileSpreadsheet },
   { href: '/dashboard/hall-tickets', label: 'Generate Hall Tickets', icon: Ticket },
   { href: '/dashboard/marks-upload', label: 'Marks & Results', icon: Trophy },
   { href: '/dashboard/examination-calendar', label: 'Examination Calendar', icon: CalendarRange },
+  { href: '/dashboard/templates', label: 'Download Templates', icon: FileSpreadsheet },
+  { href: '/dashboard/signatory', label: 'Add Signatory', icon: Signature },
 ];
 
 export const newAllotmentSteps = [
@@ -240,7 +237,8 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
       pathname.startsWith('/dashboard/invigilators') ||
       pathname.startsWith('/dashboard/allotment') ||
       pathname.startsWith('/dashboard/saved') ||
-      pathname.startsWith('/dashboard/room-allocations');
+      pathname.startsWith('/dashboard/room-allocations') ||
+      pathname.startsWith('/dashboard/instructions');
 
     if (isCollapsed) {
       return (
@@ -276,6 +274,23 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
                 </Link>
               </DropdownMenuItem>
             ))}
+            <DropdownMenuItem
+              onClick={() => {
+                setIsColorPaletteDialogOpen(true);
+                if (onItemClick) onItemClick();
+              }}
+              className="focus:bg-[#6342e8] focus:text-white text-xs font-semibold py-2 cursor-pointer flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2">
+                <Palette className="w-3.5 h-3.5 text-indigo-300" />
+                <span>Color Palettes</span>
+              </div>
+              <span
+                className="w-2.5 h-2.5 rounded-full ring-1 ring-white/20 shrink-0"
+                style={{ backgroundColor: activePalette.hex.accent }}
+                title={activePalette.name}
+              />
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       );
@@ -324,6 +339,26 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
                 </Link>
               );
             })}
+
+            {/* 6th Sub-item: Color Palettes */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsColorPaletteDialogOpen(true);
+                if (onItemClick) onItemClick();
+              }}
+              className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-150 text-[#b4b1db] hover:text-white hover:bg-white/[0.06] cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Palette className="w-3.5 h-3.5 shrink-0 text-[#9d99ce]" />
+                <span className="truncate">Color Palettes</span>
+              </div>
+              <span
+                className="w-2.5 h-2.5 rounded-full ring-1 ring-white/20 shadow-xs shrink-0"
+                style={{ backgroundColor: activePalette.hex.accent }}
+                title={activePalette.name}
+              />
+            </button>
           </div>
         )}
       </div>
@@ -419,54 +454,6 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
           </div>
         )}
       </div>
-    );
-  };
-
-  const renderColorPalettes = () => {
-    return isCollapsed ? (
-      <Tooltip key="color-palettes">
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={() => {
-              setIsColorPaletteDialogOpen(true);
-              if (onItemClick) onItemClick();
-            }}
-            className="flex items-center justify-center w-11 h-11 mx-auto rounded-xl text-sm font-semibold transition-all duration-200 text-[#b4b1db] hover:text-white hover:bg-white/[0.07] group relative cursor-pointer"
-          >
-            <Palette className="w-5 h-5 shrink-0 transition-transform group-hover:scale-110 text-[#9d99ce]" />
-            <span
-              className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full ring-2 ring-[#151241]"
-              style={{ backgroundColor: activePalette.hex.accent }}
-            />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="right" className="bg-[#1e1957] text-white border-[#31297e] font-semibold text-xs">
-          Color Palettes
-        </TooltipContent>
-      </Tooltip>
-    ) : (
-      <button
-        key="color-palettes"
-        type="button"
-        onClick={() => {
-          setIsColorPaletteDialogOpen(true);
-          if (onItemClick) onItemClick();
-        }}
-        className="w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 text-[#b4b1db] hover:text-white hover:bg-white/[0.07] group cursor-pointer"
-      >
-        <div className="flex items-center gap-3">
-          <Palette className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110 text-[#9d99ce]" />
-          <span className="truncate">Color Palettes</span>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span
-            className="w-2.5 h-2.5 rounded-full ring-1 ring-white/20 shadow-xs"
-            style={{ backgroundColor: activePalette.hex.accent }}
-            title={activePalette.name}
-          />
-        </div>
-      </button>
     );
   };
 
@@ -577,16 +564,6 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
                   {navLink}
                   {/* Room Attendance Module */}
                   {renderRoomAttendance()}
-                </React.Fragment>
-              );
-            }
-
-            if (item.href === '/dashboard/templates') {
-              return (
-                <React.Fragment key={item.href}>
-                  {navLink}
-                  {/* Color Palettes Button below Templates */}
-                  {renderColorPalettes()}
                 </React.Fragment>
               );
             }

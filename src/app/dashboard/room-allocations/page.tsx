@@ -4,6 +4,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useAllotment } from '@/lib/allotment-context';
+import { sortExaminationsChronologically } from '@/lib/date-utils';
 import { useToast } from '@/hooks/use-toast';
 import { RoomMasterDialog } from '@/components/dashboard/room-allocations/room-master-dialog';
 import { SessionRoomSelector } from '@/components/dashboard/room-allocations/session-room-selector';
@@ -112,15 +113,10 @@ export default function RoomAllocationsPage() {
     );
   }, [activeAllotment]);
 
-  // Sorted examinations from active Master Allotment
+  // Sorted examinations from active Master Allotment (date first, then 24h startTime, endTime)
   const sortedExaminations = useMemo(() => {
     if (!activeAllotment?.examinations) return [];
-    return [...activeAllotment.examinations].sort((a, b) => {
-      const dateA = new Date(a.date).getTime();
-      const dateB = new Date(b.date).getTime();
-      if (dateA !== dateB) return dateA - dateB;
-      return a.startTime.localeCompare(b.startTime);
-    });
+    return sortExaminationsChronologically(activeAllotment.examinations);
   }, [activeAllotment?.examinations]);
 
   // Selected examination

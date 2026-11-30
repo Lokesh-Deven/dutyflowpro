@@ -10,6 +10,7 @@ export interface StudentMasterProfile {
   className: string;      // e.g. '1PUC', '2PUC', '1 PUC', '2 PUC'
   stream: StudentStream;  // Science, Commerce, Arts
   combination: string;    // e.g. 'PCMB', 'PCMC', 'CEBA', 'HEBA'
+  language?: string;      // e.g. 'Kannada', 'Hindi', 'Sanskrit'
   dob?: string;           // Date of Birth: YYYY-MM-DD or DD.MM.YYYY
   gender?: StudentGender; // Male, Female, Other
   fatherName?: string;    // Father's or Parent's Name

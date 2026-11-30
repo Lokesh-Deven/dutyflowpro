@@ -429,6 +429,7 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
   const colClass = findCol(['class', 'course', 'grade', 'standard', 'year']);
   const colStream = findCol(['stream', 'faculty', 'branch']);
   const colComb = findCol(['combination', 'comb', 'subjects', 'group']);
+  const colLanguage = findCol(['language', 'secondlanguage', '2ndlanguage', 'iilanguage', 'lang']);
   const colDob = findCol(['dob', 'dateofbirth', 'birthdate']);
   const colGender = findCol(['gender', 'sex']);
   const colFather = findCol(['fathername', 'fathersname', 'parentname', 'father', 'guardian']);
@@ -482,7 +483,16 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
     let combination = colComb !== -1 && String(row[colComb] || '').trim() ? String(row[colComb]).trim().toUpperCase() : 'PCMB';
 
     // Normalize stream based on combination if stream wasn't explicitly given
-    if (combination.includes('CEBA') || combination.includes('SEBA') || combination.includes('HEBA') || combination.includes('MEBA')) {
+    if (
+      combination.includes('CEBA') ||
+      combination.includes('SEBA') ||
+      combination.includes('HEBA') ||
+      combination.includes('MEBA') ||
+      combination.includes('MSBA') ||
+      combination.includes('BASM') ||
+      combination.includes('BAMS') ||
+      combination.includes('MBEA')
+    ) {
       if (!row[colStream]) stream = 'Commerce';
     } else if (combination.includes('PCMB') || combination.includes('PCMC') || combination.includes('PCME')) {
       if (!row[colStream]) stream = 'Science';
@@ -508,6 +518,10 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
     }
 
     const fatherName = colFather !== -1 ? String(row[colFather] || '').trim() || undefined : undefined;
+    const rawLang = colLanguage !== -1 ? String(row[colLanguage] || '').trim() : '';
+    const language = rawLang
+      ? rawLang.charAt(0).toUpperCase() + rawLang.slice(1).toLowerCase()
+      : undefined;
 
     validProfiles.push({
       id: `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -517,6 +531,7 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
       className,
       stream,
       combination,
+      language,
       dob,
       gender,
       fatherName,
@@ -545,17 +560,18 @@ export function downloadStudentDirectoryTemplate(): void {
     'Class',
     'Stream',
     'Combination',
+    'Language',
     'Date of Birth',
     'Gender',
     'Father Name',
   ];
 
   const sampleRows = [
-    [1, 'Aarav Patel', '24PU0101', 'SATS10884920', '1PUC', 'Science', 'PCMB', '2008-05-14', 'Male', 'Rajesh Patel'],
-    [2, 'Ananya Sharma', '24PU0102', 'SATS10884921', '1PUC', 'Science', 'PCMB', '2008-09-22', 'Female', 'Mahesh Sharma'],
-    [3, 'Bhavya Rao', '24PU0103', 'SATS10884922', '1PUC', 'Science', 'PCMC', '2008-01-30', 'Female', 'Suresh Rao'],
-    [4, 'Deepak Kumar', '24PU0201', 'SATS10884930', '1PUC', 'Commerce', 'CEBA', '2008-03-18', 'Male', 'Gopal Kumar'],
-    [5, 'Eshwar Murthy', '23PU0101', 'SATS10773810', '2PUC', 'Science', 'PCMB', '2007-04-10', 'Male', 'Narayana Murthy'],
+    [1, 'Aarav Patel', '24PU0101', 'SATS10884920', '1PUC', 'Science', 'PCMB', 'Kannada', '2008-05-14', 'Male', 'Rajesh Patel'],
+    [2, 'Ananya Sharma', '24PU0102', 'SATS10884921', '1PUC', 'Science', 'PCMB', 'Hindi', '2008-09-22', 'Female', 'Mahesh Sharma'],
+    [3, 'Bhavya Rao', '24PU0103', 'SATS10884922', '1PUC', 'Science', 'PCMC', 'Sanskrit', '2008-01-30', 'Female', 'Suresh Rao'],
+    [4, 'Deepak Kumar', '24PU0201', 'SATS10884930', '1PUC', 'Commerce', 'CEBA', 'Kannada', '2008-03-18', 'Male', 'Gopal Kumar'],
+    [5, 'Eshwar Murthy', '23PU0101', 'SATS10773810', '2PUC', 'Science', 'PCMB', 'Sanskrit', '2007-04-10', 'Male', 'Narayana Murthy'],
   ];
 
   const data = [headers, ...sampleRows];
@@ -570,6 +586,7 @@ export function downloadStudentDirectoryTemplate(): void {
     { wch: 12 }, // Class
     { wch: 14 }, // Stream
     { wch: 14 }, // Combination
+    { wch: 14 }, // Language
     { wch: 14 }, // DOB
     { wch: 10 }, // Gender
     { wch: 22 }, // Father Name
@@ -593,6 +610,7 @@ export function exportStudentDirectoryToExcel(profiles: StudentMasterProfile[]):
     'Class',
     'Stream',
     'Combination',
+    'Language',
     'Date of Birth',
     'Gender',
     'Father Name',
@@ -607,6 +625,7 @@ export function exportStudentDirectoryToExcel(profiles: StudentMasterProfile[]):
     p.className,
     p.stream,
     p.combination,
+    p.language || '—',
     p.dob || '—',
     p.gender || '—',
     p.fatherName || '—',
@@ -622,6 +641,7 @@ export function exportStudentDirectoryToExcel(profiles: StudentMasterProfile[]):
     { wch: 18 },
     { wch: 18 },
     { wch: 12 },
+    { wch: 14 },
     { wch: 14 },
     { wch: 14 },
     { wch: 14 },

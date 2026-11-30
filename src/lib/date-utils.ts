@@ -156,3 +156,57 @@ export function formatTimingRange12Hour(
   }
   return formattedStart || formattedEnd || '';
 }
+
+/**
+ * Parses a 12-hour or 24-hour time string into minutes from midnight (0-1439).
+ */
+export function parseTimeToMinutes(timeStr?: string | null): number {
+  if (!timeStr) return 0;
+  const match = timeStr.trim().match(/(\d{1,2})[:.](\d{2})(?:\s*([AaPp][Mm]))?/);
+  if (!match) return 0;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = match[3]?.toUpperCase();
+
+  if (ampm === 'PM' && hours < 12) hours += 12;
+  if (ampm === 'AM' && hours === 12) hours = 0;
+
+  return hours * 60 + minutes;
+}
+
+/**
+ * Sorts examination/session objects strictly chronologically:
+ * 1. Exam date (local calendar day, earliest first)
+ * 2. Start time in 24-hour minutes (earliest first)
+ * 3. End time in 24-hour minutes (earliest first)
+ * 4. Subject name
+ */
+export function sortExaminationsChronologically<
+  T extends { date: Date | string; startTime?: string; endTime?: string; subject?: string }
+>(exams: T[]): T[] {
+  return [...exams].sort((a, b) => {
+    const parsedA = parseAppDate(a.date);
+    const parsedB = parseAppDate(b.date);
+
+    const dayA =
+      parsedA && !isNaN(parsedA.getTime())
+        ? new Date(parsedA.getFullYear(), parsedA.getMonth(), parsedA.getDate()).getTime()
+        : Number.MAX_SAFE_INTEGER;
+    const dayB =
+      parsedB && !isNaN(parsedB.getTime())
+        ? new Date(parsedB.getFullYear(), parsedB.getMonth(), parsedB.getDate()).getTime()
+        : Number.MAX_SAFE_INTEGER;
+
+    if (dayA !== dayB) return dayA - dayB;
+
+    const startA = parseTimeToMinutes(a.startTime);
+    const startB = parseTimeToMinutes(b.startTime);
+    if (startA !== startB) return startA - startB;
+
+    const endA = parseTimeToMinutes(a.endTime);
+    const endB = parseTimeToMinutes(b.endTime);
+    if (endA !== endB) return endA - endB;
+
+    return (a.subject || '').localeCompare(b.subject || '');
+  });
+}

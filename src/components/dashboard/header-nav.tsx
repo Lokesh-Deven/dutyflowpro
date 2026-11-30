@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { Plus, Bookmark, CalendarDays, BarChart2, ListChecks, Signature, BookUser } from 'lucide-react';
+import { Plus, Bookmark, ListChecks, Signature, BookUser } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAllotment } from '@/lib/allotment-context';
 
@@ -13,8 +13,6 @@ export function HeaderNav() {
   const items = [
     { href: '/dashboard/examinations', label: 'Duty Allocation', icon: Plus, isAction: true },
     { href: '/dashboard/saved', label: 'Saved Allocations', icon: Bookmark },
-    { href: '/dashboard/schedule', label: 'Day-wise Schedule', icon: CalendarDays },
-    { href: '/dashboard/analytics', label: 'Analytics', icon: BarChart2 },
     { href: '/dashboard/instructions', label: 'Instructions', icon: ListChecks },
     { href: '/dashboard/signatory', label: 'Signatory', icon: Signature },
     { href: '/dashboard/directory', label: 'Directory', icon: BookUser },

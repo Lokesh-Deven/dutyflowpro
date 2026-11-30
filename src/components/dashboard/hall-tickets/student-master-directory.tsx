@@ -225,6 +225,7 @@ export function StudentMasterDirectory({
       className: editingStudent.className?.trim() || '1PUC',
       stream: editingStudent.stream || 'Science',
       combination: (editingStudent.combination || 'PCMB').trim().toUpperCase(),
+      language: editingStudent.language?.trim() || undefined,
       dob: editingStudent.dob?.trim() || undefined,
       gender: editingStudent.gender || 'Male',
       fatherName: editingStudent.fatherName?.trim() || undefined,
@@ -766,12 +767,22 @@ export function StudentMasterDirectory({
                       {/* Stream & Combination */}
                       <td className="py-3 px-3">
                         <div className="font-bold text-xs text-slate-800 dark:text-slate-200">{student.stream}</div>
-                        <Badge
-                          variant="secondary"
-                          className="bg-purple-50 text-purple-700 border border-purple-200/60 text-[10px] font-black mt-0.5 tracking-wider"
-                        >
-                          {student.combination}
-                        </Badge>
+                        <div className="flex items-center gap-1 flex-wrap mt-0.5">
+                          <Badge
+                            variant="secondary"
+                            className="bg-purple-50 text-purple-700 border border-purple-200/60 text-[10px] font-black tracking-wider"
+                          >
+                            {student.combination}
+                          </Badge>
+                          {student.language && (
+                            <Badge
+                              variant="outline"
+                              className="bg-sky-50 text-sky-700 border-sky-200 text-[10px] font-bold"
+                            >
+                              {student.language}
+                            </Badge>
+                          )}
+                        </div>
                       </td>
 
                       {/* DOB & Gender */}
@@ -1133,13 +1144,23 @@ export function StudentMasterDirectory({
                 </Select>
               </div>
 
-              <div className="space-y-1.5 col-span-2">
+              <div className="space-y-1.5">
                 <Label className="text-xs font-bold text-slate-700">Subject Combination</Label>
                 <Input
                   placeholder="e.g. PCMB, PCMC, CEBA, HEBA"
                   value={editingStudent?.combination || ''}
                   onChange={(e) => setEditingStudent({ ...editingStudent, combination: e.target.value.toUpperCase() })}
                   className="text-xs font-bold uppercase tracking-wider"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold text-slate-700">Language</Label>
+                <Input
+                  placeholder="e.g. Kannada, Hindi, Sanskrit"
+                  value={editingStudent?.language || ''}
+                  onChange={(e) => setEditingStudent({ ...editingStudent, language: e.target.value })}
+                  className="text-xs font-semibold"
                 />
               </div>
 
@@ -1262,7 +1283,7 @@ export function StudentMasterDirectory({
                 {excelFile ? excelFile.name : 'Click to browse or drop student Excel/CSV roster'}
               </div>
               <p className="text-[11px] text-slate-400">
-                Expected columns: Name, Register Number, SATS ID, Class, Stream, Combination, DOB, Gender, Father Name
+                Expected columns: Name, Register Number, SATS ID, Class, Stream, Combination, Language, DOB, Gender, Father Name
               </p>
             </div>
 
@@ -1298,6 +1319,7 @@ export function StudentMasterDirectory({
                           <th className="py-1.5 px-3">Name</th>
                           <th className="py-1.5 px-2">Class</th>
                           <th className="py-1.5 px-2">Comb</th>
+                          <th className="py-1.5 px-2">Language</th>
                           <th className="py-1.5 px-2">Father Name</th>
                         </tr>
                       </thead>
@@ -1308,6 +1330,7 @@ export function StudentMasterDirectory({
                             <td className="py-1.5 px-3 font-semibold text-slate-900">{p.name}</td>
                             <td className="py-1.5 px-2">{p.className}</td>
                             <td className="py-1.5 px-2 font-bold">{p.combination}</td>
+                            <td className="py-1.5 px-2 text-sky-700 font-semibold">{p.language || '—'}</td>
                             <td className="py-1.5 px-2 text-slate-500">{p.fatherName || '—'}</td>
                           </tr>
                         ))}

@@ -121,12 +121,23 @@ export function isEndTimeValid(startTime: string, endTime: string): boolean {
  */
 export function formatDateToDDMMYYYY(dateStr: string): string {
   if (!dateStr) return '';
-  const parts = dateStr.split('-');
-  if (parts.length === 3) {
-    const [year, month, day] = parts;
+  const clean = dateStr.trim();
+
+  // Handle ISO YYYY-MM-DD or YYYY/MM/DD
+  const ymd = clean.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if (ymd) {
+    const [, year, month, day] = ymd;
     return `${day.padStart(2, '0')}.${month.padStart(2, '0')}.${year}`;
   }
-  return dateStr;
+
+  // Already DD.MM.YYYY or DD-MM-YYYY or DD/MM/YYYY
+  const dmy = clean.match(/^(\d{1,2})[.\-\/](\d{1,2})[.\-\/](\d{4})$/);
+  if (dmy) {
+    const [, day, month, year] = dmy;
+    return `${day.padStart(2, '0')}.${month.padStart(2, '0')}.${year}`;
+  }
+
+  return clean;
 }
 
 /**
@@ -393,8 +404,14 @@ export async function activateTimetable(
     // Only the single active timetable is published and visible on the Student Portal!
     const instId = institutionId || userId || 'guest';
     const rows = activeTimetable.rows || [];
-    const totalDays = rows.filter((r) => r.subjects && r.subjects.length > 0).length;
-    const totalSubjects = rows.reduce((acc, r) => acc + (r.subjects ? r.subjects.length : 0), 0);
+    const totalDays = rows.filter((r) => {
+      const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+      return slots.some((s) => s.subjects && s.subjects.length > 0);
+    }).length;
+    const totalSubjects = rows.reduce((acc, r) => {
+      const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+      return acc + slots.reduce((sAcc, s) => sAcc + (s.subjects ? s.subjects.length : 0), 0);
+    }, 0);
     const classesCount = activeTimetable.classes?.length || 0;
 
     const publishedRecord: PublishedTimetableRecord = {
@@ -960,8 +977,14 @@ export async function publishTimetableToStudentPortal(
 
     // 2. Format published record
     const rows = updated.rows || [];
-    const totalDays = rows.filter((r) => r.subjects && r.subjects.length > 0).length;
-    const totalSubjects = rows.reduce((acc, r) => acc + (r.subjects ? r.subjects.length : 0), 0);
+    const totalDays = rows.filter((r) => {
+      const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+      return slots.some((s) => s.subjects && s.subjects.length > 0);
+    }).length;
+    const totalSubjects = rows.reduce((acc, r) => {
+      const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+      return acc + slots.reduce((sAcc, s) => sAcc + (s.subjects ? s.subjects.length : 0), 0);
+    }, 0);
     const classesCount = updated.classes?.length || 0;
 
     const record: PublishedTimetableRecord = {

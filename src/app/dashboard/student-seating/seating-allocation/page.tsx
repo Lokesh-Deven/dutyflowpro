@@ -1111,12 +1111,9 @@ function SeatingAllocationWizardContent() {
                     Left Side Benches
                   </span>
                   <Badge variant="outline" className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
-                    Column 1 (Template)
+                    Column 1
                   </Badge>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Select subjects for Side A, Centre, and Side B (mirrored to Right Benches by default):
-                </p>
 
                 <div className="space-y-2.5 pt-1">
                   {(['sideA', 'center', 'sideB'] as const).map((pos) => {
@@ -1407,13 +1404,9 @@ function SeatingAllocationWizardContent() {
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {Object.values(threeColumnConfig.rightOverridden || {}).some(Boolean) ? (
+                    {Object.values(threeColumnConfig.rightOverridden || {}).some(Boolean) && (
                       <Badge variant="outline" className="text-[9px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800">
                         Custom Override
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-[9px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
-                        Auto-Mirrors Left
                       </Badge>
                     )}
                     <Badge variant="outline" className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800">
@@ -1421,9 +1414,8 @@ function SeatingAllocationWizardContent() {
                     </Badge>
                   </div>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                  <span>Automatically matches Left Side Benches by default. Select below to override:</span>
-                  {Object.values(threeColumnConfig.rightOverridden || {}).some(Boolean) && (
+                {Object.values(threeColumnConfig.rightOverridden || {}).some(Boolean) && (
+                  <div className="flex items-center justify-end text-[11px]">
                     <button
                       type="button"
                       onClick={() => {
@@ -1439,12 +1431,12 @@ function SeatingAllocationWizardContent() {
                           rightOverridden: { sideA: false, center: false, sideB: false },
                         }));
                       }}
-                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0 ml-2"
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
                     >
                       Reset to Mirror Left
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 <div className="space-y-2.5 pt-1">
                   {(['sideA', 'center', 'sideB'] as const).map((pos) => {
@@ -1467,10 +1459,8 @@ function SeatingAllocationWizardContent() {
                         <div className="flex items-center justify-between mb-1">
                           <div className="flex items-center gap-1.5">
                             <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{posLabel}</span>
-                            {isPosOverridden ? (
+                            {isPosOverridden && (
                               <span className="text-[9px] text-amber-600 dark:text-amber-400 font-semibold">(Custom override)</span>
-                            ) : (
-                              <span className="text-[9px] text-indigo-600 dark:text-indigo-400 font-medium">(Mirrors Left)</span>
                             )}
                           </div>
                           {currentVal === 'VACANT' && (
@@ -2161,33 +2151,26 @@ function SeatingAllocationWizardContent() {
       {/* STEP 4 — ASSIGN SUBJECTS TO POSITIONS */}
       {currentStep === 4 && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs mx-auto space-y-6 transition-all max-w-4xl">
-          {/* Header & Mode Switcher */}
-          <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2.5 flex-nowrap overflow-x-auto">
-                <h2 className="font-headline font-bold text-lg text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0">
-                  Step 4: Assign Subjects to Bench Positions
-                </h2>
-                {isMultiSubjectMode && (
-                  <Badge className="bg-indigo-600 text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-none shrink-0 whitespace-nowrap">
-                    Mode 2: Sequential 4-Row System
-                  </Badge>
-                )}
-                {!isMultiSubjectMode && (
-                  <Badge className="bg-[#1E2A5E] text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-none shrink-0 whitespace-nowrap">
-                    Mode 1: Standard Allocation
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {isMultiSubjectMode
-                  ? "Configure 4 sequential rows for Side A, Centre, and Side B. The system advances immediately when either subject finishes."
-                  : "Specify which subject occupies each physical seat slot on the bench with automatic subsequent transitions."}
-              </p>
+          {/* Two-Row Header Structure */}
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-4 space-y-3">
+            {/* Row 1: Title + Mode description on a single full-width row */}
+            <div className="w-full flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-headline font-bold text-lg text-slate-800 dark:text-slate-100">
+                Step 4: Assign Subjects to Bench Positions
+              </h2>
+              {isMultiSubjectMode ? (
+                <Badge className="bg-indigo-600 text-white text-[10px] font-bold tracking-wider uppercase px-3 py-1 rounded-none shrink-0 whitespace-nowrap">
+                  Mode 2: Sequential 4-Row System
+                </Badge>
+              ) : (
+                <Badge className="bg-[#1E2A5E] text-white text-[10px] font-bold tracking-wider uppercase px-3 py-1 rounded-none shrink-0 whitespace-nowrap">
+                  Mode 1: Standard Allocation
+                </Badge>
+              )}
             </div>
 
-            {/* Mode Switcher Buttons - Retaining ONLY TWO Modes */}
-            <div className="flex items-center gap-2">
+            {/* Row 2: Mode Switcher Buttons centered and spanning full width evenly */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
               <Button
                 type="button"
                 size="sm"
@@ -2204,7 +2187,7 @@ function SeatingAllocationWizardContent() {
                     };
                   });
                 }}
-                className={`text-xs h-8 font-bold ${step4Mode === 'standard'
+                className={`w-full justify-center text-xs h-9 font-bold ${step4Mode === 'standard'
                     ? "bg-[#1E2A5E] text-white hover:bg-[#151D42]"
                     : "text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
                   }`}
@@ -2237,7 +2220,7 @@ function SeatingAllocationWizardContent() {
                     };
                   });
                 }}
-                className={`text-xs h-8 font-bold gap-1.5 ${step4Mode === 'multiSubject'
+                className={`w-full justify-center text-xs h-9 font-bold gap-1.5 ${step4Mode === 'multiSubject'
                     ? "bg-[#1E2A5E] text-white hover:bg-[#151D42] shadow-xs"
                     : "text-indigo-700 dark:text-indigo-400 border-indigo-300 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 hover:bg-indigo-100/80"
                   }`}
@@ -2255,14 +2238,9 @@ function SeatingAllocationWizardContent() {
                 <div className="p-1.5 bg-[#1E2A5E] text-white rounded-md shadow-3xs">
                   <BookOpen className="w-3.5 h-3.5" />
                 </div>
-                <div>
-                  <Label className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                    Subjects Available for this Session ({sortedSelectedSubjectIds.length})
-                  </Label>
-                  <p className="text-[11px] text-slate-500">
-                    Ranked automatically from highest to lowest student strength for safe seating arrangement.
-                  </p>
-                </div>
+                <Label className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                  Subjects Available for this Session ({sortedSelectedSubjectIds.length})
+                </Label>
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="bg-white text-indigo-700 border-indigo-200 text-xs font-bold px-2.5 py-0.5">
@@ -2345,11 +2323,11 @@ function SeatingAllocationWizardContent() {
                         ? "2 Students per Bench (Side A & Side B)"
                         : "3 Students per Bench (Side A, Centre, Side B)"}
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {pattern === '3_PER_BENCH'
-                      ? "Priority rule: Highest strength assigned to Side A and Side B, second-highest placed in Centre."
-                      : "Assign subjects to physical bench positions according to student strength."}
-                  </p>
+                  {pattern !== '3_PER_BENCH' && (
+                    <p className="text-[11px] text-slate-500">
+                      Assign subjects to physical bench positions according to student strength.
+                    </p>
+                  )}
                 </div>
 
                 <Button
@@ -2529,17 +2507,9 @@ function SeatingAllocationWizardContent() {
                 <div className="space-y-4">
                   <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                      <div>
-                        <span className="font-bold text-xs text-slate-800 uppercase tracking-wider">
-                          3 Students per Bench (Sandwich Rule & Automatic Transition)
-                        </span>
-                        <p className="text-[11px] text-slate-500">
-                          Initial allocation follows the Sandwich Rule [ Subject 1 | Subject 2 | Subject 1 ]. After all students of Subject 1 finish, Subject 2 transitions to Side A & Side B with Centre vacant.
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="text-[10px] font-bold text-purple-700 bg-purple-50 border-purple-200 self-start sm:self-auto">
-                        Sandwich Pattern
-                      </Badge>
+                      <span className="font-bold text-xs text-slate-800 uppercase tracking-wider">
+                        3 Students per Bench
+                      </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
@@ -2659,48 +2629,6 @@ function SeatingAllocationWizardContent() {
 
               {/* Integrated 3-Column Examination Room Configuration for Mode 1 */}
               {renderThreeColumnSegment()}
-
-              {/* Callout to Multi-Subject System */}
-              <div className="p-4 bg-indigo-50/80 border border-indigo-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-                <div className="space-y-0.5">
-                  <div className="font-headline font-bold text-xs text-[#1E2A5E] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                    Allocating 3 or 4 subjects in this examination?
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    Switch to the Sequential 4-Row System to distribute 3 or 4 subjects across Side A, Centre, and Side B with immediate auto-row switching.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setStep4Mode('multiSubject');
-                    setMultiSubjectRows((prevRows) => {
-                      const hasCustomized = prevRows.some(
-                        (r) => r.sideA && r.sideA !== 'UNUSED' && sortedSelectedSubjectIds.includes(r.sideA)
-                      );
-                      if (!hasCustomized) {
-                        return createDefaultUnusedRows();
-                      }
-                      return prevRows;
-                    });
-                    setThreeColumnConfig((prev) => {
-                      const fresh = generateDefault3ColumnConfig(sortedSelectedSubjectIds, 'multiSubject', multiSubjectRows);
-                      return {
-                        ...fresh,
-                        enabled: prev.enabled !== undefined ? prev.enabled : masterRooms.some((r) => (Number(r.middleBenches) || 0) > 0),
-                        middlePattern: prev.middlePattern || 'centerOnly',
-                        middleEnabledSeats: prev.middleEnabledSeats || { sideA: false, center: true, sideB: false },
-                      };
-                    });
-                  }}
-                  className="bg-[#1E2A5E] hover:bg-[#151D42] text-white text-xs font-bold shrink-0 gap-1.5 h-8 px-3.5 shadow-2xs"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  + More Than 2 Subjects
-                </Button>
-              </div>
             </div>
           )}
 
@@ -2734,9 +2662,6 @@ function SeatingAllocationWizardContent() {
                     <ListOrdered className="w-4 h-4 text-indigo-600" />
                     Sequential Allocation Rows (4 Rows)
                   </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Priority rule: Highest strength assigned to Side A and Side B, second-highest placed in Centre.
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">

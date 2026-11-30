@@ -53,8 +53,14 @@ export async function GET(req: NextRequest) {
     const formatted: PublishedTimetableRecord[] = (data || []).map((row: any) => {
       const tt: ExaminationTimetable = row.timetable_data;
       const rows = tt?.rows || [];
-      const totalDays = rows.filter((r) => r.subjects && r.subjects.length > 0).length;
-      const totalSubjects = rows.reduce((acc, r) => acc + (r.subjects ? r.subjects.length : 0), 0);
+      const totalDays = rows.filter((r) => {
+        const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+        return slots.some((s) => s.subjects && s.subjects.length > 0);
+      }).length;
+      const totalSubjects = rows.reduce((acc, r) => {
+        const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects || [] }];
+        return acc + slots.reduce((sAcc, s) => sAcc + (s.subjects ? s.subjects.length : 0), 0);
+      }, 0);
       const classesCount = tt?.classes?.length || 0;
 
       return {

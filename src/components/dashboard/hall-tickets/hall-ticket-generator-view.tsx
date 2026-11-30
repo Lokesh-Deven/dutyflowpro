@@ -9,10 +9,13 @@ import {
 import {
   getSavedTimetables,
   getActiveTimetable,
+  fetchTimetablesFromCloud,
 } from '@/lib/examination-timetable-service';
 import {
   getStudentTimetableSchedule,
   downloadHallTicketsPdf,
+  formatShortCombination,
+  formatSubjectNameWithCode,
 } from '@/lib/hall-ticket-pdf-service';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
@@ -94,27 +97,86 @@ export function HallTicketGeneratorView({
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<string>('');
 
-  // Initial load
+  // Initial load & live sync with Student Master Directory + Examination Timetable
   useEffect(() => {
     loadAllData();
-  }, []);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const handleSync = () => {
+      loadAllData();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadAllData();
+      }
+    };
+
+    window.addEventListener('dutyflow:student-directory-updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.removeEventListener('dutyflow:student-directory-updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.id]);
 
   const loadAllData = async () => {
-    const loadedStudents = await getStudentMasterProfiles();
+    // StudentMasterDirectory persists under 'guest' scope; read from 'guest' to stay 100% live-synced
+    const loadedStudents = await getStudentMasterProfiles('guest');
     setStudents(loadedStudents);
 
-    const savedSummaries = getSavedTimetables();
-    setTimetables(savedSummaries);
+    // Keep open preview modal synced with any edits in Student Master Directory
+    setPreviewStudent((prev) => {
+      if (!prev) return null;
+      return (
+        loadedStudents.find(
+          (s) =>
+            s.id === prev.id ||
+            s.registerNumber.toUpperCase() === prev.registerNumber.toUpperCase()
+        ) || prev
+      );
+    });
 
-    const active = getActiveTimetable();
+    // Load local timetables for user scope (fallback to guest if none)
+    let localTimetables = getSavedTimetables(user?.id);
+    let active = getActiveTimetable(user?.id);
+    if (localTimetables.length === 0 && user?.id) {
+      localTimetables = getSavedTimetables();
+      if (!active) active = getActiveTimetable();
+    }
+
+    // Merge cloud timetables if user is authenticated
+    if (user?.id) {
+      try {
+        const cloudTimetables = await fetchTimetablesFromCloud(user.id);
+        if (Array.isArray(cloudTimetables) && cloudTimetables.length > 0) {
+          const mergedMap = new Map<string, ExaminationTimetable>();
+          localTimetables.forEach((t) => mergedMap.set(t.id, t));
+          cloudTimetables.forEach((t) => {
+            if (t && t.id) mergedMap.set(t.id, t);
+          });
+          localTimetables = Array.from(mergedMap.values());
+          if (!active) {
+            active = localTimetables.find((t) => t.isActive) || null;
+          }
+        }
+      } catch (_) {}
+    }
+
+    setTimetables(localTimetables);
     setActiveTimetable(active);
 
     if (active) {
       setSelectedTimetableId('ACTIVE');
       setCustomExamName(active.examinationName);
-    } else if (savedSummaries.length > 0) {
-      setSelectedTimetableId(savedSummaries[0].id);
-      setCustomExamName(savedSummaries[0].examinationName);
+    } else if (localTimetables.length > 0) {
+      setSelectedTimetableId(localTimetables[0].id);
+      setCustomExamName(localTimetables[0].examinationName);
     } else {
       setSelectedTimetableId('DEFAULT');
       setCustomExamName('Annual Examination 2025-26');
@@ -674,6 +736,11 @@ export function HallTicketGeneratorView({
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                             {student.combination}
                           </span>
+                          {student.language && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                              {student.language}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">
                           {student.stream} Stream
@@ -771,156 +838,159 @@ export function HallTicketGeneratorView({
               </div>
             </DialogHeader>
 
-            {/* Simulated Authentic A4 Hall Ticket Sheet */}
-            <div className="mt-4 bg-white border-2 border-slate-800 rounded-xl p-6 sm:p-8 shadow-inner space-y-6 text-slate-900 font-sans">
+            {/* Print-Ready Strict Black & White Hall Ticket Sheet */}
+            <div className="mt-4 bg-white border-2 border-black rounded-xl p-6 sm:p-8 shadow-inner space-y-5 text-black font-sans">
               {/* Institutional Header */}
-              <div className="text-center space-y-1 border-b-2 border-slate-800 pb-4">
-                <div className="text-lg sm:text-xl font-black uppercase tracking-wider text-slate-900">
+              <div className="text-center space-y-1 border-b-2 border-black pb-3.5">
+                <div className="text-lg sm:text-xl font-black uppercase tracking-wider text-black">
                   {institutionName}
                 </div>
-                <div className="inline-block bg-slate-900 text-white px-4 py-0.5 rounded-full font-black text-xs uppercase tracking-widest">
+                <div className="inline-block bg-black text-white px-4 py-0.5 rounded-full font-black text-xs uppercase tracking-widest">
                   HALL TICKET / ADMIT CARD
                 </div>
-                <div className="text-xs font-bold text-slate-700 uppercase pt-0.5">
+                <div className="text-xs font-bold text-black uppercase pt-0.5">
                   {examDisplayName}
                 </div>
               </div>
 
-              {/* Student Biodata & Passport Photo Block */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch border border-slate-300 rounded-lg p-4 bg-slate-50/50">
-                {/* 2-Column Info Grid */}
-                <div className="md:col-span-9 grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Candidate Name</div>
-                    <div className="font-black text-slate-900 text-sm">{previewStudent.name}</div>
-                  </div>
+              {/* Compact 3-Column Metadata Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-y-2 gap-x-3 border border-neutral-400 rounded-lg p-3 bg-white text-xs">
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Candidate Name</div>
+                  <div className="font-black text-black truncate">{previewStudent.name}</div>
+                </div>
 
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Register / Roll Number</div>
-                    <div className="font-mono font-black text-indigo-700 text-base">{previewStudent.registerNumber}</div>
-                  </div>
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Register No</div>
+                  <div className="font-mono font-black text-black truncate">{previewStudent.registerNumber}</div>
+                </div>
 
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Class & Stream</div>
-                    <div className="font-bold text-slate-800">{previewStudent.className} • {previewStudent.stream}</div>
-                  </div>
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">SATS ID</div>
+                  <div className="font-mono font-bold text-black truncate">{previewStudent.satsNumber?.trim() || 'NA'}</div>
+                </div>
 
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Subject Combination</div>
-                    <div className="font-bold text-slate-800">{previewStudent.combination}</div>
-                  </div>
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Father's Name</div>
+                  <div className="font-semibold text-black truncate">{previewStudent.fatherName?.trim() || 'NA'}</div>
+                </div>
 
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">SATS / College Admission ID</div>
-                    <div className="font-mono text-slate-700">{previewStudent.satsNumber || '—'}</div>
-                  </div>
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Class / Stream</div>
+                  <div className="font-bold text-black truncate">{previewStudent.className} • {previewStudent.stream}</div>
+                </div>
 
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Date of Birth & Gender</div>
-                    <div className="font-semibold text-slate-800">
-                      {previewStudent.dob || '—'} • {previewStudent.gender}
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Gender</div>
+                  <div className="font-semibold text-black truncate">{previewStudent.gender?.trim() || 'NA'}</div>
+                </div>
+
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Combination</div>
+                  <div className="font-bold text-black truncate">{formatShortCombination(previewStudent.combination)}</div>
+                </div>
+
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Language</div>
+                  <div className="font-semibold text-black truncate">{previewStudent.language?.trim() || 'NA'}</div>
+                </div>
+
+                <div>
+                  <div className="text-[9px] font-bold uppercase text-neutral-600">Date of Birth</div>
+                  <div className="font-semibold text-black truncate">{previewStudent.dob?.trim() || 'NA'}</div>
+                </div>
+              </div>
+
+              {/* Two-Column Body Split: Left (~76%) Schedule & Instructions, Right (~24%) Photo & Signatures */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+                {/* Left Panel: Schedule + Instructions */}
+                <div className="md:col-span-9 flex flex-col justify-between space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-black uppercase tracking-wider text-black">
+                      Schedule of Examinations
+                    </div>
+                    <div className="border border-neutral-400 rounded-lg overflow-hidden">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead className="bg-neutral-100 text-black font-bold border-b border-neutral-400 text-[10px] uppercase">
+                          <tr>
+                            <th className="py-2 px-2.5 w-10 text-center border-r border-neutral-300">#</th>
+                            <th className="py-2 px-2.5 border-r border-neutral-300">Date</th>
+                            <th className="py-2 px-2.5 border-r border-neutral-300">Day</th>
+                            <th className="py-2 px-2.5 border-r border-neutral-300">Subject Name and Code</th>
+                            <th className="py-2 px-2.5 border-r border-neutral-300">Examination Timing</th>
+                            <th className="py-2 px-2.5 text-center">Invig. Sign</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-neutral-300 text-[11px]">
+                          {getStudentTimetableSchedule(previewStudent, currentTimetable).map((item, i) => (
+                            <tr key={i} className="bg-white">
+                              <td className="py-2 px-2.5 text-center font-bold text-black border-r border-neutral-300">{i + 1}</td>
+                              <td className="py-2 px-2.5 font-bold text-black whitespace-nowrap border-r border-neutral-300">{item.date || 'NA'}</td>
+                              <td className="py-2 px-2.5 font-medium text-black whitespace-nowrap border-r border-neutral-300">{item.day || 'NA'}</td>
+                              <td className="py-2 px-2.5 font-bold text-black border-r border-neutral-300">
+                                {formatSubjectNameWithCode(item.subjectName, item.subjectCode)}
+                              </td>
+                              <td className="py-2 px-2.5 font-semibold text-black whitespace-nowrap border-r border-neutral-300">{item.timing}</td>
+                              <td className="py-2 px-2.5 text-center text-neutral-400">________</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
 
-                  <div className="col-span-2">
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Father's / Parent's Name</div>
-                    <div className="font-semibold text-slate-800">{previewStudent.fatherName || '—'}</div>
-                  </div>
-                </div>
-
-                {/* Passport Photo Box */}
-                <div className="md:col-span-3 flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-lg p-2 bg-white min-h-[140px] text-center">
-                  {previewStudent.photoUrl ? (
-                    <img
-                      src={previewStudent.photoUrl}
-                      alt={previewStudent.name}
-                      className="w-24 h-28 object-cover rounded shadow-xs"
-                    />
-                  ) : (
-                    <div className="space-y-1">
-                      <div className="w-14 h-14 rounded-full bg-slate-100 border border-slate-200 text-slate-600 flex items-center justify-center font-bold text-xl mx-auto">
-                        {getInvigilatorInitial(previewStudent.name)}
-                      </div>
-                      <div className="text-[9px] font-bold uppercase text-slate-400 leading-tight">
-                        Affix Recent Passport Photo & Get Attested
-                      </div>
+                  {/* Compact Instructions (Strict B&W) */}
+                  <div className="border border-neutral-400 bg-white rounded-lg p-2.5 space-y-1 text-[10px] text-black">
+                    <div className="font-bold text-black uppercase text-[9px] tracking-wide">
+                      Important Instructions to Candidate:
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Examination Schedule Auto-Table */}
-              <div className="space-y-2">
-                <div className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  Examination Time Table & Papers
-                </div>
-                <div className="border border-slate-300 rounded-lg overflow-hidden">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-300 text-[10px] uppercase">
-                      <tr>
-                        <th className="py-2 px-2.5 w-10 text-center">Sl</th>
-                        <th className="py-2 px-2.5">Date & Day</th>
-                        <th className="py-2 px-2.5">Subject Code</th>
-                        <th className="py-2 px-2.5">Subject Name</th>
-                        <th className="py-2 px-2.5">Exam Session / Timing</th>
-                        <th className="py-2 px-2.5 text-center">Candidate Sig.</th>
-                        <th className="py-2 px-2.5 text-center">Invigilator Sig.</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 text-xs">
-                      {getStudentTimetableSchedule(previewStudent, currentTimetable).map((item, i) => (
-                        <tr key={i} className="hover:bg-slate-50/50">
-                          <td className="py-2 px-2.5 text-center font-bold text-slate-500">{i + 1}</td>
-                          <td className="py-2 px-2.5 font-bold text-slate-900">
-                            {item.date} <span className="text-[10px] font-normal text-slate-500">({item.day})</span>
-                          </td>
-                          <td className="py-2 px-2.5 font-mono font-semibold text-slate-700">{item.subjectCode || '—'}</td>
-                          <td className="py-2 px-2.5 font-bold text-slate-900">{item.subjectName}</td>
-                          <td className="py-2 px-2.5 font-semibold text-slate-700">{item.timing}</td>
-                          <td className="py-2 px-2.5 text-center text-slate-300">__________</td>
-                          <td className="py-2 px-2.5 text-center text-slate-300">__________</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Important Instructions to Candidates */}
-              <div className="border border-slate-200 bg-amber-50/40 rounded-lg p-3 space-y-1.5 text-[11px] text-slate-700">
-                <div className="font-bold text-slate-900 uppercase text-[10px] tracking-wide flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-                  Mandatory Instructions to the Candidate:
-                </div>
-                <ol className="list-decimal pl-4 space-y-0.5 text-[10px] text-slate-600">
-                  <li>Candidates must bring this Hall Ticket and College ID Card to every examination session.</li>
-                  <li>Candidates should occupy their allotted seats at least 15 minutes prior to the commencement of the exam.</li>
-                  <li>No candidate will be allowed into the examination hall 30 minutes after the scheduled start time.</li>
-                  <li>Electronic gadgets including mobile phones, smartwatches, and programmable calculators are strictly prohibited.</li>
-                  <li>Candidates must enter their Register Number and Answer Booklet Serial Number correctly on the attendance sheet.</li>
-                </ol>
-              </div>
-
-              {/* Signature Footer */}
-              <div className="pt-8 grid grid-cols-3 gap-6 text-center text-xs">
-                <div className="space-y-1">
-                  <div className="border-t border-slate-400 w-3/4 mx-auto" />
-                  <div className="font-bold text-slate-800">Candidate's Signature</div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="border-t border-slate-400 w-3/4 mx-auto" />
-                  <div className="font-bold text-slate-800">Controller of Examinations</div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="border-t border-slate-400 w-3/4 mx-auto" />
-                  <div className="font-bold text-slate-800">
-                    {signatory?.designation || 'Principal / Head of Institution'}
+                    <ol className="list-decimal pl-4 space-y-0.5 text-[9.5px] text-neutral-800">
+                      <li>Candidates must bring this Hall Ticket and College ID Card to every examination session.</li>
+                      <li>Candidates should occupy their allotted seats at least 15 minutes prior to the commencement of the exam.</li>
+                      <li>No candidate will be allowed into the examination hall 30 minutes after the scheduled start time.</li>
+                      <li>Electronic gadgets including mobile phones, smartwatches, and programmable calculators are strictly prohibited.</li>
+                      <li>Candidates must enter their Register Number and Answer Booklet Serial Number correctly on the attendance sheet.</li>
+                    </ol>
                   </div>
-                  {signatory?.name && (
-                    <div className="text-[10px] text-slate-500 font-medium">{signatory.name}</div>
-                  )}
+                </div>
+
+                {/* Right Panel: Photo + Candidate's Signature (top), wide gap, Principal (bottom) */}
+                <div className="md:col-span-3 flex flex-col justify-between border border-neutral-400 rounded-lg p-3 bg-white text-center">
+                  <div className="space-y-6">
+                    <div className="flex flex-col items-center justify-center border-2 border-dashed border-neutral-400 rounded p-2 bg-white min-h-[125px]">
+                      {previewStudent.photoUrl ? (
+                        <img
+                          src={previewStudent.photoUrl}
+                          alt={previewStudent.name}
+                          className="w-24 h-28 object-cover rounded grayscale"
+                        />
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="w-12 h-12 rounded-full bg-neutral-100 border border-neutral-400 text-black flex items-center justify-center font-bold text-lg mx-auto">
+                            {getInvigilatorInitial(previewStudent.name)}
+                          </div>
+                          <div className="text-[8.5px] font-bold uppercase text-neutral-600 leading-tight">
+                            Affix Recent Passport Photo & Attest
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1 text-[10px] pt-2">
+                      <div className="border-t border-black w-full" />
+                      <div className="font-bold text-black">Candidate's Signature</div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-0.5 pt-14 text-[10px]">
+                    <div className="border-t border-black w-full" />
+                    <div className="font-bold text-black">
+                      {signatory?.designation?.trim() || 'Principal'}
+                    </div>
+                    <div className="text-[9.5px] text-neutral-800 font-medium">
+                      {signatory?.name?.trim() || 'Prof. Prashanth R'}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

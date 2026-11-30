@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SavedAllotment, Examination } from '@/lib/types';
-import { formatAppDateWithDay } from '@/lib/date-utils';
+import { formatAppDateWithDay, sortExaminationsChronologically } from '@/lib/date-utils';
 import {
   FileText,
   DoorOpen,
@@ -42,12 +42,7 @@ export function MasterAllocationsDialog({
 }: MasterAllocationsDialogProps) {
   const sortedExams = React.useMemo(() => {
     if (!allotment?.examinations) return [];
-    return [...allotment.examinations].sort((a, b) => {
-      const dateA = new Date(a.date).getTime();
-      const dateB = new Date(b.date).getTime();
-      if (dateA !== dateB) return dateA - dateB;
-      return a.startTime.localeCompare(b.startTime);
-    });
+    return sortExaminationsChronologically(allotment.examinations);
   }, [allotment?.examinations]);
 
   const roomAllocations = allotment.roomAllocations || {};
