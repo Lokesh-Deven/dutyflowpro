@@ -112,7 +112,7 @@ export async function GET(req: NextRequest) {
           }
         } catch (_) {}
 
-        // Also fetch saved allotments from Supabase
+        // Also fetch saved allotments from Supabase (direct + RPC fallback if RLS blocks anon)
         if (savedAllotments.length === 0) {
           try {
             const { data: allotmentsData } = await supabase
@@ -123,9 +123,7 @@ export async function GET(req: NextRequest) {
 
             if (allotmentsData && Array.isArray(allotmentsData)) {
               for (const row of allotmentsData) {
-                // Extract saved allotment data
-                if (row.assignments?._record_type !== 'SeatingAllocation') {
-                  // This is an allotment record (not a seating allocation record)
+                if (row.assignments?._record_type !== 'SeatingAllocation' && row.id !== `dutyflow_workspace_${institutionId}`) {
                   const allot = {
                     id: row.id,
                     name: row.name,
@@ -141,6 +139,22 @@ export async function GET(req: NextRequest) {
               }
             }
           } catch (_) {}
+
+          // SECURITY DEFINER RPC fallback when RLS blocks direct saved_allotments reads
+          if (savedAllotments.length === 0) {
+            try {
+              const { data: rpcData } = await supabase.rpc('get_invigilator_portal_sync_data', {
+                p_institution_code: resolvedCode || '',
+                p_institution_id: institutionId || null,
+              });
+              if (rpcData?.success && Array.isArray(rpcData.savedAllotments)) {
+                savedAllotments = rpcData.savedAllotments;
+              }
+              if (rpcData?.success && Array.isArray(rpcData.invigilatorDirectory) && invigilatorDirectory.length === 0) {
+                invigilatorDirectory = rpcData.invigilatorDirectory;
+              }
+            } catch (_) {}
+          }
         }
 
         // Persist fetched data to server store for next cross-device access
@@ -162,11 +176,19 @@ export async function GET(req: NextRequest) {
       const cleanId = normalizeIdentifier(identifier);
       const cleanMob = cleanId.replace(/[^0-9]/g, '');
 
-      for (const inv of invigilatorDirectory) {
+      const matchesInv = (inv: any): boolean => {
+        if (!inv) return false;
         const em = (inv.email || '').trim().toLowerCase();
         const mob = (inv.mobile || '').trim().replace(/[^0-9]/g, '');
+        if (em && em === cleanId) return true;
+        if (mob && cleanMob && cleanMob.length >= 6) {
+          return mob === cleanMob || mob.endsWith(cleanMob) || cleanMob.endsWith(mob);
+        }
+        return false;
+      };
 
-        if (em === cleanId || (mob && cleanMob && mob.endsWith(cleanMob))) {
+      for (const inv of invigilatorDirectory) {
+        if (matchesInv(inv)) {
           matchedInvigilator = inv;
           break;
         }
@@ -176,11 +198,7 @@ export async function GET(req: NextRequest) {
       if (!matchedInvigilator) {
         for (const allot of savedAllotments) {
           if (Array.isArray(allot.invigilators)) {
-            const found = allot.invigilators.find((inv: any) => {
-              const em = (inv.email || '').trim().toLowerCase();
-              const mob = (inv.mobile || '').trim().replace(/[^0-9]/g, '');
-              return em === cleanId || (mob && cleanMob && mob.endsWith(cleanMob));
-            });
+            const found = allot.invigilators.find(matchesInv);
             if (found) {
               matchedInvigilator = found;
               break;

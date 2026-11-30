@@ -641,8 +641,33 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     }
 
     // Best-effort sync invigilator directory + saved allotments to server store
-    // so the invigilator portal can find them on any device
+    // and Supabase profiles.invigilator_directory so the invigilator portal works on any device
+    let cloudSyncTimer: ReturnType<typeof setTimeout> | null = null;
     if (directoryInvigilators.length > 0 || savedAllotments.length > 0) {
+      // Merge any invigilators from savedAllotments that aren't already in directoryInvigilators
+      const seenKeys = new Set<string>();
+      const mergedForPortal: DirectoryInvigilator[] = [];
+      for (const d of directoryInvigilators) {
+        const key = (d.email || d.mobile || d.id || '').trim().toLowerCase();
+        if (key) seenKeys.add(key);
+        mergedForPortal.push(d);
+      }
+      for (const allot of savedAllotments) {
+        for (const inv of allot?.invigilators || []) {
+          const key = (inv.email || inv.mobile || inv.id || '').trim().toLowerCase();
+          if (key && !seenKeys.has(key)) {
+            seenKeys.add(key);
+            mergedForPortal.push({
+              id: inv.id,
+              name: inv.name,
+              designation: inv.designation || 'Faculty Invigilator',
+              mobile: inv.mobile || '',
+              email: inv.email || '',
+            });
+          }
+        }
+      }
+
       try {
         fetch('/api/invigilator-portal/sync', {
           method: 'POST',
@@ -652,12 +677,27 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
             institutionCode: profile?.institution_code || '001',
             institutionId: user?.id || 'guest-session',
             institutionName: profile?.institution_name || 'Institution',
-            invigilatorDirectory: directoryInvigilators,
+            invigilatorDirectory: mergedForPortal,
             savedAllotments,
           }),
         }).catch(() => {});
       } catch (_) {}
+
+      if (user?.id && isUUID(user.id) && mergedForPortal.length > 0) {
+        const uid = user.id;
+        cloudSyncTimer = setTimeout(() => {
+          saveUserDirectoryToCloud(mergedForPortal, uid)
+            .then((res) => {
+              if (res.success) setIsDirectoryCloudSynced(true);
+            })
+            .catch(() => {});
+        }, 1200);
+      }
     }
+
+    return () => {
+      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    };
   }, [directoryInvigilators, isLoaded, getStorageKey, savedAllotments, profile?.institution_code, profile?.institution_name, user?.id]);
 
   // When activeAllotment changes to a specific saved allotment, sync its exams & invigilators

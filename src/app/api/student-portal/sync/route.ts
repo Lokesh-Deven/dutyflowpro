@@ -356,6 +356,31 @@ export async function GET(req: NextRequest) {
         }
       }
 
+      // Look in workspace studentMasterProfiles (from Student Master Directory)
+      if (!matchedStudent && Array.isArray(workspace?.studentMasterProfiles)) {
+        const foundMaster = workspace.studentMasterProfiles.find((p: any) =>
+          matchStudentRoll(p?.registerNumber || p?.rollNo || p?.id, registerNumber)
+        );
+        if (foundMaster) {
+          matchedStudent = {
+            id: foundMaster.id || foundMaster.registerNumber,
+            rollNo: foundMaster.registerNumber,
+            name: foundMaster.name || 'Student',
+            section: foundMaster.className || 'A',
+            subjectId: foundMaster.combination || foundMaster.stream || 'master',
+            createdAt: foundMaster.createdAt || new Date().toISOString(),
+          };
+          matchedSubject = {
+            id: foundMaster.combination || 'master',
+            name: `${foundMaster.stream || 'PU'} • ${foundMaster.combination || 'General'}`.trim(),
+            code: foundMaster.combination || '',
+            expectedStudents: 60,
+            uploadedStudentsCount: 60,
+            createdAt: new Date().toISOString(),
+          };
+        }
+      }
+
       // Look in seating allocations for student seat
       for (const alloc of allocations) {
         if (!alloc || !Array.isArray(alloc.roomPlans)) continue;
@@ -568,6 +593,31 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json({ success: true, deleted: true }, { headers: NO_CACHE_HEADERS });
+    }
+
+    // 5. Sync Workspace / Student Master Profiles
+    if (action === 'sync-workspace' && body.workspace) {
+      const existingServer = getPublishedDataServer(institutionCode, institutionId);
+      const mergedWorkspace = {
+        ...(existingServer.workspace || {}),
+        ...body.workspace,
+      };
+      saveInvigilatorDataServer({
+        institutionCode,
+        institutionId,
+        institutionName,
+      });
+      // Also preserve workspace on server store by re-saving any existing allocation or workspace
+      if (existingServer.allocations.length > 0) {
+        savePublishedAllocationServer({
+          allocation: existingServer.allocations[0],
+          institutionCode,
+          institutionId,
+          institutionName,
+          workspace: mergedWorkspace,
+        });
+      }
+      return NextResponse.json({ success: true, synced: true }, { headers: NO_CACHE_HEADERS });
     }
 
     const getUrl = new URL(req.url);

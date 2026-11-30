@@ -235,6 +235,27 @@ export async function saveStudentMasterProfiles(
         return p;
       });
       localStorage.setItem(key, JSON.stringify(lightCopy));
+
+      // Best-effort sync lightweight Student Master Directory to student-portal server & cloud workspace
+      // so students added in Hall Tickets / Directory can also log in cross-device
+      const portalLight = lightCopy.map((p) => ({
+        id: p.id,
+        name: p.name,
+        registerNumber: p.registerNumber,
+        className: p.className,
+        stream: p.stream,
+        combination: p.combination,
+        language: p.language,
+      }));
+      fetch('/api/student-portal/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'sync-workspace',
+          institutionCode: '001',
+          workspace: { studentMasterProfiles: portalLight },
+        }),
+      }).catch(() => {});
     } catch (_) {
       // LocalStorage exceeded; IndexedDB preserves full data safely
     }

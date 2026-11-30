@@ -201,7 +201,38 @@ export function findStudentRecordByRegisterNumber(
     } catch (_) {}
   }
 
-  // 2c. Sample fallback for prompt demo examples (Roll No 101 or 123456)
+  // 2c. Check Student Master Directory profiles in localStorage
+  if (!matchedStudent) {
+    try {
+      const masterKeys = [
+        `dutyflow_${institutionId}_student_master_profiles`,
+        'dutyflow_guest_student_master_profiles',
+      ];
+      for (const mk of masterKeys) {
+        const raw = localStorage.getItem(mk);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) continue;
+        const found = parsed.find((p: any) =>
+          matchStudentRoll(p.registerNumber || p.rollNo || p.id, target)
+        );
+        if (found) {
+          matchedStudent = {
+            id: found.id || found.registerNumber,
+            rollNo: found.registerNumber,
+            name: found.name || 'Student',
+            section: found.className || 'A',
+            subjectId: found.combination || found.stream || 'master',
+            createdAt: found.createdAt || new Date().toISOString(),
+          };
+          matchedSubjectId = found.combination || found.stream;
+          break;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 2d. Sample fallback for prompt demo examples (Roll No 101 or 123456)
   if (!matchedStudent && (target === '101' || target === '123456' || target === 'demo' || target === 'sample')) {
     matchedStudent = {
       id: `demo-student-${target}`,
