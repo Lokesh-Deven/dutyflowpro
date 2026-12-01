@@ -191,7 +191,7 @@ export function SignupForm() {
             <Label htmlFor="institution" className="text-xs font-semibold text-slate-700 dark:text-slate-300">Institution Name</Label>
             <Input 
               id="institution" 
-              placeholder="Enter full name of college or school" 
+              placeholder="Enter full name of your college" 
               value={institutionName}
               onChange={(e) => setInstitutionName(e.target.value)}
               required 

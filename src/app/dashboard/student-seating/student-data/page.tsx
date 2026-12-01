@@ -414,34 +414,11 @@ export default function StudentDataPage() {
                 <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-slate-100">
                   Subject Strength
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Manage student rosters and subject strength grouped by class segments.
-                </p>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (typeof window !== 'undefined') {
-                  const code = profile?.institution_code || '001';
-                  const url = `${window.location.origin}/student/login?code=${encodeURIComponent(code)}`;
-                  navigator.clipboard.writeText(url);
-                  toast({
-                    title: `Student Portal Link Copied! (Inst ${code})`,
-                    description: "Share this URL with students: " + url,
-                  });
-                }
-              }}
-              className="border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 font-bold text-xs h-9 px-3 gap-1.5 shadow-2xs"
-              title="Copy Student Login URL to share with students"
-            >
-              <GraduationCap className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span className="hidden sm:inline">Student Portal</span> Link
-            </Button>
-
             {subjects.length > 0 && (
               <Button
                 variant="outline"

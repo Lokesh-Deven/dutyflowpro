@@ -1631,9 +1631,6 @@ function SeatingAllocationWizardContent() {
               <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800">
                 Seating Allocation
               </h1>
-              <p className="text-xs text-slate-500 font-medium">
-                Deterministic, rule-based student seat assignment and room diagram generator.
-              </p>
             </div>
           </div>
         </div>

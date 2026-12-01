@@ -534,9 +534,6 @@ export default function AllocationHistoryPage() {
               <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-slate-100">
                 Allocation Summary
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Review allocated rooms, student strengths, and export seating allocations grouped by examination.
-              </p>
             </div>
           </div>
         </div>

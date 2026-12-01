@@ -709,9 +709,6 @@ export default function RoomAttendanceManualPage() {
                 <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
                   Manual Attendance
                 </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Printable manual attendance sheets mirroring seating layouts &amp; post-exam web app digitization
-                </p>
               </div>
             </div>
           </div>
@@ -772,21 +769,21 @@ export default function RoomAttendanceManualPage() {
         </div>
 
         {/* Top Mode Switcher Tabs (Distinct High-Contrast Color Themes) */}
-        <div className="bg-slate-100/90 dark:bg-slate-900 p-1.5 rounded-2xl flex flex-col sm:flex-row items-center gap-2 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+        <div className="bg-white dark:bg-slate-900 p-2 rounded-2xl flex flex-col sm:flex-row items-center gap-2 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
           <button
             type="button"
             onClick={() => setActiveMode('manual_printable')}
             className={cn(
-              "flex-1 w-full py-2.5 px-4 rounded-xl font-headline font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer",
+              "flex-1 w-full py-2.5 px-4 rounded-xl font-headline font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border",
               activeMode === 'manual_printable'
-                ? "bg-[#1E2A5E] text-white shadow-md ring-2 ring-indigo-500/30"
-                : "text-slate-600 dark:text-slate-400 hover:text-indigo-900 dark:hover:text-indigo-200 hover:bg-indigo-50/80 dark:hover:bg-indigo-950/40"
+                ? "bg-[#2563EB] text-white border-[#2563EB] shadow-md ring-2 ring-[#2563EB]/25"
+                : "bg-blue-50/80 dark:bg-blue-950/30 text-blue-950 dark:text-blue-100 border-blue-200 dark:border-blue-800/70 hover:bg-blue-100/80 dark:hover:bg-blue-950/50"
             )}
           >
             <Printer
               className={cn(
                 "w-4 h-4",
-                activeMode === 'manual_printable' ? "text-sky-300" : "text-indigo-600 dark:text-indigo-400"
+                activeMode === 'manual_printable' ? "text-white" : "text-[#2563EB] dark:text-blue-300"
               )}
             />
             <span>Mode 1: Manual Attendance (Printable Sheet)</span>
@@ -795,8 +792,8 @@ export default function RoomAttendanceManualPage() {
               className={cn(
                 "text-[10px] ml-1 font-semibold",
                 activeMode === 'manual_printable'
-                  ? "bg-indigo-500/30 text-white border-indigo-300/40"
-                  : "bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+                  ? "bg-white/20 text-white border-white/30"
+                  : "bg-blue-100/80 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-700"
               )}
             >
               A4 Landscape B&amp;W
@@ -807,16 +804,16 @@ export default function RoomAttendanceManualPage() {
             type="button"
             onClick={() => setActiveMode('digital_interactive')}
             className={cn(
-              "flex-1 w-full py-2.5 px-4 rounded-xl font-headline font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer",
+              "flex-1 w-full py-2.5 px-4 rounded-xl font-headline font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border",
               activeMode === 'digital_interactive'
-                ? "bg-emerald-600 text-white shadow-md ring-2 ring-emerald-500/30"
-                : "text-slate-600 dark:text-slate-400 hover:text-emerald-900 dark:hover:text-emerald-200 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40"
+                ? "bg-[#D97706] text-white border-[#D97706] shadow-md ring-2 ring-[#D97706]/25"
+                : "bg-amber-50/80 dark:bg-amber-950/30 text-amber-950 dark:text-amber-100 border-amber-200 dark:border-amber-800/70 hover:bg-amber-100/80 dark:hover:bg-amber-950/50"
             )}
           >
             <Smartphone
               className={cn(
                 "w-4 h-4",
-                activeMode === 'digital_interactive' ? "text-emerald-100" : "text-emerald-600 dark:text-emerald-400"
+                activeMode === 'digital_interactive' ? "text-white" : "text-[#D97706] dark:text-amber-300"
               )}
             />
             <span>Mode 2: Digital Attendance (Web app Entry)</span>
@@ -824,8 +821,8 @@ export default function RoomAttendanceManualPage() {
               className={cn(
                 "text-[10px] ml-1 font-bold",
                 activeMode === 'digital_interactive'
-                  ? "bg-emerald-700/80 text-white border-emerald-400/50"
-                  : "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                  ? "bg-white/20 text-white border-white/30"
+                  : "bg-amber-100/80 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-700"
               )}
             >
               Live Digitization
@@ -864,13 +861,13 @@ export default function RoomAttendanceManualPage() {
         ) : (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
-              {/* Dropdown 1: Examination Selector */}
-              <div className="flex items-center gap-2 min-w-[200px]">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+              {/* Dropdown 1: Examination Selector (Sky/Cyan #0284C7 Accent) */}
+              <div className="flex items-center gap-2 min-w-[200px] rounded-xl px-2.5 py-1.5 bg-sky-50/60 dark:bg-sky-950/20 border border-[#0284C7]/35 dark:border-sky-700/60">
+                <span className="text-[11px] font-extrabold text-[#0284C7] dark:text-sky-400 uppercase tracking-wider shrink-0">
                   Exam:
                 </span>
                 <Select value={selectedExamGroup?.examName || ''} onValueChange={handleExamChange}>
-                  <SelectTrigger className="h-9 text-xs font-bold bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 min-w-[190px]">
+                  <SelectTrigger className="h-9 text-xs font-bold bg-white dark:bg-slate-900 border-2 border-[#0284C7]/60 dark:border-sky-600/70 text-slate-900 dark:text-white min-w-[190px] focus:ring-[#0284C7]/30">
                     <SelectValue placeholder="Select Examination" />
                   </SelectTrigger>
                   <SelectContent>
@@ -883,9 +880,9 @@ export default function RoomAttendanceManualPage() {
                 </Select>
               </div>
 
-              {/* Dropdown 2: Dynamic Session Selector (Ordered Chronologically) */}
-              <div className="flex items-center gap-2 min-w-[260px] flex-1 max-w-md">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+              {/* Dropdown 2: Dynamic Session Selector (Rose/Coral #E11D48 Accent) */}
+              <div className="flex items-center gap-2 min-w-[260px] flex-1 max-w-md rounded-xl px-2.5 py-1.5 bg-rose-50/60 dark:bg-rose-950/20 border border-[#E11D48]/35 dark:border-rose-700/60">
+                <span className="text-[11px] font-extrabold text-[#E11D48] dark:text-rose-400 uppercase tracking-wider shrink-0">
                   Session:
                 </span>
                 <Select
@@ -893,7 +890,7 @@ export default function RoomAttendanceManualPage() {
                   onValueChange={handleSessionChange}
                   disabled={availableSessions.length === 0}
                 >
-                  <SelectTrigger className="h-9 text-xs font-bold bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700">
+                  <SelectTrigger className="h-9 text-xs font-bold bg-white dark:bg-slate-900 border-2 border-[#E11D48]/60 dark:border-rose-600/70 text-slate-900 dark:text-white focus:ring-[#E11D48]/30">
                     <SelectValue placeholder="Select Session" />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">
@@ -919,13 +916,13 @@ export default function RoomAttendanceManualPage() {
                 </Select>
               </div>
 
-              {/* Dropdown 3: Room Filter Selector */}
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
+              {/* Dropdown 3: Room Filter Selector (Violet/Purple #7C3AED Accent) */}
+              <div className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 bg-violet-50/60 dark:bg-violet-950/20 border border-[#7C3AED]/35 dark:border-violet-700/60">
+                <span className="text-[11px] font-extrabold text-[#7C3AED] dark:text-violet-400 uppercase tracking-wider shrink-0">
                   Room:
                 </span>
                 <Select value={selectedRoomFilter} onValueChange={setSelectedRoomFilter}>
-                  <SelectTrigger className="h-9 text-xs font-bold bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 min-w-[170px]">
+                  <SelectTrigger className="h-9 text-xs font-bold bg-white dark:bg-slate-900 border-2 border-[#7C3AED]/60 dark:border-violet-600/70 text-slate-900 dark:text-white min-w-[170px] focus:ring-[#7C3AED]/30">
                     <SelectValue placeholder="All Rooms" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1782,17 +1779,6 @@ function InteractiveBenchCard({
                   {seat.subjectName}
                 </div>
               </div>
-
-              {/* Ans Script No input */}
-              <div className="mt-2 pt-1 border-t border-slate-200/80 dark:border-slate-700/80" onClick={(e) => e.stopPropagation()}>
-                <input
-                  type="text"
-                  value={curState.ansScriptNo || ''}
-                  onChange={(e) => onAnsScriptChange(roll, e.target.value)}
-                  placeholder="Script No. (Optional)"
-                  className="w-full text-[10px] font-mono px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                />
-              </div>
             </div>
           );
         })}
@@ -1865,21 +1851,6 @@ function DigitalStudentCard({
             </>
           )}
         </button>
-      </div>
-
-      {/* Script No field */}
-      <div
-        className="flex items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-700"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">Script No:</span>
-        <input
-          type="text"
-          value={student.ansScriptNo || ''}
-          onChange={(e) => onAnsScriptChange(e.target.value)}
-          placeholder="Ans. Script No. (Optional)"
-          className="flex-1 text-[11px] font-mono px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
-        />
       </div>
     </div>
   );

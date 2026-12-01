@@ -630,22 +630,14 @@ export function ExaminationManagement() {
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6342e8] dark:text-purple-400 bg-[#6342e8]/10 dark:bg-purple-950/60 px-2.5 py-0.5 rounded-md">
-              Invigilation Duty
-            </span>
-            {activeTimetable && (
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                • {activeTimetable.examinationName}
-              </span>
-            )}
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
+          {activeTimetable && (
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              {activeTimetable.examinationName}
+            </div>
+          )}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-0.5">
             Duty Allocation
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Examination schedule and room counts auto-populated from Examination Timetable and Seating Allocation.
-          </p>
         </div>
 
         {/* Header Actions */}
@@ -769,9 +761,6 @@ export function ExaminationManagement() {
                 <CardTitle className="text-base font-bold text-slate-900 dark:text-white">
                   Examination Schedule
                 </CardTitle>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Synchronized sessions with room counts and invigilator requirements.
-                </p>
               </div>
             </div>
 

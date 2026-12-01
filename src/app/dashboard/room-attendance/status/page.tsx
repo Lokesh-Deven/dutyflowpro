@@ -404,9 +404,6 @@ export default function AttendanceStatusPage() {
                 Single Source of Truth
               </Badge>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-              Central real-time monitoring across Invigilator, Admin floor walk, and Manual workflows
-            </p>
           </div>
         </div>
 
@@ -422,18 +419,6 @@ export default function AttendanceStatusPage() {
           >
             <RefreshCw className={cn("w-3.5 h-3.5", isRefreshing && "animate-spin")} />
             <span>Refresh</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleDownloadCsv}
-            disabled={!selectedSession || filteredRooms.length === 0}
-            className="text-xs h-9 px-3 gap-1.5 font-bold text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>CSV</span>
           </Button>
 
           <Button
@@ -543,14 +528,17 @@ export default function AttendanceStatusPage() {
 
           {examGroups.length > 0 && (
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 lg:justify-end">
-              {/* Dropdown 1: Select Examination */}
-              <div className="flex items-center gap-2 min-w-[200px]">
-                <BookOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 hidden sm:block" />
+              {/* Dropdown 1: Select Examination (Sky/Cyan #0284C7 Accent) */}
+              <div className="flex items-center gap-2 min-w-[200px] rounded-xl px-2.5 py-1.5 bg-sky-50/60 dark:bg-sky-950/20 border border-[#0284C7]/35 dark:border-sky-700/60">
+                <BookOpen className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400 shrink-0 hidden sm:block" />
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0284C7] dark:text-sky-400 shrink-0">
+                  Exam:
+                </span>
                 <Select
                   value={selectedExamGroup?.examName || ''}
                   onValueChange={handleExamChange}
                 >
-                  <SelectTrigger className="h-9 text-xs font-semibold bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 min-w-[210px]">
+                  <SelectTrigger className="h-9 text-xs font-semibold bg-white dark:bg-slate-900 border-2 border-[#0284C7]/60 dark:border-sky-600/70 text-slate-900 dark:text-white min-w-[200px] focus:ring-[#0284C7]/30">
                     <SelectValue placeholder="Select Examination..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -563,15 +551,18 @@ export default function AttendanceStatusPage() {
                 </Select>
               </div>
 
-              {/* Dropdown 2: Select Examination Session */}
-              <div className="flex items-center gap-2 min-w-[260px] max-w-md">
-                <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0 hidden sm:block" />
+              {/* Dropdown 2: Select Examination Session (Rose/Coral #E11D48 Contrast Accent) */}
+              <div className="flex items-center gap-2 min-w-[260px] max-w-md rounded-xl px-2.5 py-1.5 bg-rose-50/60 dark:bg-rose-950/20 border border-[#E11D48]/35 dark:border-rose-700/60">
+                <Calendar className="w-3.5 h-3.5 text-[#E11D48] dark:text-rose-400 shrink-0 hidden sm:block" />
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#E11D48] dark:text-rose-400 shrink-0">
+                  Session:
+                </span>
                 <Select
                   value={selectedSession?.id || ''}
                   onValueChange={handleSessionChange}
                   disabled={availableSessions.length === 0}
                 >
-                  <SelectTrigger className="h-9 text-xs font-semibold bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700">
+                  <SelectTrigger className="h-9 text-xs font-semibold bg-white dark:bg-slate-900 border-2 border-[#E11D48]/60 dark:border-rose-600/70 text-slate-900 dark:text-white focus:ring-[#E11D48]/30">
                     <SelectValue placeholder="Select Examination Session..." />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">

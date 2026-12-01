@@ -542,7 +542,7 @@ export function LandingPage() {
                   <Input
                     id="signup-institution"
                     type="text"
-                    placeholder="Enter full name of college or school"
+                    placeholder="Enter full name of your college"
                     value={institutionName}
                     onChange={(e) => setInstitutionName(e.target.value)}
                     className="rounded-md h-9 bg-white border-slate-300 text-sm text-slate-800 placeholder:text-slate-400 focus-visible:border-[#1E2A5E] focus-visible:ring-0"

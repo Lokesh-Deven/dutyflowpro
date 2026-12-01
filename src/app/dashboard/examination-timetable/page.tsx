@@ -1057,9 +1057,6 @@ export default function ExaminationTimetablePage() {
               <h1 className="font-headline text-2xl font-black tracking-tight text-slate-900 dark:text-white">
                 Examination Timetable
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                Configure examination sessions, paper schedules, and manage publishing
-              </p>
             </div>
           </div>
         </div>

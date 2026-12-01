@@ -544,9 +544,6 @@ export default function AdminAttendancePage() {
                   <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
                     Admin Attendance (Mobile Floor Walk)
                   </h1>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                    Tap an unpublished room to walk floor-to-floor and record attendance digitally on mobile
-                  </p>
                 </div>
               </div>
 
@@ -590,17 +587,17 @@ export default function AdminAttendancePage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-                {/* Dropdown 1: Select Examination */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                {/* Dropdown 1: Select Examination (Sky/Cyan #0284C7 Accent) */}
+                <div className="space-y-1.5 rounded-xl p-3 bg-sky-50/50 dark:bg-sky-950/20 border border-[#0284C7]/35 dark:border-sky-700/60">
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#0284C7] dark:text-sky-400 flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
                     <span>1. Select Examination</span>
                   </label>
                   <Select
                     value={selectedExamGroup?.examName || ''}
                     onValueChange={handleExamChange}
                   >
-                    <SelectTrigger className="h-10 text-xs font-semibold bg-slate-50/70 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700">
+                    <SelectTrigger className="h-10 text-xs font-semibold bg-white dark:bg-slate-900 border-2 border-[#0284C7]/60 dark:border-sky-600/70 text-slate-900 dark:text-white focus:ring-[#0284C7]/30">
                       <SelectValue placeholder="Choose an examination..." />
                     </SelectTrigger>
                     <SelectContent>
@@ -618,10 +615,10 @@ export default function AdminAttendancePage() {
                   </Select>
                 </div>
 
-                {/* Dropdown 2: Select Examination Session */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                {/* Dropdown 2: Select Examination Session (Rose/Coral #E11D48 Contrast Accent) */}
+                <div className="space-y-1.5 rounded-xl p-3 bg-rose-50/50 dark:bg-rose-950/20 border border-[#E11D48]/35 dark:border-rose-700/60">
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#E11D48] dark:text-rose-400 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#E11D48] dark:text-rose-400" />
                     <span>2. Select Examination Session</span>
                   </label>
                   <Select
@@ -629,7 +626,7 @@ export default function AdminAttendancePage() {
                     onValueChange={handleSessionChange}
                     disabled={availableSessions.length === 0}
                   >
-                    <SelectTrigger className="h-10 text-xs font-semibold bg-slate-50/70 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700">
+                    <SelectTrigger className="h-10 text-xs font-semibold bg-white dark:bg-slate-900 border-2 border-[#E11D48]/60 dark:border-rose-600/70 text-slate-900 dark:text-white focus:ring-[#E11D48]/30">
                       <SelectValue placeholder="Choose an examination session..." />
                     </SelectTrigger>
                     <SelectContent className="max-h-80">
@@ -656,17 +653,6 @@ export default function AdminAttendancePage() {
                 </div>
               </div>
             )}
-          </div>
-
-          {/* Lock Rule Banner */}
-          <div className="bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-3">
-            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <div className="font-bold text-amber-900 dark:text-amber-300">Exclusivity Access Rules:</div>
-              <p className="text-amber-800/90 dark:text-amber-400/90 text-[11px] leading-relaxed">
-                Only <strong>Unpublished</strong> rooms are open for Admin Attendance floor walk. If a room is marked <strong>Published to Invigilator</strong>, it is locked to prevent duplicate simultaneous entry. To edit it as admin, unpublish it in <strong>1. Invigilator Attendance</strong> first.
-              </p>
-            </div>
           </div>
 
           {/* Room Selection Grid Cards */}

@@ -233,9 +233,6 @@ export default function MasterRoomsPage() {
                     </Badge>
                   ) : null}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  Create and manage examination rooms.
-                </p>
               </div>
             </div>
           </div>
