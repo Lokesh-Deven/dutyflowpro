@@ -92,9 +92,16 @@ export function InvigilatorDashboardView() {
 
             <div className="relative z-10 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs bg-indigo-400/20 text-indigo-200 border border-indigo-400/30 font-bold px-3 py-1 rounded-full uppercase tracking-wider">
-                  Today&apos;s Examination
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs bg-indigo-400/20 text-indigo-200 border border-indigo-400/30 font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                    Today&apos;s Examination
+                  </span>
+                  {primaryDuty.sessionCode && (
+                    <span className="text-xs bg-white/15 text-white border border-white/25 font-extrabold px-2.5 py-1 rounded-full">
+                      {primaryDuty.sessionCode}
+                    </span>
+                  )}
+                </div>
 
                 {primaryDuty.attendanceSubmitted ? (
                   <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-400/30 text-xs font-bold gap-1.5 py-1 px-3">
@@ -134,11 +141,14 @@ export function InvigilatorDashboardView() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 pt-4 border-t border-white/10">
                 <div className="p-3 rounded-xl bg-white/5 border border-white/10">
                   <div className="text-[10px] uppercase font-bold text-indigo-200 tracking-wider">
-                    Session Time
+                    Session &amp; Time
                   </div>
                   <div className="font-bold text-sm sm:text-base text-white mt-0.5 flex items-center gap-1.5">
                     <Clock className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                    <span>{primaryDuty.sessionTime}</span>
+                    <span>
+                      {primaryDuty.sessionCode ? `${primaryDuty.sessionCode} • ` : ''}
+                      {primaryDuty.sessionTime}
+                    </span>
                   </div>
                 </div>
 

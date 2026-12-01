@@ -8,6 +8,7 @@ export interface PublishedWorkspaceData {
   rooms?: any[];
   invigilatorDirectory?: any[];
   savedAllotments?: any[];
+  roomPublishMap?: Record<string, boolean>;
 }
 
 export interface InstitutionPublishedRecord {
@@ -272,6 +273,7 @@ export function saveInvigilatorDataServer(params: {
   institutionName?: string;
   invigilatorDirectory?: any[];
   savedAllotments?: any[];
+  roomPublishMap?: Record<string, boolean>;
 }): void {
   const store = loadStore();
   const code = normalizeCode(params.institutionCode);
@@ -298,6 +300,13 @@ export function saveInvigilatorDataServer(params: {
     currentInst.workspace.savedAllotments = params.savedAllotments;
   }
 
+  if (params.roomPublishMap && typeof params.roomPublishMap === 'object') {
+    currentInst.workspace.roomPublishMap = {
+      ...(currentInst.workspace.roomPublishMap || {}),
+      ...params.roomPublishMap,
+    };
+  }
+
   if (params.institutionId && !currentInst.institutionId) {
     currentInst.institutionId = params.institutionId;
   }
@@ -322,6 +331,7 @@ export function getInvigilatorDataServer(
   invigilatorDirectory: any[];
   savedAllotments: any[];
   allocations: SeatingAllocationRecord[];
+  roomPublishMap?: Record<string, boolean>;
   institutionName?: string;
   institutionId?: string;
   institutionCode: string;
@@ -351,6 +361,7 @@ export function getInvigilatorDataServer(
       invigilatorDirectory: [],
       savedAllotments: [],
       allocations: [],
+      roomPublishMap: {},
       institutionCode: code,
     };
   }
@@ -363,6 +374,7 @@ export function getInvigilatorDataServer(
     invigilatorDirectory: inst.workspace?.invigilatorDirectory || [],
     savedAllotments: inst.workspace?.savedAllotments || [],
     allocations: publishedAllocations,
+    roomPublishMap: inst.workspace?.roomPublishMap || {},
     institutionName: inst.institutionName,
     institutionId: inst.institutionId,
     institutionCode: inst.institutionCode,

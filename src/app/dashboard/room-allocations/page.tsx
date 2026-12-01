@@ -119,6 +119,19 @@ export default function RoomAllocationsPage() {
     return sortExaminationsChronologically(activeAllotment.examinations);
   }, [activeAllotment?.examinations]);
 
+  // Per-day chronological session code (S1, S2, S3...) resetting at each new examination date
+  const sessionTagByExamId = useMemo(() => {
+    const countsByDate: Record<string, number> = {};
+    const tagMap: Record<string, string> = {};
+    for (const exam of sortedExaminations) {
+      const dateKey = formatAppDate(exam.date) || String(exam.date || '');
+      const nextNum = (countsByDate[dateKey] || 0) + 1;
+      countsByDate[dateKey] = nextNum;
+      tagMap[exam.id] = `S${nextNum}`;
+    }
+    return tagMap;
+  }, [sortedExaminations]);
+
   // Selected examination
   const activeExam = useMemo(() => {
     if (!sortedExaminations.length) return null;
@@ -545,9 +558,13 @@ export default function RoomAllocationsPage() {
                     />
 
                     <div className="flex items-start justify-between gap-2 pt-1">
-                      <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400 flex items-center gap-1">
-                        <Calendar className="w-3 h-3" />
-                        {formatAppDate(exam.date)}
+                      <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-400 flex items-center gap-1 flex-wrap">
+                        <Calendar className="w-3 h-3 shrink-0" />
+                        <span>{formatAppDate(exam.date)}</span>
+                        <span className="text-slate-400">•</span>
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-[10px] font-extrabold text-indigo-700 dark:text-indigo-300 leading-none">
+                          {sessionTagByExamId[exam.id] || 'S1'}
+                        </span>
                       </span>
 
                       {isLocked ? (

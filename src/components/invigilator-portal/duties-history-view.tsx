@@ -65,11 +65,11 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
             <tr>
-              <th className="py-3 px-4">Date</th>
-              <th className="py-3 px-4">Subject</th>
+              <th className="py-3 px-4">Date &amp; Session</th>
+              <th className="py-3 px-4">Subject &amp; External Details</th>
               <th className="py-3 px-4">Room</th>
-              <th className="py-3 px-4">Time</th>
-              <th className="py-3 px-4 text-center">Students</th>
+              <th className="py-3 px-4 text-center">Students Assigned</th>
+              <th className="py-3 px-4 text-center">Schedule</th>
               <th className="py-3 px-4 text-center">Attendance</th>
               <th className="py-3 px-4 text-right">Action</th>
             </tr>
@@ -79,27 +79,74 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
               <tr
                 key={duty.dutyId}
                 onClick={() => setSelectedDuty(duty)}
-                className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 cursor-pointer transition-colors"
+                className="hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 cursor-pointer transition-colors align-top"
               >
                 <td className="py-3.5 px-4 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                  {duty.formattedDate}
-                </td>
-                <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
-                  {duty.subjectName}
-                  <div className="text-[10px] text-slate-400 dark:text-slate-500 font-normal">
-                    {duty.examName}
+                  <div className="flex items-center gap-1.5">
+                    {duty.sessionCode && (
+                      <Badge variant="outline" className="text-[10px] font-extrabold px-1.5 py-0 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/50">
+                        {duty.sessionCode}
+                      </Badge>
+                    )}
+                    <span>{duty.formattedDate}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-normal mt-0.5">
+                    {duty.sessionTime}
                   </div>
                 </td>
-                <td className="py-3.5 px-4 font-bold text-indigo-700 dark:text-indigo-400">
+                <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white max-w-xs">
+                  <div>{duty.subjectName}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                    {duty.examName}
+                  </div>
+                  {(duty.combination || duty.dutyRole || duty.relieverName || duty.notes || duty.instructions || duty.externalDetails) && (
+                    <div className="mt-1.5 space-y-0.5 text-[10px] font-normal text-slate-600 dark:text-slate-300">
+                      {duty.combination && (
+                        <div><span className="font-semibold">Combination:</span> {duty.combination}</div>
+                      )}
+                      {duty.dutyRole && (
+                        <div><span className="font-semibold">Role:</span> {duty.dutyRole}</div>
+                      )}
+                      {duty.relieverName && (
+                        <div><span className="font-semibold">Reliever:</span> {duty.relieverName}</div>
+                      )}
+                      {duty.notes && (
+                        <div><span className="font-semibold">Notes:</span> {duty.notes}</div>
+                      )}
+                      {duty.instructions && (
+                        <div><span className="font-semibold">Instructions:</span> {duty.instructions}</div>
+                      )}
+                      {duty.externalDetails &&
+                        Object.entries(duty.externalDetails)
+                          .filter(([k]) => k !== 'Subjects / Batches' && k !== 'Reliever' && k !== 'Role')
+                          .map(([k, v]) => (
+                            <div key={k}><span className="font-semibold">{k}:</span> {v}</div>
+                          ))}
+                    </div>
+                  )}
+                </td>
+                <td className="py-3.5 px-4 font-bold text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
                   Room {duty.roomNo}
                 </td>
-                <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                  {duty.sessionTime}
-                </td>
-                <td className="py-3.5 px-4 text-center font-bold text-slate-800 dark:text-slate-200">
+                <td className="py-3.5 px-4 text-center font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                   {duty.totalStudents}
                 </td>
-                <td className="py-3.5 px-4 text-center">
+                <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                  {duty.isToday ? (
+                    <Badge className="bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800 font-bold text-[10px]">
+                      Today / Active
+                    </Badge>
+                  ) : duty.isUpcoming ? (
+                    <Badge variant="outline" className="bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border-sky-300 dark:border-sky-800 font-bold text-[10px]">
+                      Upcoming
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 font-bold text-[10px]">
+                      Past
+                    </Badge>
+                  )}
+                </td>
+                <td className="py-3.5 px-4 text-center whitespace-nowrap">
                   {duty.attendanceSubmitted ? (
                     <Badge className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 font-bold text-[10px]">
                       Submitted ✓
@@ -110,7 +157,7 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
                     </Badge>
                   )}
                 </td>
-                <td className="py-3.5 px-4 text-right">
+                <td className="py-3.5 px-4 text-right whitespace-nowrap">
                   <Button
                     size="sm"
                     variant="ghost"
@@ -139,9 +186,16 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-700 transition-all cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">
-                Room {duty.roomNo}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400">
+                  Room {duty.roomNo}
+                </span>
+                {duty.sessionCode && (
+                  <Badge variant="outline" className="text-[10px] font-extrabold px-1.5 py-0 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300">
+                    {duty.sessionCode}
+                  </Badge>
+                )}
+              </div>
               {duty.attendanceSubmitted ? (
                 <Badge className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 font-bold text-[10px]">
                   Submitted ✓
@@ -160,6 +214,15 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
               {duty.examName}
             </p>
 
+            {(duty.combination || duty.notes || duty.instructions || duty.relieverName) && (
+              <div className="mb-2 space-y-0.5 text-[10px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 rounded-lg p-2">
+                {duty.combination && <div><strong>Subjects / Batches:</strong> {duty.combination}</div>}
+                {duty.relieverName && <div><strong>Reliever:</strong> {duty.relieverName}</div>}
+                {duty.notes && <div><strong>Notes:</strong> {duty.notes}</div>}
+                {duty.instructions && <div><strong>Instructions:</strong> {duty.instructions}</div>}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
@@ -167,7 +230,7 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
               </div>
               <div className="flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-slate-400" />
-                <span>{duty.startTime}</span>
+                <span>{duty.sessionTime}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-slate-400" />

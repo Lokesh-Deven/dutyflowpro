@@ -38,6 +38,7 @@ import { cn } from '@/lib/utils';
 import { ExaminationTimetable, TimetableRow } from '@/lib/examination-timetable-types';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
 import { getSavedTimetables, fetchTimetablesFromCloud, sortTimetableRows } from '@/lib/examination-timetable-service';
+import { parseAppDate, parseTimeToMinutes, formatTimingRange12Hour } from '@/lib/date-utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -204,6 +205,82 @@ function SeatingAllocationWizardContent() {
     if (!currentSelectedTimetable?.rows) return [];
     return sortTimetableRows([...currentSelectedTimetable.rows]);
   }, [currentSelectedTimetable]);
+
+  const chronologicalSessionOptions = useMemo(() => {
+    const rawItems = currentTimetableRows.flatMap((row) => {
+      const slots =
+        row.slots && row.slots.length > 0
+          ? row.slots
+          : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
+
+      const parsedDate = parseAppDate(row.date || row.displayDate);
+      const dayTs =
+        parsedDate && !isNaN(parsedDate.getTime())
+          ? new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate()).getTime()
+          : Number.MAX_SAFE_INTEGER;
+      const dateGroupKey =
+        parsedDate && !isNaN(parsedDate.getTime())
+          ? `${parsedDate.getFullYear()}-${String(parsedDate.getMonth() + 1).padStart(2, '0')}-${String(parsedDate.getDate()).padStart(2, '0')}`
+          : (row.date || row.displayDate || row.id);
+
+      return slots.map((slot, sIdx) => {
+        const sessionVal = slots.length > 1 ? `${row.id}__${slot.id || sIdx}` : row.id;
+        const dateLabel = row.displayDate || row.date;
+        const dayLabel = row.day || '';
+        const courseLabel = slot.course ? `[${slot.course}] ` : '';
+        const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(', ') : 'No exam scheduled';
+
+        let startTime = '';
+        let endTime = '';
+        if (slot.timings) {
+          for (const t of Object.values(slot.timings)) {
+            if (t?.startTime && t.startTime !== '-' && t?.endTime && t.endTime !== '-') {
+              startTime = t.startTime;
+              endTime = t.endTime;
+              break;
+            }
+          }
+        }
+
+        const startMins = parseTimeToMinutes(startTime);
+        const endMins = parseTimeToMinutes(endTime);
+        const timingLabel =
+          startTime && endTime
+            ? formatTimingRange12Hour(startTime, endTime, '–') || `${startTime} – ${endTime}`
+            : '';
+
+        return {
+          sessionVal,
+          dateLabel,
+          dayLabel,
+          courseLabel,
+          subjectsLabel,
+          timingLabel,
+          dayTs,
+          dateGroupKey,
+          startMins,
+          endMins,
+        };
+      });
+    });
+
+    rawItems.sort((a, b) => {
+      if (a.dayTs !== b.dayTs) return a.dayTs - b.dayTs;
+      if (a.startMins !== b.startMins) return a.startMins - b.startMins;
+      return a.endMins - b.endMins;
+    });
+
+    const sessionCountByDate: Record<string, number> = {};
+    return rawItems.map((item, idx) => {
+      const nextNum = (sessionCountByDate[item.dateGroupKey] || 0) + 1;
+      sessionCountByDate[item.dateGroupKey] = nextNum;
+      return {
+        ...item,
+        serialNo: idx + 1,
+        sessionTag: `S${nextNum}`,
+      };
+    });
+  }, [currentTimetableRows]);
 
   // Step 2: Selected Subjects
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
@@ -1683,42 +1760,19 @@ function SeatingAllocationWizardContent() {
                     <SelectValue placeholder="Select examination date / session to auto-fill" />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
-                    {currentTimetableRows.flatMap((row) => {
-                      const slots = row.slots && row.slots.length > 0
-                        ? row.slots
-                        : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
-
-                      return slots.map((slot, sIdx) => {
-                        const sessionVal = slots.length > 1 ? `${row.id}__${slot.id || sIdx}` : row.id;
-                        const dateLabel = row.displayDate || row.date;
-                        const dayLabel = row.day ? `(${row.day})` : '';
-                        const courseLabel = slot.course ? `[${slot.course}] ` : '';
-                        const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(', ') : 'No exam scheduled';
-                        let timingLabel = '';
-                        if (slot.timings) {
-                          for (const t of Object.values(slot.timings)) {
-                            if (t?.startTime && t.startTime !== '-' && t?.endTime && t.endTime !== '-') {
-                              timingLabel = `${t.startTime} – ${t.endTime}`;
-                              break;
-                            }
-                          }
-                        }
-                        return (
-                          <SelectItem key={sessionVal} value={sessionVal} className="text-xs py-2 cursor-pointer">
-                            <div className="flex flex-col gap-0.5 text-left">
-                              <div className="font-semibold text-slate-800">
-                                {dateLabel} {dayLabel} • {courseLabel}{subjectsLabel}
-                              </div>
-                              {timingLabel && (
-                                <div className="text-[10px] text-slate-500 font-medium">
-                                  Timings: {timingLabel}
-                                </div>
-                              )}
-                            </div>
-                          </SelectItem>
-                        );
-                      });
-                    })}
+                    {chronologicalSessionOptions.map((opt) => (
+                      <SelectItem key={opt.sessionVal} value={opt.sessionVal} className="text-xs py-2 cursor-pointer">
+                        <div className="flex flex-col gap-0.5 text-left">
+                          <div className="font-semibold text-slate-800 dark:text-slate-100">
+                            {opt.serialNo}. {opt.sessionTag} — {opt.dateLabel}
+                            {opt.timingLabel ? ` (${opt.timingLabel})` : ''}
+                          </div>
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                            {opt.dayLabel ? `${opt.dayLabel} • ` : ''}{opt.courseLabel}{opt.subjectsLabel}
+                          </div>
+                        </div>
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -1767,42 +1821,19 @@ function SeatingAllocationWizardContent() {
                       <SelectValue placeholder="Choose Session / Date" />
                     </SelectTrigger>
                     <SelectContent className="max-h-72">
-                      {currentTimetableRows.flatMap((row) => {
-                        const slots = row.slots && row.slots.length > 0
-                          ? row.slots
-                          : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
-
-                        return slots.map((slot, sIdx) => {
-                          const sessionVal = slots.length > 1 ? `${row.id}__${slot.id || sIdx}` : row.id;
-                          const dateLabel = row.displayDate || row.date;
-                          const dayLabel = row.day ? `(${row.day})` : '';
-                          const courseLabel = slot.course ? `[${slot.course}] ` : '';
-                          const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(', ') : 'No exam scheduled';
-                          let timingLabel = '';
-                          if (slot.timings) {
-                            for (const t of Object.values(slot.timings)) {
-                              if (t?.startTime && t.startTime !== '-' && t?.endTime && t.endTime !== '-') {
-                                timingLabel = `${t.startTime} – ${t.endTime}`;
-                                break;
-                              }
-                            }
-                          }
-                          return (
-                            <SelectItem key={sessionVal} value={sessionVal} className="text-xs py-2 cursor-pointer">
-                              <div className="flex flex-col gap-0.5 text-left">
-                                <div className="font-semibold text-slate-800">
-                                  {dateLabel} {dayLabel} • {courseLabel}{subjectsLabel}
-                                </div>
-                                {timingLabel && (
-                                  <div className="text-[10px] text-slate-500 font-medium">
-                                    Timings: {timingLabel}
-                                  </div>
-                                )}
-                              </div>
-                            </SelectItem>
-                          );
-                        });
-                      })}
+                      {chronologicalSessionOptions.map((opt) => (
+                        <SelectItem key={opt.sessionVal} value={opt.sessionVal} className="text-xs py-2 cursor-pointer">
+                          <div className="flex flex-col gap-0.5 text-left">
+                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                              {opt.serialNo}. {opt.sessionTag} — {opt.dateLabel}
+                              {opt.timingLabel ? ` (${opt.timingLabel})` : ''}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                              {opt.dayLabel ? `${opt.dayLabel} • ` : ''}{opt.courseLabel}{opt.subjectsLabel}
+                            </div>
+                          </div>
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

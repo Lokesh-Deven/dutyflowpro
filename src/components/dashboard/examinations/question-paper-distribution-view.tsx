@@ -132,6 +132,19 @@ export function QuestionPaperDistributionView({
     });
   }, [allocations]);
 
+  // Per-day chronological session code (S1, S2, S3...) resetting at each new examination date
+  const sessionTagByAllocId = useMemo(() => {
+    const countsByDate: Record<string, number> = {};
+    const tagMap: Record<string, string> = {};
+    for (const alloc of sortedAllocations) {
+      const dateKey = alloc.examination?.date ? formatAppDate(alloc.examination.date) : 'No Date';
+      const nextNum = (countsByDate[dateKey] || 0) + 1;
+      countsByDate[dateKey] = nextNum;
+      tagMap[alloc.id] = `S${nextNum}`;
+    }
+    return tagMap;
+  }, [sortedAllocations]);
+
   // Determine current active allocation to use
   const currentAllocation = useMemo(() => {
     if (selectedAllocationId) {
@@ -392,16 +405,27 @@ export function QuestionPaperDistributionView({
                       )}
                     />
 
-                    {/* Row 1: Date & Papers Count Badge */}
+                    {/* Row 1: Date & Session Tag + Papers Count Badge */}
                     <div className="flex items-start justify-between gap-1.5 pt-0.5">
                       <span
                         className={cn(
-                          "text-[11px] font-bold flex items-center gap-1 truncate",
+                          "text-[11px] font-bold flex items-center gap-1 min-w-0",
                           isSelected ? "text-indigo-700" : "text-sky-300"
                         )}
                       >
                         <Calendar className="w-3 h-3 shrink-0" />
                         <span className="truncate">{dateDisplay}</span>
+                        <span className={cn("shrink-0", isSelected ? "text-slate-400" : "text-white/40")}>•</span>
+                        <span
+                          className={cn(
+                            "px-1.5 py-0.5 rounded text-[9.5px] font-extrabold leading-none shrink-0 border",
+                            isSelected
+                              ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                              : "bg-white/15 text-white border-white/25"
+                          )}
+                        >
+                          {sessionTagByAllocId[alloc.id] || 'S1'}
+                        </span>
                       </span>
 
                       <Badge

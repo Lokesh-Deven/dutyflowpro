@@ -114,6 +114,29 @@ export async function syncInvigilatorPortalFromCloud(
           } catch (_) {}
         }
 
+        // Cache room publishing state so published duties appear across devices
+        if (json.roomPublishMap && typeof json.roomPublishMap === 'object' && Object.keys(json.roomPublishMap).length > 0 && typeof window !== 'undefined') {
+          try {
+            const existingRaw = localStorage.getItem(`dutyflow_room_publishing_${effInstId}`);
+            const existingMap = existingRaw ? JSON.parse(existingRaw) : {};
+            const mergedMap = { ...existingMap, ...json.roomPublishMap };
+            localStorage.setItem(`dutyflow_room_publishing_${effInstId}`, JSON.stringify(mergedMap));
+            if (effInstId === 'guest-session') {
+              localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(mergedMap));
+            }
+          } catch (_) {}
+        }
+
+        // Cache seating allocations if returned so student counts & rosters stay synced
+        if (Array.isArray(json.allocations) && json.allocations.length > 0 && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(
+              `dutyflow_${effInstId}_seating_allocations`,
+              JSON.stringify(json.allocations)
+            );
+          } catch (_) {}
+        }
+
         return {
           success: true,
           invigilator: json.matchedInvigilator || null,
@@ -539,37 +562,90 @@ export function getInvigilatorDuties(
     }
   } catch (_) {}
 
-  // Helper to count students in room
-  const getRoomStudentCount = (roomNo: string, examId?: string): number => {
-    let count = 0;
+  // Helper to format Date to local YYYY-MM-DD without UTC timezone shift
+  const toLocalYYYYMMDD = (val: any): string => {
+    if (!val) return '';
+    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
+      return val.trim();
+    }
+    const d = new Date(val);
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const parseStartMins = (timeStr?: string): number => {
+    if (!timeStr) return 0;
+    const m = timeStr.trim().match(/(\d{1,2})[:.](\d{2})(?:\s*([AaPp][Mm]))?/);
+    if (!m) return 0;
+    let h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    const ap = m[3]?.toUpperCase();
+    if (ap === 'PM' && h < 12) h += 12;
+    if (ap === 'AM' && h === 12) h = 0;
+    return h * 60 + min;
+  };
+
+  // Helper to count students & extract combinations/subjects in room
+  const getRoomSeatingMeta = (roomNo: string, examId?: string, dateStr?: string): { count: number; combinations: string[] } => {
+    const cleanTargetRoom = String(roomNo).trim().toLowerCase();
     for (const alloc of seatingAllocations) {
-      if (examId && alloc.examination?.examId && alloc.examination.examId !== examId) continue;
+      const allocDate = toLocalYYYYMMDD(alloc.examination?.date);
+      const matchesExam = examId && alloc.examination?.examId && alloc.examination.examId === examId;
+      const matchesDate = dateStr && allocDate && allocDate === dateStr;
+      if (examId && alloc.examination?.examId && !matchesExam && !matchesDate) continue;
+
       for (const room of alloc.roomPlans || []) {
-        if (String(room.roomNo) === String(roomNo)) {
+        if (String(room.roomNo).trim().toLowerCase() === cleanTargetRoom) {
+          let count = 0;
+          const combs = new Set<string>();
           for (const bench of room.benches || []) {
             for (const seat of bench.seats || []) {
-              if (seat && seat.student) count++;
+              if (seat && seat.student) {
+                count++;
+                if (seat.subjectName) combs.add(seat.subjectName);
+                if (seat.student.section) combs.add(seat.student.section);
+              }
             }
           }
-          if (count > 0) return count;
+          if (count > 0) return { count, combinations: Array.from(combs) };
         }
       }
     }
-    return count;
+    return { count: 0, combinations: [] };
   };
 
   // 2. Scan saved allotments for this invigilator's room allocations
+  const now = new Date();
+  const todayStr = toLocalYYYYMMDD(now);
+
   for (const allotment of savedAllotments) {
     if (!allotment.roomAllocations) continue;
+
+    // Build chronological per-day session code map (S1, S2, S3...) for this allotment
+    const sessionCodeByExamId: Record<string, string> = {};
+    const sortedExams = [...(allotment.examinations || [])].sort((a, b) => {
+      const dA = toLocalYYYYMMDD(a.date);
+      const dB = toLocalYYYYMMDD(b.date);
+      if (dA !== dB) return dA.localeCompare(dB);
+      return parseStartMins(a.startTime) - parseStartMins(b.startTime);
+    });
+    const countsByDate: Record<string, number> = {};
+    for (const ex of sortedExams) {
+      const dk = toLocalYYYYMMDD(ex.date) || 'undated';
+      const nextNum = (countsByDate[dk] || 0) + 1;
+      countsByDate[dk] = nextNum;
+      sessionCodeByExamId[ex.id] = `S${nextNum}`;
+    }
 
     for (const [examId, sessionRoomAlloc] of Object.entries(allotment.roomAllocations)) {
       const exam = allotment.examinations.find((e) => e.id === examId);
       const examName = exam?.examName || allotment.name || 'College Examination';
       const subjectName = exam?.subject || 'Subject';
-      const dateStr = exam?.date ? new Date(exam.date).toISOString().slice(0, 10) : '';
-      const startTime = exam?.startTime || '10:00 AM';
-      const endTime = exam?.endTime || '11:30 AM';
+      const dateStr = toLocalYYYYMMDD(exam?.date);
+      const startTime = exam?.startTime || '09:00 AM';
+      const endTime = exam?.endTime || '12:00 PM';
       const sessionTime = `${startTime} – ${endTime}`;
+      const sessionCode = sessionCodeByExamId[examId] || 'S1';
       const sessionPeriod = getSessionPeriod(startTime);
       const { formatted: formattedDate, day: dayOfWeek } = formatDutyDate(dateStr);
 
@@ -588,13 +664,24 @@ export function getInvigilatorDuties(
           const dutyId = `duty-${allotment.id}-${examId}-${roomNo}`;
           const existingSub = subMap.get(dutyId);
 
-          const now = new Date();
-          const todayStr = now.toISOString().slice(0, 10);
-          const isToday = !dateStr || dateStr === todayStr || dateStr === '2026-09-28';
-          const isUpcoming = dateStr >= todayStr;
-          const isPast = Boolean(dateStr && dateStr < todayStr && !isToday);
+          const isToday = Boolean(!dateStr || dateStr === todayStr);
+          const isUpcoming = Boolean(dateStr && dateStr > todayStr);
+          const isPast = Boolean(dateStr && dateStr < todayStr);
 
-          const studentCount = getRoomStudentCount(roomNo, examId) || 30;
+          const seatingMeta = getRoomSeatingMeta(roomNo, examId, dateStr);
+          const studentCount = seatingMeta.count;
+
+          const extraNotes = (duty as any).notes || (exam as any)?.notes || (sessionRoomAlloc as any).notes || '';
+          const extraInstructions = (duty as any).instructions || (exam as any)?.instructions || '';
+          const relieverInfo = (sessionRoomAlloc.relieverDuties || []).find((r: any) =>
+            Array.isArray(r.rooms) && r.rooms.some((rm: any) => String(rm) === roomNo)
+          );
+          const externalDetails: Record<string, string> = {};
+          if (allotment.name) externalDetails['Master Allotment'] = allotment.name;
+          if (seatingMeta.combinations.length > 0) externalDetails['Subjects / Batches'] = seatingMeta.combinations.join(', ');
+          const relieverDisplayName = (relieverInfo as any)?.relieverName || (relieverInfo as any)?.invigilatorName;
+          if (relieverDisplayName) externalDetails['Reliever'] = relieverDisplayName;
+          if ((duty as any).role) externalDetails['Role'] = String((duty as any).role);
 
           duties.push({
             dutyId,
@@ -607,11 +694,18 @@ export function getInvigilatorDuties(
             startTime,
             endTime,
             sessionTime,
+            sessionCode,
             sessionPeriod,
             roomNo,
             totalStudents: studentCount,
             invigilatorId,
             invigilatorName: duty.invigilatorName || invigilatorName || 'Invigilator',
+            combination: seatingMeta.combinations.join(', ') || undefined,
+            dutyRole: (duty as any).role || 'Room Invigilator',
+            relieverName: relieverDisplayName || undefined,
+            notes: extraNotes || undefined,
+            instructions: extraInstructions || undefined,
+            externalDetails: Object.keys(externalDetails).length > 0 ? externalDetails : undefined,
             isToday,
             isUpcoming,
             isPast,

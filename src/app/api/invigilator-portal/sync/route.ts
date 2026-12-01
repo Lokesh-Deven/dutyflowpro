@@ -216,6 +216,8 @@ export async function GET(req: NextRequest) {
         institutionName,
         invigilatorDirectory,
         savedAllotments,
+        roomPublishMap: serverData?.roomPublishMap || {},
+        allocations: serverData?.allocations || [],
         matchedInvigilator,
         allocationsCount: serverData?.allocations?.length || 0,
         timestamp: new Date().toISOString(),
@@ -252,6 +254,20 @@ export async function POST(req: NextRequest) {
         institutionName,
         invigilatorDirectory: body.invigilatorDirectory || [],
         savedAllotments: body.savedAllotments || [],
+      });
+
+      return NextResponse.json(
+        { success: true, synced: true },
+        { headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    if (action === 'sync-publishing') {
+      saveInvigilatorDataServer({
+        institutionCode,
+        institutionId,
+        institutionName,
+        roomPublishMap: body.roomPublishMap || {},
       });
 
       return NextResponse.json(

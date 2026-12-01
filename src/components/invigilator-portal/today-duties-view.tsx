@@ -62,9 +62,16 @@ export function TodayDutiesView({ duties, onSelectDuty }: TodayDutiesViewProps) 
               <div>
                 {/* Header Strip */}
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="font-headline font-black text-sm text-indigo-900 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800 px-2.5 py-1 rounded-lg">
-                    Duty {idx + 1}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-headline font-black text-sm text-indigo-900 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800 px-2.5 py-1 rounded-lg">
+                      Duty {idx + 1}
+                    </span>
+                    {duty.sessionCode && (
+                      <span className="font-bold text-xs text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-1 rounded-lg">
+                        {duty.sessionCode}
+                      </span>
+                    )}
+                  </div>
                   {isSubmitted ? (
                     <Badge className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 font-bold text-xs gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />

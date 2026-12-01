@@ -656,8 +656,8 @@ export default function StudentDataPage() {
                   </div>
                 </div>
 
-                {/* Subject Cards Grid with Uniform Light Pastel Background */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                {/* Compact & Lightweight Subject Cards Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
                   {group.subjects.map((subj) => {
                     const students = getSubjectStudents(subj.id);
                     const hasUploaded = students.length > 0;
@@ -666,24 +666,24 @@ export default function StudentDataPage() {
                       <div
                         key={subj.id}
                         className={cn(
-                          "relative rounded-xl p-3.5 border shadow-2xs transition-all flex flex-col justify-between space-y-3 overflow-hidden hover:shadow-md",
+                          "relative rounded-lg p-2.5 border transition-colors flex flex-col justify-between space-y-2 overflow-hidden",
                           group.theme.cardBg,
                           group.theme.cardBorder
                         )}
                       >
                         {/* Top Accent Bar */}
-                        <div className={cn("absolute top-0 left-0 right-0 h-1", group.theme.cardAccent)} />
+                        <div className={cn("absolute top-0 left-0 right-0 h-0.5", group.theme.cardAccent)} />
 
-                        <div className="space-y-2.5 pt-0.5">
+                        <div className="space-y-1.5 pt-0.5">
                           {/* Top Row: Class Badge & Upload Status Badge */}
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center justify-between gap-1.5">
                             <span
                               className={cn(
-                                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-bold shadow-3xs",
+                                "inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold",
                                 group.theme.badgeClass
                               )}
                             >
-                              <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", group.theme.badgeDot)} />
+                              <span className={cn("w-1 h-1 rounded-full shrink-0", group.theme.badgeDot)} />
                               <span>{group.className}</span>
                             </span>
 
@@ -691,8 +691,8 @@ export default function StudentDataPage() {
                               variant="outline"
                               className={
                                 hasUploaded
-                                  ? "bg-emerald-100/95 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700 text-[9.5px] font-bold h-5 px-1.5 shadow-3xs shrink-0"
-                                  : "bg-amber-100/95 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 text-[9.5px] font-bold h-5 px-1.5 shadow-3xs shrink-0"
+                                  ? "bg-emerald-100/95 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border-emerald-300/80 dark:border-emerald-700/80 text-[9px] font-semibold h-4 px-1.5 shrink-0"
+                                  : "bg-amber-100/95 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border-amber-300/80 dark:border-amber-700/80 text-[9px] font-semibold h-4 px-1.5 shrink-0"
                               }
                             >
                               {hasUploaded ? "Uploaded" : "No Data"}
@@ -702,57 +702,57 @@ export default function StudentDataPage() {
                           {/* Subject Title */}
                           <div className="min-w-0">
                             <h3
-                              className="font-headline font-bold text-base text-slate-900 dark:text-white leading-tight truncate"
+                              className="font-headline font-bold text-sm text-slate-900 dark:text-white leading-snug truncate"
                               title={subj.name}
                             >
                               {subj.name}
                             </h3>
                             {subj.code && subj.code !== group.className ? (
-                              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                Class / Code: {subj.code}
+                              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                                Code: {subj.code}
                               </p>
                             ) : null}
                           </div>
 
                           {/* Student Strength Metric Box */}
-                          <div className={cn("p-2.5 rounded-lg border flex items-center justify-between shadow-3xs", group.theme.metricBg)}>
+                          <div className={cn("px-2 py-1.5 rounded-md border flex items-center justify-between", group.theme.metricBg)}>
                             <div className="min-w-0">
-                              <div className="text-[9.5px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider truncate">
-                                Student Strength
+                              <div className="text-[9px] text-slate-500 dark:text-slate-400 uppercase font-semibold tracking-wider truncate">
+                                Strength
                               </div>
-                              <div className={cn("font-headline font-black text-xl text-slate-900 dark:text-white flex items-baseline gap-1.5 mt-0.5", group.theme.metricText)}>
+                              <div className={cn("font-headline font-extrabold text-base text-slate-900 dark:text-white flex items-baseline gap-1", group.theme.metricText)}>
                                 <span>{students.length}</span>
-                                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
-                                  {subj.expectedStudents > 0 ? `/ ${subj.expectedStudents} Exp.` : 'Students'}
+                                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                                  {subj.expectedStudents > 0 ? `/ ${subj.expectedStudents}` : 'Students'}
                                 </span>
                               </div>
                             </div>
-                            <div className={cn("p-1.5 bg-white/90 dark:bg-slate-800/90 rounded-md border border-slate-200/80 dark:border-slate-700 shadow-3xs shrink-0 ml-2", group.theme.bannerIconColor)}>
-                              <BookOpen className="w-4 h-4" />
+                            <div className={cn("p-1 bg-white/90 dark:bg-slate-800/90 rounded border border-slate-200/70 dark:border-slate-700/70 shrink-0 ml-1.5", group.theme.bannerIconColor)}>
+                              <BookOpen className="w-3.5 h-3.5" />
                             </div>
                           </div>
                         </div>
 
                         {/* Action Buttons */}
-                        <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5">
+                        <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1">
                             <Button
                               size="sm"
                               variant="outline"
                               onClick={() => setViewingSubject(subj)}
                               disabled={!hasUploaded}
-                              className="h-7 text-[11px] font-bold px-2 gap-1 bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 shadow-3xs"
+                              className="h-6 text-[10px] font-semibold px-2 gap-1 bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 border-slate-300/80 dark:border-slate-700/80"
                             >
-                              <Eye className="w-3 h-3" />
+                              <Eye className="w-2.5 h-2.5" />
                               View
                             </Button>
 
                             <Button
                               size="sm"
                               onClick={() => setUploadSubject(subj)}
-                              className="h-7 text-[11px] font-bold px-2.5 gap-1 bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white cursor-pointer shadow-3xs"
+                              className="h-6 text-[10px] font-semibold px-2 gap-1 bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white cursor-pointer"
                             >
-                              <Upload className="w-3 h-3" />
+                              <Upload className="w-2.5 h-2.5" />
                               {hasUploaded ? "Re-upload" : "Upload"}
                             </Button>
                           </div>
@@ -767,7 +767,7 @@ export default function StudentDataPage() {
                                 setEditSubjCode(subj.code || (group.className.includes('Unassigned') ? '' : group.className));
                                 setEditSubjExpected(subj.expectedStudents > 0 ? String(subj.expectedStudents) : '');
                               }}
-                              className="h-7 w-7 text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-white/80 dark:hover:bg-slate-800/80"
+                              className="h-6 w-6 text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-white/80 dark:hover:bg-slate-800/80"
                               title="Edit Subject or Change Class"
                             >
                               <Pencil className="w-3 h-3" />
@@ -782,7 +782,7 @@ export default function StudentDataPage() {
                                   toast({ title: "Subject Deleted", description: `Deleted ${subj.name}.` });
                                 }
                               }}
-                              className="h-7 w-7 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                              className="h-6 w-6 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                               title="Delete Subject"
                             >
                               <Trash2 className="w-3 h-3" />

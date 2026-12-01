@@ -42,12 +42,19 @@ export interface InvigilatorDuty {
   startTime: string; // e.g. "10:00 AM"
   endTime: string; // e.g. "11:30 AM"
   sessionTime: string; // e.g. "10:00 AM – 11:30 AM"
+  sessionCode?: string; // Per-day chronological slot code e.g. "S1", "S2", "S3"
   sessionPeriod: 'Morning' | 'Afternoon' | 'Evening' | 'General';
   roomNo: string; // e.g. "108"
   roomId?: string;
   totalStudents: number;
   invigilatorId: string;
   invigilatorName: string;
+  combination?: string;
+  dutyRole?: string;
+  relieverName?: string;
+  notes?: string;
+  instructions?: string;
+  externalDetails?: Record<string, string>;
   isToday: boolean;
   isUpcoming: boolean;
   isPast: boolean;

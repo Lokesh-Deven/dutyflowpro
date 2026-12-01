@@ -120,13 +120,26 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
         setDuties(updated);
       }
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncSessionAndData();
+      }
+    };
 
     window.addEventListener('dutyflow:invigilator-auth-change', handleAuthChange);
     window.addEventListener('dutyflow:attendance-updated', handleAttendanceChange);
+    window.addEventListener('dutyflow:room-publishing-changed', handleAuthChange);
+    window.addEventListener('storage', handleAuthChange);
+    window.addEventListener('focus', handleAuthChange);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.removeEventListener('dutyflow:invigilator-auth-change', handleAuthChange);
       window.removeEventListener('dutyflow:attendance-updated', handleAttendanceChange);
+      window.removeEventListener('dutyflow:room-publishing-changed', handleAuthChange);
+      window.removeEventListener('storage', handleAuthChange);
+      window.removeEventListener('focus', handleAuthChange);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [syncSessionAndData, session?.invigilatorId, session?.name, session?.institutionId]);
 
@@ -193,7 +206,7 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
   }, [session?.invigilatorId, session?.name, session?.institutionId, session?.institutionCode, session?.email, session?.mobile]);
 
   const todayDuties = duties.filter((d) => d.isToday);
-  const historyDuties = duties.filter((d) => d.isPast || d.attendanceSubmitted);
+  const historyDuties = duties;
 
   return (
     <InvigilatorPortalContext.Provider

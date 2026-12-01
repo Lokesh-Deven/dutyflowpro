@@ -61,6 +61,37 @@ export function isRoomPublished(
   return false;
 }
 
+function persistAndBroadcastPublishMap(
+  map: Record<string, boolean>,
+  institutionId: string | undefined,
+  eventDetail: Record<string, any>
+): void {
+  const key = getStorageKey(institutionId);
+  localStorage.setItem(key, JSON.stringify(map));
+  if (!institutionId || institutionId === 'guest-session') {
+    localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(map));
+  }
+
+  window.dispatchEvent(
+    new CustomEvent('dutyflow:room-publishing-changed', {
+      detail: eventDetail,
+    })
+  );
+
+  // Best-effort sync publish state to server/cloud so Invigilator Dashboard receives it immediately
+  try {
+    fetch('/api/invigilator-portal/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'sync-publishing',
+        institutionId: institutionId || 'guest-session',
+        roomPublishMap: map,
+      }),
+    }).catch(() => {});
+  } catch (_) {}
+}
+
 export function setRoomPublishStatus(
   roomNo: string,
   isPublished: boolean,
@@ -71,23 +102,17 @@ export function setRoomPublishStatus(
   try {
     const cleanRoom = String(roomNo).trim();
     const map = getRoomPublishMap(institutionId);
-    
+
     if (examId) {
       map[`${examId}_${cleanRoom}`] = isPublished;
     }
     map[cleanRoom] = isPublished;
 
-    const key = getStorageKey(institutionId);
-    localStorage.setItem(key, JSON.stringify(map));
-    if (!institutionId || institutionId === 'guest-session') {
-      localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(map));
-    }
-
-    window.dispatchEvent(
-      new CustomEvent('dutyflow:room-publishing-changed', {
-        detail: { roomNo: cleanRoom, examId, isPublished },
-      })
-    );
+    persistAndBroadcastPublishMap(map, institutionId, {
+      roomNo: cleanRoom,
+      examId,
+      isPublished,
+    });
   } catch (_) {}
 }
 
@@ -107,17 +132,11 @@ export function publishAllRooms(
       map[cleanRoom] = true;
     });
 
-    const key = getStorageKey(institutionId);
-    localStorage.setItem(key, JSON.stringify(map));
-    if (!institutionId || institutionId === 'guest-session') {
-      localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(map));
-    }
-
-    window.dispatchEvent(
-      new CustomEvent('dutyflow:room-publishing-changed', {
-        detail: { roomNos, examId, isPublished: true },
-      })
-    );
+    persistAndBroadcastPublishMap(map, institutionId, {
+      roomNos,
+      examId,
+      isPublished: true,
+    });
   } catch (_) {}
 }
 
@@ -137,16 +156,10 @@ export function unpublishAllRooms(
       map[cleanRoom] = false;
     });
 
-    const key = getStorageKey(institutionId);
-    localStorage.setItem(key, JSON.stringify(map));
-    if (!institutionId || institutionId === 'guest-session') {
-      localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(map));
-    }
-
-    window.dispatchEvent(
-      new CustomEvent('dutyflow:room-publishing-changed', {
-        detail: { roomNos, examId, isPublished: false },
-      })
-    );
+    persistAndBroadcastPublishMap(map, institutionId, {
+      roomNos,
+      examId,
+      isPublished: false,
+    });
   } catch (_) {}
 }

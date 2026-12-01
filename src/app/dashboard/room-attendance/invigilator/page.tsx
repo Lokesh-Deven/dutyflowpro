@@ -75,10 +75,25 @@ export default function InvigilatorAttendancePage() {
     return examGroups[0];
   }, [examGroups, selectedExamName]);
 
-  // Sessions belonging to the selected examination (already ordered by date, timings, and session)
+  // Sessions belonging to the selected examination (already ordered chronologically by date & start time)
   const availableSessions: AttendanceSessionItem[] = useMemo(() => {
     return selectedExamGroup?.sessions || [];
   }, [selectedExamGroup]);
+
+  // Annotate each chronological session with an overall serial number (1., 2., ...) and per-day S1/S2/S3 tag
+  const annotatedSessions = useMemo(() => {
+    const countsByDate: Record<string, number> = {};
+    return availableSessions.map((sess, idx) => {
+      const dateKey = (sess.date || sess.formattedDate || `date-${idx}`).trim().toLowerCase();
+      const daySlotNum = (countsByDate[dateKey] || 0) + 1;
+      countsByDate[dateKey] = daySlotNum;
+      return {
+        sess,
+        serialNo: idx + 1,
+        sessionTag: `S${daySlotNum}`,
+      };
+    });
+  }, [availableSessions]);
 
   // Resolve currently selected session (defaults to first session of selected examination)
   const selectedSession: AttendanceSessionItem | null = useMemo(() => {
@@ -367,20 +382,20 @@ export default function InvigilatorAttendancePage() {
                   <SelectValue placeholder="Choose an examination session..." />
                 </SelectTrigger>
                 <SelectContent className="max-h-80">
-                  {availableSessions.map((sess, idx) => {
+                  {annotatedSessions.map(({ sess, serialNo, sessionTag }) => {
                     const subjPreview =
                       sess.subjects.length > 0 ? ` • ${sess.subjects.join(', ')}` : '';
                     return (
                       <SelectItem key={sess.id} value={sess.id} className="text-xs">
-                        <span className="font-bold text-indigo-700 dark:text-indigo-400 mr-1.5">
-                          S{idx + 1}:
+                        <span className="font-bold text-slate-700 dark:text-slate-300 mr-1">
+                          {serialNo}.
                         </span>
+                        <span className="font-bold text-indigo-700 dark:text-indigo-400 mr-1.5">
+                          {sessionTag}
+                        </span>
+                        <span className="text-slate-400 mr-1.5">—</span>
                         <span className="font-semibold">{sess.formattedDate}</span>
-                        <span className="text-slate-500 dark:text-slate-400 mx-1">•</span>
-                        <span>{sess.formattedTimings}</span>
-                        {sess.sessionPeriod !== 'General' && (
-                          <span className="text-slate-400 ml-1">({sess.sessionPeriod})</span>
-                        )}
+                        <span className="text-slate-600 dark:text-slate-300 ml-1">({sess.formattedTimings})</span>
                         <span className="text-slate-500 dark:text-slate-400">{subjPreview}</span>
                       </SelectItem>
                     );
