@@ -183,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // Immediately establish an authenticated profile from currentUser to prevent any guest flash
+    // Preserve existing authenticated profile while re-fetching so approval_status never flickers
     setProfile(prev => {
       if (prev && prev.id === currentUser.id && prev.institution_name !== 'Guest Profile') {
         return prev;
@@ -200,14 +200,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (error) {
         console.error('Error fetching profile from database:', error.message || error);
-        setProfile(createProfileFromUser(currentUser));
+        setProfile(prev => (prev && prev.id === currentUser.id ? prev : createProfileFromUser(currentUser)));
         return;
       }
 
       if (data) {
         const code = data.institution_code || '';
-        const approvalStatus = (data.approval_status as 'pending' | 'approved' | 'rejected' | 'suspended')
-          || (code ? 'approved' : 'pending');
+        const rawStatus = data.approval_status as 'pending' | 'approved' | 'rejected' | 'suspended' | undefined;
+        const approvalStatus: 'pending' | 'approved' | 'rejected' | 'suspended' =
+          rawStatus === 'rejected' || rawStatus === 'suspended'
+            ? rawStatus
+            : rawStatus === 'approved' || Boolean(code)
+              ? 'approved'
+              : 'pending';
 
         if (code) {
           registerLocalInstitution(code, currentUser.id, currentUser.email || '', data.institution_name || 'Institution');
@@ -238,7 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } catch (err: any) {
       console.error('Error in fetchProfile:', err?.message || err);
-      setProfile(createProfileFromUser(currentUser));
+      setProfile(prev => (prev && prev.id === currentUser.id ? prev : createProfileFromUser(currentUser)));
     } finally {
       setIsLoading(false);
     }
@@ -246,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let activeUserId: string | null = null;
 
     // Initial session load
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -253,9 +259,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        setProfile(createProfileFromUser(session.user));
+        activeUserId = session.user.id;
         fetchProfile(session.user);
       } else {
+        activeUserId = null;
         setProfile(getGuestProfile());
         setIsLoading(false);
       }
@@ -267,24 +274,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    // Auth state listener
+    // Auth state listener (avoid resetting profile on TOKEN_REFRESHED / repeated events for same user)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return;
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        if (event === 'SIGNED_IN') {
+        if (event === 'SIGNED_IN' && activeUserId !== session.user.id) {
           clearActiveAllotmentStorage(session.user.id);
         }
         if (event === 'PASSWORD_RECOVERY') {
-          setProfile(createProfileFromUser(session.user));
+          activeUserId = session.user.id;
           fetchProfile(session.user);
           router.push('/reset-password');
           return;
         }
-        setProfile(createProfileFromUser(session.user));
-        fetchProfile(session.user);
+        const userChanged = activeUserId !== session.user.id;
+        activeUserId = session.user.id;
+        if (userChanged || event === 'USER_UPDATED') {
+          fetchProfile(session.user);
+        }
       } else {
+        activeUserId = null;
         setProfile(getGuestProfile());
         setIsLoading(false);
       }
@@ -304,7 +315,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isGuest = !user || user.id === 'guest-session';
   const approvalStatus: 'pending' | 'approved' | 'rejected' | 'suspended' = isGuest
     ? 'approved'
-    : (profile?.approval_status || (profile?.institution_code ? 'approved' : 'pending'));
+    : (profile?.approval_status === 'rejected' || profile?.approval_status === 'suspended'
+        ? profile.approval_status
+        : (profile?.approval_status === 'approved' || Boolean(profile?.institution_code) ? 'approved' : 'pending'));
   const isApproved = approvalStatus === 'approved';
 
   const refreshProfile = useCallback(async () => {
@@ -313,14 +326,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [user, fetchProfile]);
 
-  // Auto-refresh periodically if registration is pending approval so access unlocks automatically
+  // Auto-refresh periodically ONLY when profile is hydrated and genuinely pending approval
   useEffect(() => {
-    if (!user || user.id === 'guest-session' || isApproved) return;
+    if (isLoading || !user || user.id === 'guest-session' || !profile || profile.id !== user.id || isApproved) return;
     const interval = setInterval(() => {
       refreshProfile();
-    }, 12000);
+    }, 30000);
     return () => clearInterval(interval);
-  }, [user, isApproved, refreshProfile]);
+  }, [isLoading, user, profile, isApproved, refreshProfile]);
 
   const quota: DownloadQuota = useMemo(() => ({
     master_roster: profile?.master_roster_downloads ?? 0,
@@ -408,10 +421,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (data.user) {
         clearActiveAllotmentStorage(data.user.id);
+        setIsLoading(true);
         setUser(data.user);
         setSession(data.session);
-        // Immediately set authenticated profile from user object
-        setProfile(createProfileFromUser(data.user));
         await fetchProfile(data.user);
       }
 

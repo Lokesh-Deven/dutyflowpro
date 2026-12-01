@@ -8,12 +8,12 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 
 export function InstitutionApprovalBanner() {
-  const { user, profile, isApproved, refreshProfile } = useAuth();
+  const { user, profile, isApproved, isLoading, refreshProfile } = useAuth();
   const { toast } = useToast();
   const [isChecking, setIsChecking] = useState(false);
 
-  // If user is guest or already approved, do not show banner
-  if (!user || user.id === 'guest-session' || isApproved) {
+  // Never show banner while profile is still loading/hydrating, for guests, or for approved institutions
+  if (isLoading || !user || user.id === 'guest-session' || !profile || profile.id !== user.id || isApproved) {
     return null;
   }
 
@@ -36,7 +36,7 @@ export function InstitutionApprovalBanner() {
 
   if (isRejected) {
     return (
-      <div className="bg-red-950/40 border-b border-red-800/80 px-4 sm:px-6 py-3 text-red-200 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
+      <div className="bg-red-950/40 border-b border-red-800/80 px-4 sm:px-6 py-3 text-red-200 text-xs flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
           <span>
@@ -53,7 +53,7 @@ export function InstitutionApprovalBanner() {
 
   if (isSuspended) {
     return (
-      <div className="bg-amber-950/40 border-b border-amber-800/80 px-4 sm:px-6 py-3 text-amber-200 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
+      <div className="bg-amber-950/40 border-b border-amber-800/80 px-4 sm:px-6 py-3 text-amber-200 text-xs flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
@@ -68,7 +68,7 @@ export function InstitutionApprovalBanner() {
   }
 
   return (
-    <div className="bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-purple-500/15 border-b border-amber-500/30 dark:border-amber-500/20 px-4 sm:px-6 py-2.5 text-amber-900 dark:text-amber-200 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 shadow-xs animate-in fade-in duration-200">
+    <div className="bg-gradient-to-r from-amber-500/15 via-indigo-500/10 to-purple-500/15 border-b border-amber-500/30 dark:border-amber-500/20 px-4 sm:px-6 py-2.5 text-amber-900 dark:text-amber-200 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 shadow-xs">
       <div className="flex items-center gap-2.5">
         <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
           <Clock className="w-4 h-4" />
