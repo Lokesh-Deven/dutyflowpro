@@ -42,6 +42,19 @@ import {
   Trophy,
 } from 'lucide-react';
 
+function cleanBenchLabel(benchNumber?: string, benchSide?: string): string {
+  if (!benchNumber) return 'Bench';
+  const cleaned = benchNumber
+    .replace(/\s*\(?\bRow\s*\d+\b\)?/gi, '')
+    .trim();
+  if (!cleaned) return 'Bench';
+  if (/^\d+$/.test(cleaned) && benchSide) {
+    const prefix = benchSide === 'LEFT' ? 'L' : benchSide === 'MIDDLE' ? 'M' : 'R';
+    return `${prefix}${cleaned}`;
+  }
+  return cleaned;
+}
+
 export function MyExaminationView() {
   const router = useRouter();
   const { toast } = useToast();
@@ -357,11 +370,10 @@ export function MyExaminationView() {
                   key={exam.id}
                   type="button"
                   onClick={() => setSelectedExamId(exam.id)}
-                  className={`text-left p-3 rounded-xl border transition-all text-xs flex items-center justify-between gap-2 ${
-                    isSelected
-                      ? 'bg-indigo-50/90 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 shadow-xs'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-200 dark:hover:border-indigo-700'
-                  }`}
+                  className={`text-left p-3 rounded-xl border transition-all text-xs flex items-center justify-between gap-2 ${isSelected
+                    ? 'bg-indigo-50/90 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-200 dark:hover:border-indigo-700'
+                    }`}
                 >
                   <div className="space-y-0.5 truncate">
                     <div className="font-bold text-slate-900 dark:text-white truncate">
@@ -378,7 +390,7 @@ export function MyExaminationView() {
                       Room {exam.roomNo}
                     </span>
                     <span className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold block">
-                      {exam.benchNumber}
+                      {cleanBenchLabel(exam.benchNumber, exam.benchSide)}
                     </span>
                   </div>
                 </button>
@@ -516,7 +528,7 @@ export function MyExaminationView() {
               <div>
                 <div className="flex items-baseline gap-2">
                   <span className="font-headline font-black text-3xl sm:text-4xl text-slate-900 dark:text-white">
-                    {activeExam.benchNumber}
+                    {cleanBenchLabel(activeExam.benchNumber, activeExam.benchSide)}
                   </span>
                   {activeExam.position && activeExam.position !== 'Unassigned' && (
                     <Badge className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 font-bold text-xs px-2.5 py-0.5">
@@ -526,7 +538,6 @@ export function MyExaminationView() {
                 </div>
 
                 <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold mt-1">
-                  {activeExam.rowLabel ? `${activeExam.rowLabel} &bull; ` : ''}
                   {activeExam.benchSide ? `${activeExam.benchSide} Side Column` : 'Allocated Bench'}
                 </div>
               </div>
@@ -535,29 +546,26 @@ export function MyExaminationView() {
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-around gap-1 text-center">
                   <div
-                    className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition-all ${
-                      activeExam.position === 'Side A' || activeExam.position === 'Left'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
-                    }`}
+                    className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition-all ${activeExam.position === 'Side A' || activeExam.position === 'Left'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                      }`}
                   >
                     Side A
                   </div>
                   <div
-                    className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition-all ${
-                      activeExam.position === 'Center'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
-                    }`}
+                    className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition-all ${activeExam.position === 'Center'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                      }`}
                   >
                     Center
                   </div>
                   <div
-                    className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition-all ${
-                      activeExam.position === 'Side B' || activeExam.position === 'Right'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
-                    }`}
+                    className={`flex-1 py-1 px-1.5 rounded-lg text-[10px] font-bold transition-all ${activeExam.position === 'Side B' || activeExam.position === 'Right'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
+                      }`}
                   >
                     Side B
                   </div>
@@ -573,10 +581,10 @@ export function MyExaminationView() {
           </div>
           <div>
             <h3 className="font-headline font-bold text-base text-slate-900 dark:text-white">
-              No Examination Scheduled Yet
+              No examinations have been published yet.
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
-              Your room and seating allotment will appear automatically once finalized by the examination center.
+            <p className="text-xs text-slate-600 dark:text-slate-300 max-w-sm mx-auto mt-1">
+              Your examination schedule, room allotment, and bench seating will appear here once published by your institution.
             </p>
           </div>
           <Button
@@ -605,7 +613,7 @@ export function MyExaminationView() {
             Carry your official <strong>College ID Card</strong> and <strong>Hall Ticket</strong> to the examination hall.
           </li>
           <li>
-            Locate your allotted room and bench (<strong>{activeExam?.roomNo || 'Notice'} / {activeExam?.benchNumber || 'Bench'}</strong>) at least 15 minutes before exam commencement.
+            Locate your allotted room and bench (<strong>{activeExam?.roomNo || 'Notice'} / {activeExam?.benchNumber ? cleanBenchLabel(activeExam.benchNumber, activeExam.benchSide) : 'Bench'}</strong>) at least 15 minutes before exam commencement.
           </li>
           <li>
             Electronic devices, including smartwatches, mobile phones, and programmable calculators, are strictly prohibited.

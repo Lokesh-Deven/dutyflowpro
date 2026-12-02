@@ -751,7 +751,7 @@ export function getStudentExaminations(
               const isToday = Boolean(examDate && examDate === todayStr);
               const isUpcoming = Boolean(!examDate || examDate >= todayStr);
               const isPast = Boolean(examDate && examDate < todayStr && !isToday);
-              const benchLabel = bench.rowLabel || `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`;
+              const benchLabel = `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`;
 
               results.push({
                 id: `exam-${alloc.id}-${roomPlan.roomId || roomPlan.roomNo}-${bench.benchNumber}-${seat.position}`,
@@ -776,7 +776,7 @@ export function getStudentExaminations(
                 benchSide: bench.side,
                 position: formatPosition(seat.position),
                 positionSlot: seat.position,
-                rowLabel: bench.rowLabel || (bench.rowNumber ? `Row ${bench.rowNumber}` : undefined),
+                rowLabel: undefined,
                 isToday,
                 isUpcoming,
                 isPast,
@@ -819,14 +819,13 @@ export function getStudentExaminations(
       }
     }
 
+    const allSavedTts = [...getSavedTimetables(effectiveInstId), ...getSavedTimetables()];
     const activeTt =
-      getActiveTimetable(effectiveInstId) ||
-      getActiveTimetable() ||
-      getSavedTimetables(effectiveInstId)[0] ||
-      getSavedTimetables()[0] ||
+      allSavedTts.find((t) => t.isPublished === true && t.isActive === true) ||
+      allSavedTts.find((t) => t.isPublished === true) ||
       null;
 
-    if (activeTt && masterProfile) {
+    if (activeTt && activeTt.isPublished === true && masterProfile) {
       const schedule = getStudentTimetableSchedule(masterProfile, activeTt);
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -891,74 +890,6 @@ export function getStudentExaminations(
           }
         }
       } catch (_) {}
-    }
-  }
-
-  // 5. Demo fallback if no allocations saved yet for 101 or 123456
-  if (results.length === 0 && (target === '101' || target === '123456' || target === 'demo' || target === 'sample')) {
-    results.push({
-      id: `demo-exam-${target}-1`,
-      examName: 'Mid-Term Examination 2026',
-      date: '2026-10-12',
-      formattedDate: '12 October 2026',
-      dayOfWeek: 'Monday',
-      startTime: '10:00 AM',
-      endTime: '11:30 AM',
-      timeSlot: '10:00 AM – 11:30 AM',
-      subjectId: 'demo-sub-1',
-      subjectName: target === '101' ? 'Mathematics - Paper I' : 'English Literature',
-      subjectCode: target === '101' ? 'MATH201' : 'ENG101',
-      courseStream: 'Academic Course',
-      section: 'A',
-      studentName: target === '101' ? 'Vikram Rao' : 'Rahul Kumar',
-      registerNumber: target === '101' ? '101' : '123456',
-      roomNo: '108',
-      roomId: 'room-108',
-      benchNumber: 'B12',
-      benchSide: 'LEFT',
-      position: 'Left',
-      rowLabel: 'Row 2',
-      isToday: false,
-      isUpcoming: true,
-      isPast: false,
-      status: 'Confirmed',
-    });
-  }
-
-  // 4. Pending enrollment check
-  const studentInfo = findStudentRecordByRegisterNumber(registerNumber, effectiveInstId);
-  if (studentInfo && studentInfo.subject) {
-    const { student, subject } = studentInfo;
-    const subjName = subject.name || 'Assigned Subject';
-    const hasAlready = results.some(
-      (r) => r.subjectName.toLowerCase() === subjName.toLowerCase()
-    );
-
-    if (!hasAlready) {
-      results.push({
-        id: `pending-${student.id}`,
-        examName: 'Upcoming Examination',
-        date: '',
-        formattedDate: 'Date Scheduled Soon',
-        dayOfWeek: '',
-        startTime: '',
-        endTime: '',
-        timeSlot: 'Timetable in progress',
-        subjectId: student.subjectId,
-        subjectName: subjName,
-        subjectCode: subject.code || '',
-        courseStream: subject.code || 'Course Roster',
-        section: student.section || 'A',
-        studentName: student.name,
-        registerNumber: student.rollNo,
-        roomNo: 'Notice Soon',
-        benchNumber: 'Seat Allocation Pending',
-        position: 'Unassigned',
-        isToday: false,
-        isUpcoming: true,
-        isPast: false,
-        status: 'Pending Allocation',
-      });
     }
   }
 

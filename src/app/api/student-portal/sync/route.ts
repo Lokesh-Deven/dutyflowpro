@@ -124,7 +124,7 @@ function extractStudentExaminations(
               const isToday = examDate === todayStr;
               const isUpcoming = examDate >= todayStr;
               const isPast = examDate < todayStr && !isToday;
-              const benchLabel = bench.rowLabel || `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`;
+              const benchLabel = `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`;
 
               results.push({
                 id: `exam-${alloc.id}-${roomPlan.roomId || roomPlan.roomNo}-${bench.benchNumber}-${seat.position}`,
@@ -149,7 +149,7 @@ function extractStudentExaminations(
                 benchSide: bench.side,
                 position: formatPosition(seat.position),
                 positionSlot: seat.position,
-                rowLabel: bench.rowLabel || (bench.rowNumber ? `Row ${bench.rowNumber}` : undefined),
+                rowLabel: undefined,
                 isToday,
                 isUpcoming,
                 isPast,

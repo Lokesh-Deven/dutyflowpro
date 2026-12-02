@@ -63,22 +63,25 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
       );
 
       if (res.success) {
-        // PREVENT STATE OVERWRITE:
-        // Only update examinations if cloud response has confirmed examination data!
-        // Never overwrite existing published examinations with an empty array [].
         if (Array.isArray(res.examinations) && res.examinations.length > 0) {
           setExaminations(res.examinations);
           setLastSyncedAt(new Date().toISOString());
         } else {
-          // If cloud sync returned empty, check if local storage has valid published examinations
+          // Clear stale cached exams if cloud confirms 0 published examinations, then check local published records
+          if (typeof window !== 'undefined') {
+            const cleanRoll = activeSession.registerNumber.trim().toUpperCase();
+            localStorage.removeItem(`dutyflow_${activeSession.institutionId}_student_exams_${cleanRoll}`);
+            if (activeSession.institutionCode) {
+              localStorage.removeItem(`dutyflow_${activeSession.institutionCode}_student_exams_${cleanRoll}`);
+            }
+            localStorage.removeItem(`dutyflow_001_student_exams_${cleanRoll}`);
+          }
           const localExams = getStudentExaminations(
             activeSession.registerNumber,
             activeSession.institutionId
           );
-          if (localExams && localExams.length > 0) {
-            setExaminations(localExams);
-          }
-          // If current state already has examinations, preserve them stably!
+          setExaminations(localExams);
+          setLastSyncedAt(new Date().toISOString());
         }
 
         // Reconcile student profile updates if changed in admin roster

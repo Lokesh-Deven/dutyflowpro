@@ -169,11 +169,6 @@ export function RoomSeatingDiagram({
         <div className="w-11 sm:w-12 shrink-0 bg-slate-100/80 dark:bg-slate-800/80 rounded-md flex flex-col items-center justify-center font-headline font-bold text-xs text-slate-700 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50 py-1">
           <span className="text-[9px] uppercase text-slate-400 dark:text-slate-500 font-semibold tracking-wide">BENCH</span>
           <span className="font-extrabold tracking-tight">{benchLabel}</span>
-          {bench.rowLabel && (
-            <span className="mt-1 text-[8px] font-extrabold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/80 px-1 py-0.2 rounded-xs whitespace-nowrap">
-              {bench.rowLabel}
-            </span>
-          )}
         </div>
 
         {/* Bench Physical Seat Slots */}
