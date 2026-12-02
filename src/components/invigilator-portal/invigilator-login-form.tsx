@@ -14,7 +14,6 @@ import {
   UserCheck,
   Building2,
   ShieldCheck,
-  Sparkles,
   ArrowRight,
   Info,
   CheckCircle2,
@@ -82,13 +81,6 @@ export function InvigilatorLoginForm() {
     }
   };
 
-  const handleQuickDemo = () => {
-    setInstitutionCode('001');
-    setIdentifier('kumar@dutyflow.in');
-    setPin('1234');
-    setErrorMessage(null);
-  };
-
   return (
     <div className="w-full max-w-[420px] mx-auto bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-2xl shadow-xl p-6 sm:p-8">
       {/* Brand Header */}
@@ -147,7 +139,7 @@ export function InvigilatorLoginForm() {
           <Input
             id="inv-identifier"
             type="text"
-            placeholder="e.g. kumar@dutyflow.in or 9876543210"
+            placeholder="e.g. LokeshD@dutyflow.in or 9876543210"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             className="rounded-lg h-10 bg-slate-50/50 dark:bg-slate-800/50 border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
@@ -211,18 +203,6 @@ export function InvigilatorLoginForm() {
           )}
         </Button>
       </form>
-
-      {/* Quick Demo Fill for Evaluation */}
-      <div className="mt-4 pt-3 border-t border-dashed border-slate-200 dark:border-slate-800 text-center">
-        <button
-          type="button"
-          onClick={handleQuickDemo}
-          className="text-xs text-indigo-700 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300 font-semibold inline-flex items-center gap-1.5 transition-colors"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-          Fill Quick Demo (001 • Mr. Kumar)
-        </button>
-      </div>
 
       {/* Bottom Switcher */}
       <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">

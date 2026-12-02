@@ -10,7 +10,6 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { useStudentPortal } from '@/lib/student-portal-context';
 import {
-  GraduationCap,
   Lock,
   Eye,
   EyeOff,
@@ -19,7 +18,6 @@ import {
   ShieldCheck,
   Building2,
   AlertCircle,
-  Sparkles,
   Hash,
 } from 'lucide-react';
 
@@ -96,16 +94,11 @@ export function StudentLoginForm() {
     <div className="w-full max-w-md mx-auto">
       {/* Brand Header */}
       <div className="text-center mb-6 space-y-2">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-bold tracking-wide mb-1 shadow-2xs">
-          <GraduationCap className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-          <span>DutyFlow Student Access</span>
-        </div>
-
         <h1 className="font-headline text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
-          Student Portal
+          My Examination
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium max-w-sm mx-auto">
-          Access your personalized examination schedule, hall allotment, and bench seating.
+          Access your personalized examination schedule, room allotment, and bench seating.
         </p>
       </div>
 
@@ -165,7 +158,7 @@ export function StudentLoginForm() {
                 id="reg-number"
                 type="text"
                 autoComplete="username"
-                placeholder="e.g. 101 or 123456"
+                placeholder="e.g. 1A95 or 20261A95"
                 value={registerNumber}
                 onChange={(e) => setRegisterNumber(e.target.value.toUpperCase())}
                 className="h-11 rounded-xl text-sm font-semibold tracking-wider text-slate-900 dark:text-white placeholder:text-slate-400 bg-slate-50/60 dark:bg-slate-800/50 focus:bg-white dark:focus:bg-slate-800 border-slate-200 dark:border-slate-700 focus-visible:border-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-100 dark:focus-visible:ring-indigo-950 transition-all uppercase"
@@ -217,23 +210,6 @@ export function StudentLoginForm() {
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
               Use the default PIN <strong>1234</strong> (or your <strong>Register Number / last 4 digits</strong>) as your initial PIN. You can change your PIN inside the portal.
             </p>
-          </div>
-
-          {/* Quick Demo Helper */}
-          <div className="pt-1 text-center">
-            <button
-              type="button"
-              onClick={() => {
-                setInstitutionCode('001');
-                setRegisterNumber('101');
-                setPin('1234');
-                setErrorMessage(null);
-              }}
-              className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-semibold hover:underline inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-              <span>Fill Demo Credentials: Inst 001 • Roll 101 • PIN 1234</span>
-            </button>
           </div>
 
           {/* Submit Button */}
