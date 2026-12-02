@@ -199,10 +199,16 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener('dutyflow:seating-published-change', handleSeatingPublishedChange);
+    window.addEventListener('dutyflow:active-timetable-changed', handleSeatingPublishedChange);
+    window.addEventListener('dutyflow:published-timetables-change', handleSeatingPublishedChange);
+    window.addEventListener('dutyflow:student-directory-updated', handleSeatingPublishedChange);
 
     return () => {
       supabase.removeChannel(channel);
       window.removeEventListener('dutyflow:seating-published-change', handleSeatingPublishedChange);
+      window.removeEventListener('dutyflow:active-timetable-changed', handleSeatingPublishedChange);
+      window.removeEventListener('dutyflow:published-timetables-change', handleSeatingPublishedChange);
+      window.removeEventListener('dutyflow:student-directory-updated', handleSeatingPublishedChange);
     };
   }, [session?.institutionId, syncWithCloud]);
 

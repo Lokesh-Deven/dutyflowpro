@@ -183,7 +183,7 @@ export function StudentLoginForm() {
               >
                 PIN / Password <span className="text-rose-500">*</span>
               </Label>
-              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">4–6 digits</span>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">Default: 1234</span>
             </div>
 
             <div className="relative">
@@ -191,7 +191,7 @@ export function StudentLoginForm() {
                 id="student-pin"
                 type={showPin ? 'text' : 'password'}
                 autoComplete="current-password"
-                placeholder="Enter password or PIN"
+                placeholder="Enter PIN (default: 1234)"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 className="h-11 rounded-xl text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 bg-slate-50/60 dark:bg-slate-800/50 focus:bg-white dark:focus:bg-slate-800 border-slate-200 dark:border-slate-700 focus-visible:border-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-100 dark:focus-visible:ring-indigo-950 transition-all pr-10"
@@ -215,7 +215,7 @@ export function StudentLoginForm() {
               <span>First Time Logging In?</span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Use your <strong>Register Number</strong> or <strong>last 4 digits</strong> as your initial PIN. You can change your PIN inside the portal.
+              Use the default PIN <strong>1234</strong> (or your <strong>Register Number / last 4 digits</strong>) as your initial PIN. You can change your PIN inside the portal.
             </p>
           </div>
 
@@ -226,13 +226,13 @@ export function StudentLoginForm() {
               onClick={() => {
                 setInstitutionCode('001');
                 setRegisterNumber('101');
-                setPin('4582');
+                setPin('1234');
                 setErrorMessage(null);
               }}
               className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-semibold hover:underline inline-flex items-center gap-1.5 transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-              <span>Fill Demo Credentials: Inst 001 • Roll 101 • PIN 4582</span>
+              <span>Fill Demo Credentials: Inst 001 • Roll 101 • PIN 1234</span>
             </button>
           </div>
 

@@ -65,8 +65,13 @@ function getStudentRecordRoll(student: any): string {
   return String(
     student.rollNo ||
     student.rollNumber ||
+    student.roll_number ||
     student.registerNumber ||
+    student.register_number ||
     student.regNo ||
+    student.reg_no ||
+    student.admissionNo ||
+    student.admission_no ||
     student.id ||
     ''
   ).trim();
@@ -175,7 +180,8 @@ function extractStudentExaminations(
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const institutionCode = (searchParams.get('institutionCode') || '').trim();
+    const rawCode = (searchParams.get('institutionCode') || '').trim();
+    const institutionCode = rawCode && rawCode.length <= 3 ? rawCode.padStart(3, '0') : rawCode;
     const institutionIdParam = (searchParams.get('institutionId') || '').trim();
     const registerNumber = (searchParams.get('registerNumber') || '').trim();
 

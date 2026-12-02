@@ -1712,21 +1712,18 @@ function SeatingAllocationWizardContent() {
             <h2 className="font-headline font-bold text-lg text-slate-800 dark:text-slate-100">
               Step 1: Examination Details
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Auto-fill from your Examination Timetable or enter examination details manually.
-            </p>
           </div>
 
-          {/* Auto-fill from Examination Timetable */}
-          <div className="bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/50 rounded-xl p-4 space-y-3">
+          {/* Auto-fill from Examination Timetable (Cool Sky/Cyan #0284C7 Accent) */}
+          <div className="bg-sky-50/60 dark:bg-sky-950/25 border-2 border-[#0284C7]/45 dark:border-sky-600/60 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold text-[#1E2A5E] dark:text-indigo-300 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <Label className="text-xs font-extrabold text-[#0284C7] dark:text-sky-400 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#0284C7] dark:text-sky-400" />
                 Auto-fill from Examination Timetable:
               </Label>
               <Link
                 href="/dashboard/examination-timetable"
-                className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 hover:underline flex items-center gap-1"
+                className="text-[11px] font-bold text-[#0284C7] dark:text-sky-400 hover:underline flex items-center gap-1"
               >
                 <span>Examination Timetable</span>
                 <ArrowRight className="w-3 h-3" />
@@ -1734,33 +1731,33 @@ function SeatingAllocationWizardContent() {
             </div>
 
             {savedTimetables.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400 bg-white/70 dark:bg-slate-900/70 border border-slate-200/60 dark:border-slate-800 rounded-lg p-2.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 rounded-lg p-2.5">
                 No examination timetables found. You can create one in{' '}
-                <Link href="/dashboard/examination-timetable" className="text-indigo-600 dark:text-indigo-400 font-semibold underline">
+                <Link href="/dashboard/examination-timetable" className="text-[#0284C7] dark:text-sky-400 font-semibold underline">
                   Examination Timetable
                 </Link>{' '}
-                or fill in the examination details manually below.
+                or fill in the examination details below.
               </p>
             ) : savedTimetables.length === 1 ? (
               /* Single Timetable: direct session selector */
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 px-0.5">
-                  <span className="font-semibold text-indigo-900 dark:text-indigo-300 truncate max-w-[320px]">
+                <div className="flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300 px-0.5">
+                  <span className="font-bold text-sky-900 dark:text-sky-300 truncate max-w-[320px]">
                     Timetable: {currentSelectedTimetable?.examinationName || 'Official Timetable'}
                   </span>
-                  <Badge variant="outline" className="text-[10px] bg-white dark:bg-slate-800 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300">
+                  <Badge variant="outline" className="text-[10px] bg-white dark:bg-slate-900 border-[#0284C7]/40 dark:border-sky-700 text-[#0284C7] dark:text-sky-300 font-bold">
                     {currentTimetableRows.length} {currentTimetableRows.length === 1 ? 'Date' : 'Dates'}
                   </Badge>
                 </div>
                 <Select value={selectedTimetableRowId} onValueChange={handleSelectTimetableRow}>
-                  <SelectTrigger className="w-full min-h-[50px] h-auto py-2.5 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer text-left whitespace-normal [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:text-left">
+                  <SelectTrigger className="w-full min-h-[50px] h-auto py-2.5 px-3 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-semibold border-2 border-[#0284C7]/60 dark:border-sky-600/70 focus:ring-[#0284C7]/30 shadow-xs cursor-pointer text-left whitespace-normal [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:text-left">
                     <SelectValue placeholder="Select examination date / session to auto-fill" />
                   </SelectTrigger>
                   <SelectContent className="max-h-72">
                     {chronologicalSessionOptions.map((opt) => (
                       <SelectItem key={opt.sessionVal} value={opt.sessionVal} className="text-xs py-2 cursor-pointer">
                         <div className="flex flex-col gap-0.5 text-left">
-                          <div className="font-semibold text-slate-800 dark:text-slate-100">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
                             {opt.serialNo}. {opt.sessionTag} — {opt.dateLabel}
                             {opt.timingLabel ? ` (${opt.timingLabel})` : ''}
                           </div>
@@ -1774,11 +1771,11 @@ function SeatingAllocationWizardContent() {
                 </Select>
               </div>
             ) : (
-              /* More than one timetable: Timetable selector + Session selector stacked into two separate rows */
-              <div className="space-y-3">
-                {/* Row 1: Select Timetable */}
-                <div className="space-y-1">
-                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+              /* More than one timetable: Two distinct colored selectors */
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Selector 1: Select Timetable (Sky/Cyan #0284C7) */}
+                <div className="space-y-1.5 rounded-lg p-2.5 bg-white/80 dark:bg-slate-900/70 border border-[#0284C7]/40 dark:border-sky-700/60">
+                  <Label className="text-[11px] font-extrabold uppercase tracking-wider text-[#0284C7] dark:text-sky-400">
                     Select Timetable:
                   </Label>
                   <Select
@@ -1788,17 +1785,17 @@ function SeatingAllocationWizardContent() {
                       setSelectedTimetableRowId('');
                     }}
                   >
-                    <SelectTrigger className="w-full bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold h-10 border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer">
+                    <SelectTrigger className="w-full bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-semibold min-h-[50px] border-2 border-[#0284C7]/60 dark:border-sky-600/70 focus:ring-[#0284C7]/30 shadow-xs cursor-pointer">
                       <SelectValue placeholder="Choose Timetable" />
                     </SelectTrigger>
                     <SelectContent className="max-h-60">
                       {savedTimetables.map((tt) => (
                         <SelectItem key={tt.id} value={tt.id} className="text-xs py-2 cursor-pointer">
                           <div className="flex flex-col text-left">
-                            <span className="font-semibold text-slate-800 truncate max-w-[240px]">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[240px]">
                               {tt.examinationName || 'Untitled Timetable'}
                             </span>
-                            <span className="text-[10px] text-slate-500">
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400">
                               {tt.rows?.length || 0} dates scheduled
                             </span>
                           </div>
@@ -1808,20 +1805,20 @@ function SeatingAllocationWizardContent() {
                   </Select>
                 </div>
 
-                {/* Row 2: Select Examination Session / Date */}
-                <div className="space-y-1">
-                  <Label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                {/* Selector 2: Select Examination Session / Date (Rose/Coral #E11D48) */}
+                <div className="space-y-1.5 rounded-lg p-2.5 bg-rose-50/60 dark:bg-rose-950/25 border border-[#E11D48]/40 dark:border-rose-700/60">
+                  <Label className="text-[11px] font-extrabold uppercase tracking-wider text-[#E11D48] dark:text-rose-400">
                     Select Examination Session / Date:
                   </Label>
                   <Select value={selectedTimetableRowId} onValueChange={handleSelectTimetableRow}>
-                    <SelectTrigger className="w-full min-h-[50px] h-auto py-2.5 px-3 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer text-left whitespace-normal [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:text-left">
+                    <SelectTrigger className="w-full min-h-[50px] h-auto py-2.5 px-3 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-semibold border-2 border-[#E11D48]/60 dark:border-rose-600/70 focus:ring-[#E11D48]/30 shadow-xs cursor-pointer text-left whitespace-normal [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:text-left">
                       <SelectValue placeholder="Choose Session / Date" />
                     </SelectTrigger>
                     <SelectContent className="max-h-72">
                       {chronologicalSessionOptions.map((opt) => (
                         <SelectItem key={opt.sessionVal} value={opt.sessionVal} className="text-xs py-2 cursor-pointer">
                           <div className="flex flex-col gap-0.5 text-left">
-                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">
                               {opt.serialNo}. {opt.sessionTag} — {opt.dateLabel}
                               {opt.timingLabel ? ` (${opt.timingLabel})` : ''}
                             </div>
@@ -1839,8 +1836,9 @@ function SeatingAllocationWizardContent() {
           </div>
 
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="exam-name" className="text-xs font-bold text-slate-700">
+            {/* Examination Title (Teal #0D9488 Contrast Accent) */}
+            <div className="space-y-1.5 rounded-xl p-3.5 bg-teal-50/50 dark:bg-teal-950/20 border-2 border-[#0D9488]/45 dark:border-teal-600/60">
+              <Label htmlFor="exam-name" className="text-xs font-extrabold uppercase tracking-wider text-[#0D9488] dark:text-teal-400">
                 Examination Title
               </Label>
               <Input
@@ -1848,14 +1846,14 @@ function SeatingAllocationWizardContent() {
                 value={examName}
                 onChange={(e) => setExamName(e.target.value)}
                 placeholder="e.g. First Internal Assessment - September 2026"
-                className="text-xs font-semibold"
+                className="text-xs font-semibold bg-white dark:bg-slate-900 border-2 border-[#0D9488]/60 dark:border-teal-600/70 text-slate-900 dark:text-white focus-visible:ring-[#0D9488]/30"
                 required
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="exam-date" className="text-xs font-bold text-slate-700">
+                <Label htmlFor="exam-date" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Date
                 </Label>
                 <Input
@@ -1863,13 +1861,13 @@ function SeatingAllocationWizardContent() {
                   type="date"
                   value={examDate}
                   onChange={(e) => setExamDate(e.target.value)}
-                  className="text-xs"
+                  className="text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="exam-start" className="text-xs font-bold text-slate-700">
+                <Label htmlFor="exam-start" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Start Time
                 </Label>
                 <Input
@@ -1877,13 +1875,13 @@ function SeatingAllocationWizardContent() {
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
                   placeholder="09:00 AM"
-                  className="text-xs"
+                  className="text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="exam-end" className="text-xs font-bold text-slate-700">
+                <Label htmlFor="exam-end" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   End Time
                 </Label>
                 <Input
@@ -1891,7 +1889,7 @@ function SeatingAllocationWizardContent() {
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
                   placeholder="12:00 PM"
-                  className="text-xs"
+                  className="text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
                   required
                 />
               </div>

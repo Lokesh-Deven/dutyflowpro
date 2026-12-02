@@ -6,9 +6,13 @@ import {
 } from './student-portal-types';
 import { SeatingAllocationRecord, StudentRecord, StudentSubject } from './student-seating-types';
 import { resolveInstitutionByCode, formatInstitutionCode } from './institution-service';
+import { getActiveTimetable, getSavedTimetables } from './examination-timetable-service';
+import { getStudentTimetableSchedule } from './hall-ticket-pdf-service';
+import { StudentMasterProfile } from './student-master-types';
 
 const SESSION_KEY = 'dutyflow_active_student_session';
 const PINS_KEY = 'dutyflow_student_pins';
+export const DEFAULT_STUDENT_PIN = '1234';
 
 /**
  * SHA-256 PIN hashing helper using native Web Crypto API
@@ -82,8 +86,13 @@ export function getStudentRecordRoll(student: any): string {
   return String(
     student.rollNo ||
     student.rollNumber ||
+    student.roll_number ||
     student.registerNumber ||
+    student.register_number ||
     student.regNo ||
+    student.reg_no ||
+    student.admissionNo ||
+    student.admission_no ||
     student.id ||
     ''
   ).trim();
@@ -118,26 +127,36 @@ export function findStudentRecordByRegisterNumber(
   }
 
   try {
-    const rawStudents = localStorage.getItem(`dutyflow_${institutionId}_seating_students`)
-      || (institutionId === 'guest-session' || institutionId === 'guest' ? localStorage.getItem('dutyflow_guest_seating_students') : null)
-      || localStorage.getItem('dutyflow_guest-session_seating_students')
-      || localStorage.getItem('dutyflow_guest_seating_students');
-    if (rawStudents) {
+    const studentKeys = Array.from(
+      new Set([
+        `dutyflow_${institutionId}_seating_students`,
+        'dutyflow_guest-session_seating_students',
+        'dutyflow_guest_seating_students',
+      ])
+    );
+    for (const sk of studentKeys) {
+      const rawStudents = localStorage.getItem(sk);
+      if (!rawStudents) continue;
       const parsed = JSON.parse(rawStudents);
       if (parsed && typeof parsed === 'object') {
-        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0]?.rollNo) {
+        if (Array.isArray(parsed) && parsed.length > 0 && getStudentRecordRoll(parsed[0])) {
           studentBuckets.push({ default: parsed });
-        } else {
+        } else if (Object.keys(parsed).length > 0) {
           studentBuckets.push(parsed);
         }
       }
     }
 
-    const rawSubjects = localStorage.getItem(`dutyflow_${institutionId}_seating_subjects`)
-      || (institutionId === 'guest-session' || institutionId === 'guest' ? localStorage.getItem('dutyflow_guest_seating_subjects') : null)
-      || localStorage.getItem('dutyflow_guest-session_seating_subjects')
-      || localStorage.getItem('dutyflow_guest_seating_subjects');
-    if (rawSubjects) {
+    const subjectKeys = Array.from(
+      new Set([
+        `dutyflow_${institutionId}_seating_subjects`,
+        'dutyflow_guest-session_seating_subjects',
+        'dutyflow_guest_seating_subjects',
+      ])
+    );
+    for (const subK of subjectKeys) {
+      const rawSubjects = localStorage.getItem(subK);
+      if (!rawSubjects) continue;
       const parsed = JSON.parse(rawSubjects);
       if (Array.isArray(parsed) && parsed.length > 0) {
         subjectBuckets.push(parsed);
@@ -470,17 +489,15 @@ export async function authenticateStudent(
     const candidateHash = await hashPin(cleanPin, userPinRecord.salt);
     isValid = candidateHash === userPinRecord.pinHash;
   } else {
-    // First-time login: accept Register Number, last 4 digits, '4582' (prompt demo), or '1234'
+    // First-time login: accept universal default PIN '1234', Register Number, or last 4 digits
     const cleanRegNoLower = cleanRegNo.toLowerCase();
     const cleanPinLower = cleanPin.toLowerCase();
     const lastFour = cleanRegNo.length >= 4 ? cleanRegNo.slice(-4) : cleanRegNo;
 
     if (
+      cleanPin === DEFAULT_STUDENT_PIN ||
       cleanPinLower === cleanRegNoLower ||
-      cleanPin === lastFour ||
-      cleanPin === '4582' ||
-      cleanPin === '1234' ||
-      cleanPin === '0000'
+      cleanPin === lastFour
     ) {
       isValid = true;
       isFirstTime = true;
@@ -490,7 +507,7 @@ export async function authenticateStudent(
   if (!isValid) {
     return {
       success: false,
-      error: 'Incorrect Password / PIN. For first-time login, try your Register Number, PIN 4582, or last 4 digits.',
+      error: `Incorrect Password / PIN. For first-time login, use the default PIN ${DEFAULT_STUDENT_PIN} (or your Register Number / last 4 digits).`,
     };
   }
 
@@ -649,26 +666,7 @@ export function getStudentExaminations(
 
   const results: StudentExaminationDetail[] = [];
   const seenKeys = new Set<string>();
-
-  // 0. Check cached cloud-synced examinations for instant mobile rendering
   const cleanRoll = registerNumber.trim().toUpperCase();
-  const cacheKeysToCheck = [
-    `dutyflow_${effectiveInstId}_student_exams_${cleanRoll}`,
-    currentSession?.institutionCode ? `dutyflow_${currentSession.institutionCode}_student_exams_${cleanRoll}` : '',
-    `dutyflow_001_student_exams_${cleanRoll}`,
-  ].filter(Boolean);
-
-  for (const cloudCacheKey of cacheKeysToCheck) {
-    try {
-      const rawCloud = localStorage.getItem(cloudCacheKey);
-      if (rawCloud) {
-        const parsedCloud = JSON.parse(rawCloud);
-        if (Array.isArray(parsedCloud) && parsedCloud.length > 0) {
-          return parsedCloud;
-        }
-      }
-    } catch (_) {}
-  }
 
   // 1. Gather allocations strictly from this institution (with guest fallback)
   const allocations: SeatingAllocationRecord[] = [];
@@ -802,7 +800,101 @@ export function getStudentExaminations(
     } catch (_) {}
   }
 
-  // 3. Demo fallback if no allocations saved yet for 101 or 123456
+  // 3. Merge live Examination Timetable schedule for this student (with room/bench if seated, else 'Allotment Pending')
+  try {
+    let masterProfile: StudentMasterProfile | null = null;
+    const masterKeys = [
+      `dutyflow_${effectiveInstId}_student_master_profiles`,
+      'dutyflow_guest_student_master_profiles',
+    ];
+    for (const mk of masterKeys) {
+      const raw = localStorage.getItem(mk);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) continue;
+      const found = parsed.find((p: any) => matchStudentRoll(p?.registerNumber || p?.rollNo || p?.id, target));
+      if (found) {
+        masterProfile = found;
+        break;
+      }
+    }
+
+    const activeTt =
+      getActiveTimetable(effectiveInstId) ||
+      getActiveTimetable() ||
+      getSavedTimetables(effectiveInstId)[0] ||
+      getSavedTimetables()[0] ||
+      null;
+
+    if (activeTt && masterProfile) {
+      const schedule = getStudentTimetableSchedule(masterProfile, activeTt);
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+      for (const item of schedule) {
+        const alreadySeated = results.some(
+          (r) =>
+            r.subjectName.trim().toLowerCase() === item.subjectName.trim().toLowerCase() ||
+            (r.formattedDate && item.date && r.formattedDate === item.date && r.timeSlot === item.timing)
+        );
+        if (alreadySeated) continue;
+
+        const [startT = '', endT = ''] = (item.timing || '').split(/[–-]/).map((s) => s.trim());
+        const ddmmyyyy = item.date.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
+        const isoDate = ddmmyyyy ? `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}` : item.date;
+        const { formatted: fmtDate, day: dayName } = formatExamDate(isoDate);
+
+        results.push({
+          id: `tt-${activeTt.id}-${item.subjectName}-${item.date}`,
+          examId: activeTt.id,
+          examName: activeTt.examinationName || 'Examination',
+          date: isoDate,
+          formattedDate: fmtDate || item.date,
+          dayOfWeek: item.day || dayName,
+          startTime: startT,
+          endTime: endT,
+          timeSlot: item.timing,
+          subjectId: item.subjectCode || item.subjectName,
+          subjectName: item.subjectName,
+          subjectCode: item.subjectCode || '',
+          courseStream: `${masterProfile.className} • ${masterProfile.combination}`,
+          section: masterProfile.className,
+          studentName: masterProfile.name,
+          registerNumber: masterProfile.registerNumber,
+          roomNo: 'TBA',
+          benchNumber: 'TBA',
+          position: 'Unassigned',
+          isToday: Boolean(isoDate && isoDate === todayStr),
+          isUpcoming: Boolean(!isoDate || isoDate >= todayStr),
+          isPast: Boolean(isoDate && isoDate < todayStr),
+          status: 'Pending Allocation',
+        });
+      }
+    }
+  } catch (_) {}
+
+  // 4. Fallback to cached cloud-synced examinations only if live local sources returned nothing
+  if (results.length === 0) {
+    const cacheKeysToCheck = [
+      `dutyflow_${effectiveInstId}_student_exams_${cleanRoll}`,
+      currentSession?.institutionCode ? `dutyflow_${currentSession.institutionCode}_student_exams_${cleanRoll}` : '',
+      `dutyflow_001_student_exams_${cleanRoll}`,
+    ].filter(Boolean);
+
+    for (const cloudCacheKey of cacheKeysToCheck) {
+      try {
+        const rawCloud = localStorage.getItem(cloudCacheKey);
+        if (rawCloud) {
+          const parsedCloud = JSON.parse(rawCloud);
+          if (Array.isArray(parsedCloud) && parsedCloud.length > 0) {
+            return parsedCloud;
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  // 5. Demo fallback if no allocations saved yet for 101 or 123456
   if (results.length === 0 && (target === '101' || target === '123456' || target === 'demo' || target === 'sample')) {
     results.push({
       id: `demo-exam-${target}-1`,
