@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useStudentPortal } from '@/lib/student-portal-context';
 import { StudentExaminationDetail } from '@/lib/student-portal-types';
@@ -184,40 +183,29 @@ export function MyExaminationView() {
       {/* 1. TOP HEADER BAR: Institution & Portal Navigation */}
       {/* ========================================================================= */}
       <header className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-slate-800 print:hidden">
-        <div className="flex items-center gap-2.5">
-          <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
-            <Image
-              src="/Dutyflow Logo.png"
-              alt="DutyFlow Logo"
-              fill
-              className="object-contain"
-              priority
-            />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-headline font-black text-sm sm:text-base tracking-tight text-slate-900 dark:text-white">
-                Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
-              </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-headline font-black text-base sm:text-lg tracking-tight text-slate-900 dark:text-white">
+              Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
+            </span>
+            <Badge
+              variant="outline"
+              className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-[10px] font-bold py-0 h-4"
+            >
+              Student
+            </Badge>
+            {session.institutionCode && (
               <Badge
                 variant="outline"
-                className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-[10px] font-bold py-0 h-4"
+                className="bg-purple-50 dark:bg-purple-950/60 text-[#6342e8] dark:text-purple-300 border-purple-200 dark:border-purple-800 font-mono text-[10px] font-bold py-0 h-4"
               >
-                Student
+                Code: {session.institutionCode}
               </Badge>
-              {session.institutionCode && (
-                <Badge
-                  variant="outline"
-                  className="bg-purple-50 dark:bg-purple-950/60 text-[#6342e8] dark:text-purple-300 border-purple-200 dark:border-purple-800 font-mono text-[10px] font-bold py-0 h-4"
-                >
-                  Code: {session.institutionCode}
-                </Badge>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate max-w-[200px] sm:max-w-xs">
-              {session.institutionName || 'Examination Center'}
-            </p>
+            )}
           </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate max-w-[220px] sm:max-w-xs">
+            {session.institutionName || 'Examination Center'}
+          </p>
         </div>
 
         {/* Action Controls & Navigation Switcher */}

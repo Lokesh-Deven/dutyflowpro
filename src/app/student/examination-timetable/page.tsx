@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useStudentPortal } from '@/lib/student-portal-context';
 import {
@@ -221,40 +220,29 @@ export default function StudentExaminationTimetablePage() {
         {/* 1. TOP HEADER BAR: Institution & Portal Navigation */}
         {/* ========================================================================= */}
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="relative w-10 h-10 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 shadow-xs">
-              <Image
-                src="/Dutyflow Logo.png"
-                alt="DutyFlow Logo"
-                fill
-                className="object-contain"
-                priority
-              />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-headline font-black text-base sm:text-lg tracking-tight text-slate-900 dark:text-white">
-                  Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
-                </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-headline font-black text-base sm:text-lg tracking-tight text-slate-900 dark:text-white">
+                Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
+              </span>
+              <Badge
+                variant="outline"
+                className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-[10px] font-bold py-0 h-4.5"
+              >
+                Student Portal
+              </Badge>
+              {session.institutionCode && (
                 <Badge
                   variant="outline"
-                  className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-[10px] font-bold py-0 h-4.5"
+                  className="bg-purple-50 dark:bg-purple-950/60 text-[#6342e8] dark:text-purple-300 border-purple-200 dark:border-purple-800 font-mono text-[10px] font-bold py-0 h-4.5"
                 >
-                  Student Portal
+                  Code: {session.institutionCode}
                 </Badge>
-                {session.institutionCode && (
-                  <Badge
-                    variant="outline"
-                    className="bg-purple-50 dark:bg-purple-950/60 text-[#6342e8] dark:text-purple-300 border-purple-200 dark:border-purple-800 font-mono text-[10px] font-bold py-0 h-4.5"
-                  >
-                    Code: {session.institutionCode}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate max-w-xs sm:max-w-md">
-                {session.institutionName || 'Examination Center'}
-              </p>
+              )}
             </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate max-w-xs sm:max-w-md mt-0.5">
+              {session.institutionName || 'Examination Center'}
+            </p>
           </div>
 
           {/* Action Controls & Navigation Switcher */}
