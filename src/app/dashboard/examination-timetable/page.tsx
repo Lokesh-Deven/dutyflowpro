@@ -1307,8 +1307,45 @@ export default function ExaminationTimetablePage() {
                         >
                           <div className="space-y-2 max-w-[160px] mx-auto">
                             <div
+                              role={timetable.isLocked ? undefined : "button"}
+                              tabIndex={timetable.isLocked ? undefined : 0}
+                              onClick={() => {
+                                if (timetable.isLocked) return;
+                                const input = document.getElementById(`timetable-date-${row.id}`) as HTMLInputElement | null;
+                                if (!input) return;
+                                try {
+                                  if (typeof input.showPicker === 'function') {
+                                    input.showPicker();
+                                  } else {
+                                    input.focus();
+                                    input.click();
+                                  }
+                                } catch {
+                                  input.focus();
+                                  input.click();
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (timetable.isLocked) return;
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  const input = document.getElementById(`timetable-date-${row.id}`) as HTMLInputElement | null;
+                                  if (!input) return;
+                                  try {
+                                    if (typeof input.showPicker === 'function') {
+                                      input.showPicker();
+                                    } else {
+                                      input.focus();
+                                      input.click();
+                                    }
+                                  } catch {
+                                    input.focus();
+                                    input.click();
+                                  }
+                                }
+                              }}
                               className={cn(
-                                "relative flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors",
+                                "relative flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors select-none",
                                 timetable.isLocked
                                   ? "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
                                   : "bg-indigo-50/70 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/60 cursor-pointer"
@@ -1320,11 +1357,13 @@ export default function ExaminationTimetablePage() {
                               </span>
                               {!timetable.isLocked && (
                                 <input
+                                  id={`timetable-date-${row.id}`}
                                   type="date"
+                                  tabIndex={-1}
                                   value={row.date}
                                   onChange={(e) => handleDateChange(row.id, e.target.value)}
                                   aria-label={`Select date for row ${dateIdx + 1}`}
-                                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                  className="absolute inset-0 w-full h-full opacity-0 pointer-events-none"
                                 />
                               )}
                             </div>

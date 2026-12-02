@@ -17,8 +17,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { DoorOpen, Plus, Pencil, Trash2, ShieldAlert, CheckCircle2, Save, CheckCheck, Lock, Unlock, AlertTriangle } from 'lucide-react';
+import { DoorOpen, Plus, Pencil, Trash2, ShieldAlert, CheckCircle2, Save, CheckCheck, Lock, Unlock, AlertTriangle, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/lib/auth-context';
+import jsPDF from 'jspdf';
+import 'jspdf-autotable';
 
 export default function MasterRoomsPage() {
   const {
@@ -34,6 +37,13 @@ export default function MasterRoomsPage() {
     isRoomsCloudSynced,
   } = useStudentSeating();
   const { toast } = useToast();
+  const { profile, user } = useAuth();
+  const institutionName =
+    (profile?.institution_name && profile.institution_name !== 'Guest Profile'
+      ? profile.institution_name
+      : null) ||
+    (user?.user_metadata?.institution_name as string) ||
+    'Institution';
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<SeatingMasterRoom | null>(null);
@@ -45,6 +55,7 @@ export default function MasterRoomsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   // Compute aggregate totals across all configured rooms (excluding 1/Bench)
   const totals = useMemo(() => {
@@ -570,6 +581,124 @@ export default function MasterRoomsPage() {
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{hasUnsavedChanges ? "Save Added Rooms" : "Rooms Saved"}</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={rooms.length === 0 || isDownloadingPdf}
+                  onClick={() => {
+                    if (rooms.length === 0) return;
+                    setIsDownloadingPdf(true);
+                    try {
+                      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                      const pageWidth = doc.internal.pageSize.getWidth();
+
+                      doc.setFont('helvetica', 'bold');
+                      doc.setFontSize(13);
+                      doc.setTextColor(0, 0, 0);
+                      doc.text(institutionName.toUpperCase(), pageWidth / 2, 15, { align: 'center' });
+
+                      doc.setFontSize(10.5);
+                      doc.text('EXAMINATION ROOMS LIST', pageWidth / 2, 21.5, { align: 'center' });
+
+                      doc.setFont('helvetica', 'normal');
+                      doc.setFontSize(8.5);
+                      doc.text(
+                        `Total Rooms: ${rooms.length}   |   Total Benches: ${totals.totalBenches}   |   Capacity (2/Bench): ${totals.capacityTwo}   |   Capacity (3/Bench): ${totals.capacityThree}`,
+                        pageWidth / 2,
+                        27,
+                        { align: 'center' }
+                      );
+
+                      doc.setDrawColor(0, 0, 0);
+                      doc.setLineWidth(0.4);
+                      doc.line(14, 30, pageWidth - 14, 30);
+
+                      const body = rooms.map((r, idx) => [
+                        idx + 1,
+                        r.roomNo,
+                        r.leftBenches,
+                        r.middleBenches && r.middleBenches > 0 ? r.middleBenches : 'Nil',
+                        r.rightBenches,
+                        r.totalBenches,
+                        r.capacityTwo,
+                        r.capacityThree,
+                        isRoomInUse(r.id) ? 'In Allocation' : 'Available',
+                      ]);
+
+                      (doc as any).autoTable({
+                        startY: 34,
+                        head: [['#', 'Room No.', 'Left', 'Middle', 'Right', 'Benches', 'Cap (2/B)', 'Cap (3/B)', 'Status']],
+                        body,
+                        foot: [[
+                          '',
+                          'TOTAL',
+                          totals.leftBenches,
+                          totals.middleBenches,
+                          totals.rightBenches,
+                          totals.totalBenches,
+                          totals.capacityTwo,
+                          totals.capacityThree,
+                          `${rooms.length} Rooms`,
+                        ]],
+                        theme: 'grid',
+                        headStyles: {
+                          fillColor: [240, 240, 240],
+                          textColor: [0, 0, 0],
+                          fontSize: 8,
+                          fontStyle: 'bold',
+                          halign: 'center',
+                          lineColor: [0, 0, 0],
+                          lineWidth: 0.25,
+                        },
+                        bodyStyles: {
+                          fillColor: [255, 255, 255],
+                          textColor: [0, 0, 0],
+                          fontSize: 8,
+                          halign: 'center',
+                        },
+                        footStyles: {
+                          fillColor: [245, 245, 245],
+                          textColor: [0, 0, 0],
+                          fontSize: 8,
+                          fontStyle: 'bold',
+                          halign: 'center',
+                          lineColor: [0, 0, 0],
+                          lineWidth: 0.25,
+                        },
+                        columnStyles: {
+                          0: { cellWidth: 10 },
+                          1: { halign: 'left', fontStyle: 'bold', cellWidth: 28 },
+                        },
+                        styles: {
+                          lineColor: [120, 120, 120],
+                          lineWidth: 0.2,
+                          cellPadding: 2,
+                        },
+                        margin: { left: 14, right: 14 },
+                      });
+
+                      doc.save('Examination_Rooms_List.pdf');
+                      toast({
+                        title: 'PDF Downloaded',
+                        description: `Exported ${rooms.length} examination rooms in black & white printable PDF.`,
+                      });
+                    } catch (err: any) {
+                      toast({
+                        variant: 'destructive',
+                        title: 'Export Failed',
+                        description: err?.message || 'Could not generate Examination Rooms PDF.',
+                      });
+                    } finally {
+                      setIsDownloadingPdf(false);
+                    }
+                  }}
+                  className="h-8 px-3.5 text-xs font-bold rounded-lg border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 gap-1.5 shadow-2xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isDownloadingPdf ? 'Generating...' : 'Download PDF'}</span>
                 </Button>
               </div>
             </div>
