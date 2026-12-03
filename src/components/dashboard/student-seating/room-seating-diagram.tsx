@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { DoorOpen, Users, CheckCircle2, AlertCircle, Presentation, ArrowLeft, ArrowRight, ArrowDown, BookOpen } from 'lucide-react';
 import { getSubjectColor } from '@/lib/student-seating-colors';
+import { formatSubjectWithCode } from '@/lib/student-seating-utils';
 
 interface RoomSeatingDiagramProps {
   plan: RoomSeatingPlan;
@@ -145,9 +146,9 @@ export function RoomSeatingDiagram({
                   color: subjStyle.textCss,
                   borderColor: subjStyle.borderCss,
                 }}
-                title={`Subject: ${seat.subjectName}`}
+                title={`Subject: ${formatSubjectWithCode(seat.subjectName)}`}
               >
-                {seat.subjectName}
+                {formatSubjectWithCode(seat.subjectName)}
               </div>
             )}
           </div>
@@ -241,7 +242,7 @@ export function RoomSeatingDiagram({
                     className="w-2 h-2 rounded-full border border-black/10 shrink-0"
                     style={{ backgroundColor: style.dotColor }}
                   />
-                  <span>{sub.name}</span>
+                  <span>{formatSubjectWithCode(sub.name)}</span>
                   <span className="text-[10px] font-semibold opacity-75">
                     &bull; {sub.count} {sub.count === 1 ? 'seat' : 'seats'}
                   </span>

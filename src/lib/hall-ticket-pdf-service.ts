@@ -6,6 +6,8 @@ import { formatDateToDDMMYYYY } from './examination-timetable-service';
 import { parseAppDate, formatTimingRange12Hour, parseTimeToMinutes } from './date-utils';
 import { getPdfPalette, DEFAULT_PALETTE_ID, PaletteId } from './pdf-palette';
 import { SignatoryInfo } from './types';
+import { SeatingAllocationRecord } from './student-seating-types';
+import { cleanSubjectTitle } from './student-seating-utils';
 
 export interface HallTicketScheduleItem {
   date: string;
@@ -20,6 +22,7 @@ export interface GenerateHallTicketOptions {
   examName: string;
   students: StudentMasterProfile[];
   timetable?: ExaminationTimetable | null;
+  allocations?: SeatingAllocationRecord[];
   signatory?: SignatoryInfo;
   paletteId?: PaletteId;
   instructions?: string[];
@@ -231,6 +234,100 @@ function getSubjectCode(subjectName: string, stream?: string, combination?: stri
   return subjectName.replace(/[^a-zA-Z0-9]/g, '').substring(0, 3).toUpperCase() || 'SUB';
 }
 
+/**
+ * Resolves a student's room number and bench/position label for a given schedule item
+ * (e.g. { roomNo: "106", seatLabel: "L1-Center" }).
+ */
+export function resolveStudentExamRoomAllocationParts(
+  registerNumber: string,
+  scheduleItem: HallTicketScheduleItem,
+  allocations: SeatingAllocationRecord[] = []
+): { roomNo: string; seatLabel: string } | null {
+  const targetRoll = (registerNumber || '').trim().toLowerCase();
+  if (!targetRoll || !Array.isArray(allocations) || allocations.length === 0) {
+    return null;
+  }
+
+  const parsedSchedDate = parseAppDate(scheduleItem.date);
+  const schedDateKey =
+    parsedSchedDate && !isNaN(parsedSchedDate.getTime())
+      ? `${parsedSchedDate.getFullYear()}-${String(parsedSchedDate.getMonth() + 1).padStart(2, '0')}-${String(parsedSchedDate.getDate()).padStart(2, '0')}`
+      : '';
+  const schedSubjClean = cleanSubjectTitle(scheduleItem.subjectName || '');
+
+  // Prioritize published allocations first, then most recently updated
+  const sortedAllocs = [...allocations].sort((a, b) => {
+    const pubA = a.isPublished || a.status === 'Published' ? 1 : 0;
+    const pubB = b.isPublished || b.status === 'Published' ? 1 : 0;
+    if (pubA !== pubB) return pubB - pubA;
+    return (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '');
+  });
+
+  for (const alloc of sortedAllocs) {
+    const parsedAllocDate = parseAppDate(alloc.examination?.date);
+    const allocDateKey =
+      parsedAllocDate && !isNaN(parsedAllocDate.getTime())
+        ? `${parsedAllocDate.getFullYear()}-${String(parsedAllocDate.getMonth() + 1).padStart(2, '0')}-${String(parsedAllocDate.getDate()).padStart(2, '0')}`
+        : '';
+
+    const dateMatches = Boolean(schedDateKey && allocDateKey && schedDateKey === allocDateKey);
+    if (schedDateKey && allocDateKey && !dateMatches) {
+      continue;
+    }
+
+    for (const roomPlan of alloc.roomPlans || []) {
+      for (const bench of roomPlan.benches || []) {
+        for (const seat of bench.seats || []) {
+          if (!seat.student) continue;
+          const seatRoll = (seat.student.rollNo || '').trim().toLowerCase();
+          if (seatRoll !== targetRoll) continue;
+
+          const seatSubjClean = cleanSubjectTitle(seat.subjectName || '');
+          const subjMatches =
+            !schedSubjClean ||
+            !seatSubjClean ||
+            seatSubjClean === schedSubjClean ||
+            seatSubjClean.includes(schedSubjClean) ||
+            schedSubjClean.includes(seatSubjClean);
+
+          if (!dateMatches && !subjMatches) continue;
+          if (dateMatches && schedSubjClean && seatSubjClean && !subjMatches) continue;
+
+          const sidePrefix = bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R';
+          const benchLabel = `${sidePrefix}${bench.benchNumber}`;
+          const posLabel =
+            seat.position === 'SIDE_A'
+              ? 'Side A'
+              : seat.position === 'SIDE_B'
+                ? 'Side B'
+                : 'Center';
+
+          return {
+            roomNo: String(roomPlan.roomNo).trim(),
+            seatLabel: `${benchLabel}-${posLabel}`,
+          };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves a student's formatted two-line room/bench/seat allocation string for PDF cells
+ * (Row 1: room number, Row 2: "<Bench>-<Position>", or "—" if unassigned).
+ */
+export function resolveStudentExamRoomAllocation(
+  registerNumber: string,
+  scheduleItem: HallTicketScheduleItem,
+  allocations: SeatingAllocationRecord[] = []
+): string {
+  const parts = resolveStudentExamRoomAllocationParts(registerNumber, scheduleItem, allocations);
+  if (!parts) return '—';
+  return `${parts.roomNo}\n${parts.seatLabel}`;
+}
+
 export function formatSubjectNameWithCode(subjectName: string, subjectCode?: string): string {
   const cleanName = (subjectName || '').trim();
   if (!cleanName) return 'NA';
@@ -401,6 +498,7 @@ export async function generateHallTicketsPdf({
   examName,
   students,
   timetable,
+  allocations = [],
   signatory,
   instructions = DEFAULT_INSTRUCTIONS,
 }: GenerateHallTicketOptions): Promise<jsPDF> {
@@ -558,6 +656,17 @@ export async function generateHallTicketsPdf({
     doc.setTextColor(0, 0, 0);
     doc.text('SCHEDULE OF EXAMINATIONS', leftMargin, bodyTopY + 2.3);
 
+    // Compute tight height for Important Instructions box first so Schedule gets all reclaimed vertical space
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.5);
+    const wrappedInstructions: string[][] = instructions.slice(0, 5).map((inst, iIdx) =>
+      doc.splitTextToSize(`${iIdx + 1}. ${inst}`, leftPanelWidth - 6)
+    );
+    const instLineH = 2.55;
+    const instContentH = wrappedInstructions.reduce((acc, lines) => acc + lines.length * instLineH + 0.5, 0);
+    const tightInstBoxHeight = Math.max(15, 6.0 + instContentH + 1.2);
+    const targetInstBoxY = bodyBottomY - tightInstBoxHeight;
+
     const schedule = getStudentTimetableSchedule(student, timetable);
     const tableBody = schedule.map((item, idx) => [
       idx + 1,
@@ -565,17 +674,21 @@ export async function generateHallTicketsPdf({
       item.day || 'NA',
       formatSubjectNameWithCode(item.subjectName, item.subjectCode),
       item.timing,
+      resolveStudentExamRoomAllocation(student.registerNumber, item, allocations),
       '', // Invigilator Sign
     ]);
 
-    // Scale row height & cell padding so schedule + instructions fill the full half-A4 panel cleanly
+    // Scale row height & cell padding to fill the expanded Schedule of Examinations space cleanly
+    const tableStartY = bodyTopY + 3.8;
+    const maxTableH = Math.max(30, targetInstBoxY - 2.2 - tableStartY);
     const rowCount = Math.max(1, schedule.length);
-    const dynamicMinCellH = rowCount <= 5 ? 7.2 : rowCount === 6 ? 6.2 : rowCount === 7 ? 5.4 : 4.8;
-    const dynamicPadY = rowCount <= 6 ? 1.8 : 1.3;
+    const idealRowH = (maxTableH - 6.5) / rowCount;
+    const dynamicMinCellH = Math.min(10.5, Math.max(5.2, idealRowH));
+    const dynamicPadY = dynamicMinCellH >= 8.5 ? 2.3 : dynamicMinCellH >= 6.8 ? 1.7 : 1.2;
 
     (doc as any).autoTable({
-      startY: bodyTopY + 3.8,
-      head: [['#', 'DATE', 'DAY', 'SUBJECT NAME AND CODE', 'EXAMINATION TIMING', 'INVIG. SIGN']],
+      startY: tableStartY,
+      head: [['#', 'DATE', 'DAY', 'SUBJECT NAME AND CODE', 'EXAMINATION TIMING', 'ROOM NO.', 'INVIG. SIGN']],
       body: tableBody,
       theme: 'grid',
       tableWidth: leftPanelWidth,
@@ -583,27 +696,28 @@ export async function generateHallTicketsPdf({
       headStyles: {
         fillColor: [240, 240, 240],
         textColor: [0, 0, 0],
-        fontSize: 6.2,
+        fontSize: 5.8,
         fontStyle: 'bold',
         halign: 'center',
         valign: 'middle',
-        cellPadding: { top: 1.8, right: 1.2, bottom: 1.8, left: 1.2 },
+        cellPadding: { top: 1.7, right: 1.0, bottom: 1.7, left: 1.0 },
       },
       bodyStyles: {
         fillColor: [255, 255, 255],
-        fontSize: 6.4,
+        fontSize: 6.1,
         textColor: [0, 0, 0],
         valign: 'middle',
-        cellPadding: { top: dynamicPadY, right: 1.2, bottom: dynamicPadY, left: 1.2 },
+        cellPadding: { top: dynamicPadY, right: 1.0, bottom: dynamicPadY, left: 1.0 },
         minCellHeight: dynamicMinCellH,
       },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 8 },
-        1: { halign: 'center', fontStyle: 'bold', cellWidth: 21 },
-        2: { halign: 'center', cellWidth: 20 },
-        3: { fontStyle: 'bold', cellWidth: 43 },
-        4: { halign: 'center', cellWidth: 33 },
-        5: { halign: 'center', cellWidth: 20 },
+        0: { halign: 'center', cellWidth: 6.5 },
+        1: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
+        2: { halign: 'center', cellWidth: 16 },
+        3: { fontStyle: 'bold', cellWidth: 36.5 },
+        4: { halign: 'center', cellWidth: 26.5 },
+        5: { halign: 'center', fontStyle: 'bold', fontSize: 5.7, cellWidth: 25.5 },
+        6: { halign: 'center', cellWidth: 16 },
       },
       styles: {
         lineColor: [160, 160, 160],
@@ -612,15 +726,9 @@ export async function generateHallTicketsPdf({
       margin: { left: leftMargin, right: pageWidth - (leftMargin + leftPanelWidth) },
     });
 
-    const tableFinalY = (doc as any).lastAutoTable.finalY || bodyTopY + 48;
-    const instBoxY = tableFinalY + 2.5;
-    const instBoxHeight = Math.max(20, bodyBottomY - instBoxY);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.7);
-    const wrappedInstructions: string[][] = instructions.slice(0, 5).map((inst, iIdx) =>
-      doc.splitTextToSize(`${iIdx + 1}. ${inst}`, leftPanelWidth - 6)
-    );
+    const tableFinalY = (doc as any).lastAutoTable.finalY || tableStartY + 48;
+    const instBoxY = Math.max(targetInstBoxY, tableFinalY + 2.0);
+    const instBoxHeight = Math.max(14, bodyBottomY - instBoxY);
 
     doc.setFillColor(255, 255, 255);
     doc.setDrawColor(160, 160, 160);
@@ -628,25 +736,24 @@ export async function generateHallTicketsPdf({
     doc.roundedRect(leftMargin, instBoxY, leftPanelWidth, instBoxHeight, 1.5, 1.5, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.5);
+    doc.setFontSize(6.3);
     doc.setTextColor(0, 0, 0);
-    doc.text('IMPORTANT INSTRUCTIONS TO CANDIDATE:', leftMargin + 3, instBoxY + 4.0);
+    doc.text('IMPORTANT INSTRUCTIONS TO CANDIDATE:', leftMargin + 3, instBoxY + 3.8);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(5.7);
+    doc.setFontSize(5.5);
     doc.setTextColor(35, 35, 35);
 
-    // Distribute instruction lines evenly inside the instructions box
-    const instTopStart = instBoxY + 7.5;
+    const instTopStart = instBoxY + 7.0;
     const totalInstLines = wrappedInstructions.reduce((acc, lines) => acc + lines.length, 0);
-    const availableForLines = Math.max(10, instBoxHeight - 9);
-    const lineStep = Math.min(3.4, Math.max(2.5, availableForLines / Math.max(1, totalInstLines)));
+    const availableForLines = Math.max(8, instBoxHeight - 8.2);
+    const lineStep = Math.min(2.7, Math.max(2.2, availableForLines / Math.max(1, totalInstLines)));
 
     let instY = instTopStart;
     for (const lines of wrappedInstructions) {
-      if (instY + lines.length * lineStep > instBoxY + instBoxHeight - 1) break;
+      if (instY + lines.length * lineStep > instBoxY + instBoxHeight - 0.8) break;
       doc.text(lines, leftMargin + 3, instY);
-      instY += lines.length * lineStep + 0.5;
+      instY += lines.length * lineStep + 0.45;
     }
 
     // --- RIGHT PANEL: Bordered Sidebar with Photo + Candidate's Sign (top) & Principal (bottom) ---

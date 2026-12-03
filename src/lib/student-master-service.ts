@@ -1,6 +1,11 @@
 import * as XLSX from 'xlsx';
 import { idbGet, idbSet } from './idb-storage';
 import { StudentMasterProfile, BulkUploadParseResult, BulkPhotoMatchResult } from './student-master-types';
+import {
+  fetchUserWorkspaceFromDatabase,
+  syncUserWorkspaceToDatabase,
+  isUUID,
+} from './storage-service';
 
 export const DEMO_STUDENT_PROFILES: StudentMasterProfile[] = [
   {
@@ -178,17 +183,20 @@ function getProfilesKey(scope: string = 'guest'): string {
 }
 
 /**
- * Loads student master profiles from IndexedDB or LocalStorage.
- * If empty, initializes with DEMO_STUDENT_PROFILES.
+ * Loads student master profiles from IndexedDB, LocalStorage, or Supabase workspace.
+ * If never initialized, initializes with DEMO_STUDENT_PROFILES.
+ * If explicitly cleared ([]), returns [].
  */
 export async function getStudentMasterProfiles(scope: string = 'guest'): Promise<StudentMasterProfile[]> {
   const key = getProfilesKey(scope);
+  let hasExplicitEmpty = false;
 
   // 1. Try IndexedDB
   try {
     const fromIdb = await idbGet<StudentMasterProfile[]>(key);
-    if (fromIdb && Array.isArray(fromIdb) && fromIdb.length > 0) {
-      return fromIdb;
+    if (Array.isArray(fromIdb)) {
+      if (fromIdb.length > 0) return fromIdb;
+      hasExplicitEmpty = true;
     }
   } catch (_) {}
 
@@ -196,48 +204,91 @@ export async function getStudentMasterProfiles(scope: string = 'guest'): Promise
   if (typeof window !== 'undefined') {
     try {
       const raw = localStorage.getItem(key);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Sync to IndexedDB in background
-          idbSet(key, parsed).catch(() => {});
-          return parsed;
+        if (Array.isArray(parsed)) {
+          if (parsed.length > 0) {
+            idbSet(key, parsed).catch(() => {});
+            return parsed;
+          }
+          hasExplicitEmpty = true;
         }
       }
     } catch (_) {}
   }
 
-  // 3. Fallback: Initialize with sample profiles for instant administrative preview
+  // 3. Try Supabase central workspace if authenticated UUID scope
+  if (isUUID(scope)) {
+    try {
+      const workspace = await fetchUserWorkspaceFromDatabase(scope);
+      if (workspace && Array.isArray(workspace.studentMasterProfiles)) {
+        if (workspace.studentMasterProfiles.length > 0) {
+          await idbSet(key, workspace.studentMasterProfiles);
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(key, JSON.stringify(workspace.studentMasterProfiles));
+            } catch (_) {}
+          }
+          return workspace.studentMasterProfiles;
+        }
+        hasExplicitEmpty = true;
+      }
+    } catch (_) {}
+  }
+
+  if (hasExplicitEmpty) {
+    return [];
+  }
+
+  // 4. Fallback: Initialize with sample profiles only when never initialized
   const demo = [...DEMO_STUDENT_PROFILES];
   await saveStudentMasterProfiles(demo, scope);
   return demo;
 }
 
 /**
- * Persists student master profiles across IndexedDB and LocalStorage.
+ * Persists student master profiles across IndexedDB, LocalStorage, and Supabase.
  */
 export async function saveStudentMasterProfiles(
   profiles: StudentMasterProfile[],
-  scope: string = 'guest'
-): Promise<void> {
+  scope: string = 'guest',
+  institutionCode: string = '001'
+): Promise<{ cloudSaved: boolean }> {
   const key = getProfilesKey(scope);
+  let cloudSaved = false;
 
-  // Strip huge photos from localStorage to avoid 5MB quota errors; keep full objects in IndexedDB
+  // Strip huge photos from localStorage/cloud to avoid quota errors; keep full objects in IndexedDB
   await idbSet(key, profiles);
+
+  const lightCopy = profiles.map((p) => {
+    if (p.photoUrl && p.photoUrl.length > 2000) {
+      return { ...p, photoUrl: '__IDB_SAVED__' };
+    }
+    return p;
+  });
 
   if (typeof window !== 'undefined') {
     try {
-      // Create a light copy for localStorage without giant base64 image strings if too large
-      const lightCopy = profiles.map((p) => {
-        if (p.photoUrl && p.photoUrl.length > 2000) {
-          return { ...p, photoUrl: '__IDB_SAVED__' };
-        }
-        return p;
-      });
       localStorage.setItem(key, JSON.stringify(lightCopy));
+    } catch (_) {
+      // LocalStorage exceeded; IndexedDB preserves full data safely
+    }
+  }
 
-      // Best-effort sync lightweight Student Master Directory to student-portal server & cloud workspace
-      // so students added in Hall Tickets / Directory can also log in cross-device
+  // Persist to Supabase central workspace when authenticated
+  if (isUUID(scope)) {
+    try {
+      cloudSaved = await syncUserWorkspaceToDatabase(scope, {
+        studentMasterProfiles: lightCopy,
+      });
+    } catch (_) {
+      cloudSaved = false;
+    }
+  }
+
+  // Sync lightweight Student Directory to student-portal server & cloud workspace
+  if (typeof window !== 'undefined') {
+    try {
       const portalLight = lightCopy.map((p) => ({
         id: p.id,
         name: p.name,
@@ -247,20 +298,35 @@ export async function saveStudentMasterProfiles(
         combination: p.combination,
         language: p.language,
       }));
-      fetch('/api/student-portal/sync', {
+      const res = await fetch('/api/student-portal/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'sync-workspace',
-          institutionCode: '001',
+          institutionCode: institutionCode || '001',
+          institutionId: isUUID(scope) ? scope : undefined,
           workspace: { studentMasterProfiles: portalLight },
         }),
-      }).catch(() => {});
-    } catch (_) {
-      // LocalStorage exceeded; IndexedDB preserves full data safely
-    }
+      });
+      if (res.ok && !isUUID(scope)) {
+        cloudSaved = true;
+      }
+    } catch (_) {}
     window.dispatchEvent(new CustomEvent('dutyflow:student-directory-updated'));
   }
+
+  return { cloudSaved };
+}
+
+/**
+ * Deletes all stored student directory records locally and in Supabase.
+ */
+export async function clearAllStudentProfiles(
+  scope: string = 'guest',
+  institutionCode: string = '001'
+): Promise<{ cloudCleared: boolean }> {
+  const { cloudSaved } = await saveStudentMasterProfiles([], scope, institutionCode);
+  return { cloudCleared: cloudSaved };
 }
 
 /**

@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Search, Plus, Check, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DEFAULT_SUBJECT_OPTIONS } from '@/lib/examination-timetable-service';
+import { formatSubjectWithCode } from '@/lib/student-seating-utils';
 
 interface SubjectSelectorPopoverProps {
   selectedSubjects: string[];
@@ -42,7 +43,9 @@ export function SubjectSelectorPopover({
   const filteredSubjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return subjectPool;
-    return subjectPool.filter((s) => s.toLowerCase().includes(q));
+    return subjectPool.filter(
+      (s) => s.toLowerCase().includes(q) || formatSubjectWithCode(s).toLowerCase().includes(q)
+    );
   }, [subjectPool, searchQuery]);
 
   const handleToggleSubject = (subject: string) => {
@@ -69,7 +72,7 @@ export function SubjectSelectorPopover({
   };
 
   const displayText = selectedSubjects.length > 0
-    ? selectedSubjects.join(' / ')
+    ? selectedSubjects.map((s) => formatSubjectWithCode(s)).join(' / ')
     : 'Select Examination Subject(s)...';
 
   return (
@@ -168,7 +171,7 @@ export function SubjectSelectorPopover({
                     onCheckedChange={() => {}}
                     className="data-[state=checked]:bg-[#1E2A5E] dark:data-[state=checked]:bg-indigo-600 shrink-0"
                   />
-                  <span className="truncate flex-1">{subj}</span>
+                  <span className="truncate flex-1">{formatSubjectWithCode(subj)}</span>
                   {isChecked && <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />}
                 </div>
               );

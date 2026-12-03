@@ -33,7 +33,7 @@ import {
 } from '@/lib/storage-service';
 import { RoomSeatingDiagram } from '@/components/dashboard/student-seating/room-seating-diagram';
 import { getSubjectColor, getClassBadgeStyle } from '@/lib/student-seating-colors';
-import { resolveSubjectClass, isSubjectMatchingExamSlot } from '@/lib/student-seating-utils';
+import { resolveSubjectClass, isSubjectMatchingExamSlot, formatSubjectWithCode } from '@/lib/student-seating-utils';
 import { cn } from '@/lib/utils';
 import { ExaminationTimetable, TimetableRow } from '@/lib/examination-timetable-types';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
@@ -228,7 +228,7 @@ function SeatingAllocationWizardContent() {
         const dateLabel = row.displayDate || row.date;
         const dayLabel = row.day || '';
         const courseLabel = slot.course ? `[${slot.course}] ` : '';
-        const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(', ') : 'No exam scheduled';
+        const subjectsLabel = slot.subjects && slot.subjects.length > 0 ? slot.subjects.map((s) => formatSubjectWithCode(s)).join(', ') : 'No exam scheduled';
 
         let startTime = '';
         let endTime = '';
@@ -765,7 +765,76 @@ function SeatingAllocationWizardContent() {
 
   const isCapacitySufficient = selectedRoomsCapacity >= totalStudentsSelected && totalStudentsSelected > 0;
 
-  // Auto-select needed rooms helper
+  // Live Step 5 metrics for the 4 compact summary cards
+  const step5Metrics = useMemo(() => {
+    const selectedRoomsList = masterRooms.filter((r) => selectedRoomIds.includes(r.id));
+    const roomsAllocated = selectedRoomsList.length;
+    const totalBenchesFromAllocatedRooms = selectedRoomsList.reduce((sum, r) => {
+      const tb = Number(r.totalBenches);
+      if (Number.isFinite(tb) && tb > 0) return sum + tb;
+      return sum + (Number(r.leftBenches) || 0) + (Number(r.middleBenches) || 0) + (Number(r.rightBenches) || 0);
+    }, 0);
+
+    const studentsPerBench = pattern === '1_PER_BENCH' ? 1 : pattern === '2_PER_BENCH' ? 2 : 3;
+    const benchesRequiredExam = totalStudentsSelected > 0 ? Math.ceil(totalStudentsSelected / studentsPerBench) : 0;
+
+    let benchesAllocated = 0;
+    let unallocatedPreviewCount = totalStudentsSelected;
+
+    if (currentStep === 5 && selectedRoomsList.length > 0 && selectedSubjectIds.length > 0 && totalStudentsSelected > 0) {
+      const activeSubjs = subjects.filter((s) => selectedSubjectIds.includes(s.id));
+      const multiCfg = isMultiSubjectMode ? { enabled: true, rows: multiSubjectRows } : undefined;
+      const sim = runDeterministicSeatingAllocation({
+        rooms: selectedRoomsList,
+        allEligibleRooms: masterRooms,
+        subjects: activeSubjs,
+        studentsBySubject,
+        pattern: isMultiSubjectMode ? '3_PER_BENCH' : pattern,
+        positionMapping,
+        multiSubjectConfig: multiCfg,
+        threeColumnConfig: threeColumnConfig?.enabled ? threeColumnConfig : undefined,
+        allowAutoExpandRooms: false,
+      });
+
+      benchesAllocated = sim.roomPlans.reduce(
+        (sum, rp) => sum + rp.benches.filter((b) => b.seats.some((s) => Boolean(s.student))).length,
+        0
+      );
+      unallocatedPreviewCount = sim.summary.unallocatedStudents;
+    }
+
+    const hasBenchShortage = benchesRequiredExam > 0 && totalBenchesFromAllocatedRooms < benchesRequiredExam;
+    const hasSeatShortage = totalStudentsSelected > 0 && (selectedRoomsCapacity < totalStudentsSelected || (roomsAllocated > 0 && unallocatedPreviewCount > 0));
+    const hasMismatch = hasBenchShortage || hasSeatShortage;
+
+    return {
+      roomsAllocated,
+      totalBenchesFromAllocatedRooms,
+      benchesRequiredExam,
+      studentsPerBench,
+      benchesAllocated,
+      unallocatedPreviewCount,
+      hasBenchShortage,
+      hasSeatShortage,
+      hasMismatch,
+    };
+  }, [
+    currentStep,
+    masterRooms,
+    selectedRoomIds,
+    pattern,
+    totalStudentsSelected,
+    selectedSubjectIds,
+    subjects,
+    isMultiSubjectMode,
+    multiSubjectRows,
+    studentsBySubject,
+    positionMapping,
+    threeColumnConfig,
+    selectedRoomsCapacity,
+  ]);
+
+  // Auto-select needed rooms helper — guarantees 100% seat coverage (zero shortage)
   const autoSelectNeededRooms = useCallback(
     (
       targetStudents: number = totalStudentsSelected,
@@ -775,18 +844,67 @@ function SeatingAllocationWizardContent() {
       multiCfgRows: MultiSubjectRow[] = multiSubjectRows
     ): string[] => {
       if (masterRooms.length === 0 || targetStudents <= 0) return [];
-      let needed = targetStudents;
-      const picked: string[] = [];
+      let accumulatedCap = 0;
+      const pickedRooms: SeatingMasterRoom[] = [];
       const multiCfg = isMulti ? { enabled: true, rows: multiCfgRows } : undefined;
-      for (const r of masterRooms) {
-        if (needed <= 0) break;
+
+      // 1. Accumulate rooms until total effective capacity >= targetStudents (Math.ceil-equivalent for mixed capacities)
+      let nextIdx = 0;
+      for (; nextIdx < masterRooms.length; nextIdx++) {
+        if (accumulatedCap >= targetStudents) break;
+        const r = masterRooms[nextIdx];
         const cap = getRoomEffectiveCapacity(r, currentPattern, isMulti, threeColCfg, multiCfg);
-        picked.push(r.id);
-        needed -= cap;
+        if (cap <= 0) continue;
+        pickedRooms.push(r);
+        accumulatedCap += cap;
       }
-      return picked;
+
+      // 2. Verify actual per-subject/per-column seat placement so even 1 leftover student triggers an extra room
+      const activeSubjs = subjects.filter((s) => selectedSubjectIds.includes(s.id));
+      if (activeSubjs.length > 0 && pickedRooms.length > 0) {
+        while (nextIdx <= masterRooms.length) {
+          const sim = runDeterministicSeatingAllocation({
+            rooms: pickedRooms,
+            allEligibleRooms: masterRooms,
+            subjects: activeSubjs,
+            studentsBySubject,
+            pattern: currentPattern,
+            positionMapping,
+            multiSubjectConfig: multiCfg,
+            threeColumnConfig: threeColCfg,
+            allowAutoExpandRooms: false,
+          });
+          if (sim.summary.unallocatedStudents <= 0) break;
+
+          // Find next available room with positive capacity
+          let added = false;
+          while (nextIdx < masterRooms.length) {
+            const extraRoom = masterRooms[nextIdx++];
+            const cap = getRoomEffectiveCapacity(extraRoom, currentPattern, isMulti, threeColCfg, multiCfg);
+            if (cap > 0) {
+              pickedRooms.push(extraRoom);
+              added = true;
+              break;
+            }
+          }
+          if (!added) break;
+        }
+      }
+
+      return pickedRooms.map((r) => r.id);
     },
-    [masterRooms, totalStudentsSelected, pattern, isMultiSubjectMode, threeColumnConfig, multiSubjectRows]
+    [
+      masterRooms,
+      totalStudentsSelected,
+      pattern,
+      isMultiSubjectMode,
+      threeColumnConfig,
+      multiSubjectRows,
+      subjects,
+      selectedSubjectIds,
+      studentsBySubject,
+      positionMapping,
+    ]
   );
 
   // Step 5: Enable auto-selection of required rooms so that the needed rooms are pre-selected by default
@@ -876,7 +994,7 @@ function SeatingAllocationWizardContent() {
 
     toast({
       title: 'Auto-filled from Examination Timetable',
-      description: `Loaded session for ${row.displayDate || row.date} (${row.subjects?.length ? row.subjects.join(', ') : 'Exam Session'}).`,
+      description: `Loaded session for ${row.displayDate || row.date} (${row.subjects?.length ? row.subjects.map((s) => formatSubjectWithCode(s)).join(', ') : 'Exam Session'}).`,
     });
   };
 
@@ -931,6 +1049,7 @@ function SeatingAllocationWizardContent() {
     });
 
     const finalRoomIds = result.roomPlans.map((rp) => rp.roomId);
+    setSelectedRoomIds(finalRoomIds);
 
     const newRecord: SeatingAllocationRecord = {
       id: activeAllocation ? activeAllocation.id : `alloc-${Date.now()}`,
@@ -1952,7 +2071,7 @@ function SeatingAllocationWizardContent() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-headline font-bold text-xs text-slate-900 dark:text-white">
-                          {subj.name}
+                          {formatSubjectWithCode(subj.name, subj.code)}
                         </span>
                         <Badge
                           variant="outline"
@@ -1961,7 +2080,7 @@ function SeatingAllocationWizardContent() {
                           {resolvedClass}
                         </Badge>
                       </div>
-                      {subj.code && subj.code !== resolvedClass && (
+                      {subj.code && subj.code !== resolvedClass && !formatSubjectWithCode(subj.name, subj.code).includes(`(${subj.code})`) && (
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
                           Code: {subj.code}
                         </div>
@@ -2056,11 +2175,13 @@ function SeatingAllocationWizardContent() {
               </div>
 
               <div className="p-2.5 bg-white dark:bg-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-700 text-center">
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase block">Capacity</span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase block">Benches Required</span>
                 <span className="font-headline font-black text-base text-slate-800 dark:text-slate-100">
-                  20 students
+                  {totalStudentsSelected} {totalStudentsSelected === 1 ? 'bench' : 'benches'}
                 </span>
-                <span className="text-[9px] text-slate-400 dark:text-slate-500 block">for 20-bench room</span>
+                <span className="text-[9px] text-slate-400 dark:text-slate-500 block">
+                  for {totalStudentsSelected} {totalStudentsSelected === 1 ? 'student' : 'students'}
+                </span>
               </div>
             </div>
 
@@ -2085,11 +2206,13 @@ function SeatingAllocationWizardContent() {
               </div>
 
               <div className="p-2.5 bg-white dark:bg-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-700 text-center">
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase block">Capacity</span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase block">Benches Required</span>
                 <span className="font-headline font-black text-base text-slate-800 dark:text-slate-100">
-                  40 students
+                  {Math.ceil(totalStudentsSelected / 2)} {Math.ceil(totalStudentsSelected / 2) === 1 ? 'bench' : 'benches'}
                 </span>
-                <span className="text-[9px] text-slate-400 dark:text-slate-500 block">for 20-bench room</span>
+                <span className="text-[9px] text-slate-400 dark:text-slate-500 block">
+                  for {totalStudentsSelected} {totalStudentsSelected === 1 ? 'student' : 'students'}
+                </span>
               </div>
             </div>
 
@@ -2114,11 +2237,13 @@ function SeatingAllocationWizardContent() {
               </div>
 
               <div className="p-2.5 bg-white dark:bg-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-700 text-center">
-                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase block">Capacity</span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase block">Benches Required</span>
                 <span className="font-headline font-black text-base text-slate-800 dark:text-slate-100">
-                  60 students
+                  {Math.ceil(totalStudentsSelected / 3)} {Math.ceil(totalStudentsSelected / 3) === 1 ? 'bench' : 'benches'}
                 </span>
-                <span className="text-[9px] text-slate-400 dark:text-slate-500 block">for 20-bench room</span>
+                <span className="text-[9px] text-slate-400 dark:text-slate-500 block">
+                  for {totalStudentsSelected} {totalStudentsSelected === 1 ? 'student' : 'students'}
+                </span>
               </div>
             </div>
           </div>
@@ -2308,9 +2433,9 @@ function SeatingAllocationWizardContent() {
                         <span
                           className="px-2 py-0.5 rounded text-[11px] font-bold border truncate min-w-0"
                           style={{ backgroundColor: subColor.bgCss, color: subColor.textCss, borderColor: subColor.borderCss }}
-                          title={s?.name || 'Subject'}
+                          title={s ? formatSubjectWithCode(s.name, s.code) : 'Subject'}
                         >
-                          {s?.name || 'Subject'}
+                          {s ? formatSubjectWithCode(s.name, s.code) : 'Subject'}
                         </span>
                       </div>
                       <Badge
@@ -2949,22 +3074,29 @@ function SeatingAllocationWizardContent() {
                 // Ensure 3-column configuration has valid defaults
                 const has3Col = masterRooms.some((r) => (Number(r.middleBenches) || 0) > 0);
                 const fresh3Col = generateDefault3ColumnConfig(sortedSelectedSubjectIds, step4Mode);
-                setThreeColumnConfig((prev) => ({
+                const nextThreeColConfig: ThreeColumnPatternConfig = {
                   ...fresh3Col,
-                  ...prev,
-                  enabled: prev.enabled !== undefined ? prev.enabled : has3Col,
-                  leftSubjectId: prev.leftSubjectId || fresh3Col.leftSubjectId,
-                  rightSubjectId: prev.rightSubjectId || fresh3Col.rightSubjectId,
-                  middlePattern: prev.middlePattern || 'centerOnly',
-                  middleEnabledSeats: prev.middleEnabledSeats || { sideA: false, center: true, sideB: false },
-                  left: prev.left || fresh3Col.left,
-                  right: prev.right || fresh3Col.right,
-                  middle: prev.middle || fresh3Col.middle,
-                }));
+                  ...threeColumnConfig,
+                  enabled: threeColumnConfig.enabled !== undefined ? threeColumnConfig.enabled : has3Col,
+                  leftSubjectId: threeColumnConfig.leftSubjectId || fresh3Col.leftSubjectId,
+                  rightSubjectId: threeColumnConfig.rightSubjectId || fresh3Col.rightSubjectId,
+                  middlePattern: threeColumnConfig.middlePattern || 'centerOnly',
+                  middleEnabledSeats: threeColumnConfig.middleEnabledSeats || { sideA: false, center: true, sideB: false },
+                  left: threeColumnConfig.left || fresh3Col.left,
+                  right: threeColumnConfig.right || fresh3Col.right,
+                  middle: threeColumnConfig.middle || fresh3Col.middle,
+                };
+                setThreeColumnConfig(nextThreeColConfig);
 
                 // Step 5: Enable auto-selection of required rooms so that the needed rooms are pre-selected by default
                 if (selectedRoomIds.length === 0) {
-                  const picked = autoSelectNeededRooms();
+                  const picked = autoSelectNeededRooms(
+                    totalStudentsSelected,
+                    pattern,
+                    isMultiSubjectMode,
+                    nextThreeColConfig,
+                    multiSubjectRows
+                  );
                   if (picked.length > 0) {
                     setSelectedRoomIds(picked);
                   }
@@ -3018,16 +3150,7 @@ function SeatingAllocationWizardContent() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  // Quick auto select enough rooms
-                  let needed = totalStudentsSelected;
-                  const picked: string[] = [];
-                  const multiCfg = isMultiSubjectMode ? { enabled: true, rows: multiSubjectRows } : undefined;
-                  for (const r of masterRooms) {
-                    if (needed <= 0) break;
-                    const cap = getRoomEffectiveCapacity(r, pattern, isMultiSubjectMode, threeColumnConfig, multiCfg);
-                    picked.push(r.id);
-                    needed -= cap;
-                  }
+                  const picked = autoSelectNeededRooms();
                   setSelectedRoomIds(picked);
                 }}
                 className="text-xs h-8 text-[#1E2A5E] dark:text-indigo-400 border-slate-200 dark:border-slate-700 font-bold"
@@ -3161,6 +3284,114 @@ function SeatingAllocationWizardContent() {
             </Badge>
           </div>
 
+          {/* 4 Live Compact Metric Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* 1. Rooms Allocated */}
+            <div
+              className={cn(
+                "p-3 rounded-xl border transition-all",
+                step5Metrics.roomsAllocated === 0 || step5Metrics.hasMismatch
+                  ? "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70"
+                  : "bg-slate-50/80 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80"
+              )}
+            >
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Rooms Allocated
+              </div>
+              <div className="font-headline font-black text-lg text-slate-900 dark:text-white mt-0.5">
+                {step5Metrics.roomsAllocated} {step5Metrics.roomsAllocated === 1 ? 'room' : 'rooms'}
+              </div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                of {masterRooms.length} available
+              </div>
+            </div>
+
+            {/* 2. Total Benches from Allocated Rooms */}
+            <div
+              className={cn(
+                "p-3 rounded-xl border transition-all",
+                step5Metrics.hasBenchShortage
+                  ? "bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70"
+                  : "bg-slate-50/80 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80"
+              )}
+            >
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Total Benches from Allocated Rooms
+              </div>
+              <div
+                className={cn(
+                  "font-headline font-black text-lg mt-0.5",
+                  step5Metrics.hasBenchShortage
+                    ? "text-rose-700 dark:text-rose-400"
+                    : "text-slate-900 dark:text-white"
+                )}
+              >
+                {step5Metrics.totalBenchesFromAllocatedRooms} benches
+              </div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                across {step5Metrics.roomsAllocated} selected {step5Metrics.roomsAllocated === 1 ? 'room' : 'rooms'}
+              </div>
+            </div>
+
+            {/* 3. Benches Required Exam */}
+            <div className="p-3 rounded-xl border bg-slate-50/80 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Benches Required Exam
+              </div>
+              <div className="font-headline font-black text-lg text-indigo-700 dark:text-indigo-400 mt-0.5">
+                {step5Metrics.benchesRequiredExam} benches
+              </div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                ceil({totalStudentsSelected} ÷ {step5Metrics.studentsPerBench}/bench)
+              </div>
+            </div>
+
+            {/* 4. Benches Allocated out of [X] rooms */}
+            <div
+              className={cn(
+                "p-3 rounded-xl border transition-all",
+                step5Metrics.unallocatedPreviewCount > 0 && step5Metrics.roomsAllocated > 0
+                  ? "bg-rose-50/80 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70"
+                  : "bg-slate-50/80 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/80"
+              )}
+            >
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Benches Allocated out of {step5Metrics.roomsAllocated} {step5Metrics.roomsAllocated === 1 ? 'room' : 'rooms'}
+              </div>
+              <div
+                className={cn(
+                  "font-headline font-black text-lg mt-0.5",
+                  step5Metrics.unallocatedPreviewCount > 0 && step5Metrics.roomsAllocated > 0
+                    ? "text-rose-700 dark:text-rose-400"
+                    : "text-emerald-700 dark:text-emerald-400"
+                )}
+              >
+                {step5Metrics.benchesAllocated} benches
+              </div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                {step5Metrics.unallocatedPreviewCount > 0 && step5Metrics.roomsAllocated > 0
+                  ? `${step5Metrics.unallocatedPreviewCount} student(s) unseated`
+                  : `100% of ${totalStudentsSelected} students seated`}
+              </div>
+            </div>
+          </div>
+
+          {step5Metrics.hasMismatch && (
+            <div className="p-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 text-xs flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  {step5Metrics.hasBenchShortage
+                    ? `Bench shortage: Selected rooms provide ${step5Metrics.totalBenchesFromAllocatedRooms} benches, but ${step5Metrics.benchesRequiredExam} benches are required for ${totalStudentsSelected} students.`
+                    : `Seat mismatch: ${step5Metrics.unallocatedPreviewCount} student(s) cannot be accommodated in the currently selected ${step5Metrics.roomsAllocated} room(s) under the active column/subject pattern.`}
+                </span>
+              </div>
+              <Badge className="bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700 text-[10px] font-bold">
+                Mismatch Detected
+              </Badge>
+            </div>
+          )}
+
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
             <Button
               variant="outline"
@@ -3271,10 +3502,13 @@ function SeatingAllocationWizardContent() {
                       ((r.sideA && r.sideA !== 'UNUSED') || (r.sideB && r.sideB !== 'UNUSED'))
                   )
                   .map((row) => {
-                    const sA = subjects.find((s) => s.id === row.sideA)?.name || '—';
+                    const sObjA = subjects.find((s) => s.id === row.sideA);
+                    const sA = sObjA ? formatSubjectWithCode(sObjA.name, sObjA.code) : '—';
                     const isNil = row.center === 'NIL' || row.center === 'VACANT' || !row.center;
-                    const sC = isNil ? 'NIL' : subjects.find((s) => s.id === row.center)?.name || '—';
-                    const sB = subjects.find((s) => s.id === row.sideB)?.name || '—';
+                    const sObjC = subjects.find((s) => s.id === row.center);
+                    const sC = isNil ? 'NIL' : (sObjC ? formatSubjectWithCode(sObjC.name, sObjC.code) : '—');
+                    const sObjB = subjects.find((s) => s.id === row.sideB);
+                    const sB = sObjB ? formatSubjectWithCode(sObjB.name, sObjB.code) : '—';
 
                     return (
                       <div key={row.rowNumber} className="bg-white p-2.5 rounded-lg border border-indigo-100 shadow-3xs text-xs">
@@ -3688,7 +3922,7 @@ function SeatingAllocationWizardContent() {
                             className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold border shadow-3xs"
                             style={{ backgroundColor: sc.bgCss, color: sc.textCss, borderColor: sc.borderCss }}
                           >
-                            {stat.subjectName}
+                            {formatSubjectWithCode(stat.subjectName)}
                           </span>
                         );
                       })()}

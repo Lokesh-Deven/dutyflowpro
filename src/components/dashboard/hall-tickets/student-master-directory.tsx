@@ -5,6 +5,7 @@ import { StudentMasterProfile, StudentStream, StudentGender } from '@/lib/studen
 import {
   getStudentMasterProfiles,
   saveStudentMasterProfiles,
+  clearAllStudentProfiles,
   upsertStudentProfile,
   deleteStudentProfile,
   bulkMapStudentPhotos,
@@ -12,6 +13,7 @@ import {
   downloadStudentDirectoryTemplate,
   exportStudentDirectoryToExcel,
 } from '@/lib/student-master-service';
+import { useAuth } from '@/lib/auth-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
 import { Button } from '@/components/ui/button';
@@ -67,6 +69,8 @@ import {
   X,
   FileText,
   UserCheck,
+  Save,
+  Loader2,
 } from 'lucide-react';
 
 interface StudentMasterDirectoryProps {
@@ -79,8 +83,16 @@ export function StudentMasterDirectory({
   onNavigateToGenerator,
 }: StudentMasterDirectoryProps) {
   const { toast } = useToast();
+  const { user, profile } = useAuth();
+  const scopeId = user?.id || 'guest';
+  const institutionCode = profile?.institution_code || '001';
   const [profiles, setProfiles] = useState<StudentMasterProfile[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasPendingSave, setHasPendingSave] = useState(false);
+  const [isSavingToCloud, setIsSavingToCloud] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [isDeleteAllOpen, setIsDeleteAllOpen] = useState(false);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,13 +131,13 @@ export function StudentMasterDirectory({
   const loadDirectory = async () => {
     setIsLoading(true);
     try {
-      const data = await getStudentMasterProfiles();
+      const data = await getStudentMasterProfiles(scopeId);
       setProfiles(data);
     } catch (err: any) {
       toast({
         variant: 'destructive',
         title: 'Failed to load directory',
-        description: err.message || 'Could not load student master profiles.',
+        description: err.message || 'Could not load student directory profiles.',
       });
     } finally {
       setIsLoading(false);
@@ -138,7 +150,7 @@ export function StudentMasterDirectory({
     const handleUpdate = () => loadDirectory();
     window.addEventListener('dutyflow:student-directory-updated', handleUpdate);
     return () => window.removeEventListener('dutyflow:student-directory-updated', handleUpdate);
-  }, []);
+  }, [scopeId]);
 
   // Compute Unique Options for Dropdowns
   const availableClasses = useMemo(() => {
@@ -234,7 +246,7 @@ export function StudentMasterDirectory({
       updatedAt: new Date().toISOString(),
     };
 
-    const updated = await upsertStudentProfile(payload);
+    const updated = await upsertStudentProfile(payload, scopeId);
     setProfiles(updated);
     setIsEditModalOpen(false);
     setEditingStudent(null);
@@ -250,7 +262,7 @@ export function StudentMasterDirectory({
     reader.onload = async () => {
       const dataUrl = reader.result as string;
       const updatedStudent = { ...student, photoUrl: dataUrl };
-      const updated = await upsertStudentProfile(updatedStudent);
+      const updated = await upsertStudentProfile(updatedStudent, scopeId);
       setProfiles(updated);
       toast({
         title: 'Photo Uploaded',
@@ -263,13 +275,59 @@ export function StudentMasterDirectory({
   // Confirm Delete
   const handleConfirmDelete = async () => {
     if (!studentToDelete) return;
-    const updated = await deleteStudentProfile(studentToDelete.id);
+    const updated = await deleteStudentProfile(studentToDelete.id, scopeId);
     setProfiles(updated);
     toast({
       title: 'Student Removed',
       description: `Profile for ${studentToDelete.name} has been deleted.`,
     });
     setStudentToDelete(null);
+  };
+
+  // Confirm Permanent Save to Backend Database (Supabase)
+  const handleSaveDirectoryToCloud = async () => {
+    setIsSavingToCloud(true);
+    try {
+      const { cloudSaved } = await saveStudentMasterProfiles(profiles, scopeId, institutionCode);
+      setHasPendingSave(false);
+      setLastSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      toast({
+        title: cloudSaved ? 'Saved to Database' : 'Saved Locally & Synced',
+        description: `${profiles.length} student record(s) have been permanently saved and are ready for Hall Tickets and Student Portal.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Save Failed',
+        description: err?.message || 'Could not persist student directory to the database.',
+      });
+    } finally {
+      setIsSavingToCloud(false);
+    }
+  };
+
+  // Confirm Delete All Student Records
+  const handleConfirmDeleteAll = async () => {
+    setIsDeletingAll(true);
+    try {
+      await clearAllStudentProfiles(scopeId, institutionCode);
+      setProfiles([]);
+      setHasPendingSave(false);
+      setLastSavedAt(null);
+      setIsDeleteAllOpen(false);
+      toast({
+        title: 'All Records Deleted',
+        description: 'All student directory records have been permanently deleted from the database.',
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Delete Failed',
+        description: err?.message || 'Could not delete all student records.',
+      });
+    } finally {
+      setIsDeletingAll(false);
+    }
   };
 
   // Handle Excel File Selection
@@ -323,12 +381,14 @@ export function StudentMasterDirectory({
     });
 
     const merged = Array.from(existingMap.values());
-    await saveStudentMasterProfiles(merged);
+    await saveStudentMasterProfiles(merged, scopeId, institutionCode);
     setProfiles(merged);
+    setHasPendingSave(true);
+    setLastSavedAt(null);
 
     toast({
-      title: 'Import Successful',
-      description: `Imported ${parsedPreview.valid.length} student records into directory.`,
+      title: 'Import Loaded — Click Save to Persist',
+      description: `Imported ${parsedPreview.valid.length} student records. Click Save in the Student Directory bar to confirm permanent database storage.`,
     });
 
     setIsExcelModalOpen(false);
@@ -571,8 +631,63 @@ export function StudentMasterDirectory({
               <Plus className="w-4 h-4" />
               Add Student
             </Button>
+
+            {/* Permanent Backend Save Button */}
+            <Button
+              size="sm"
+              onClick={handleSaveDirectoryToCloud}
+              disabled={isSavingToCloud || profiles.length === 0}
+              className={cn(
+                "h-9 text-xs font-bold px-3.5 gap-1.5 text-white shadow-sm transition-all",
+                hasPendingSave
+                  ? "bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/60"
+                  : "bg-indigo-600 hover:bg-indigo-700"
+              )}
+            >
+              {isSavingToCloud ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{hasPendingSave ? 'Save Imported Data' : lastSavedAt ? `Saved (${lastSavedAt})` : 'Save'}</span>
+                </>
+              )}
+            </Button>
+
+            {/* Delete All Button */}
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => setIsDeleteAllOpen(true)}
+              disabled={profiles.length === 0 || isDeletingAll}
+              className="h-9 text-xs font-bold px-3.5 gap-1.5 bg-rose-600 hover:bg-rose-700 text-white shadow-sm"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete All
+            </Button>
           </div>
         </div>
+
+        {hasPendingSave && (
+          <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap text-xs">
+            <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-200 font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>Excel/CSV import ready ({profiles.length} total students). Click <strong>Save Imported Data</strong> to persist permanently to the backend database.</span>
+            </div>
+            <Button
+              size="sm"
+              onClick={handleSaveDirectoryToCloud}
+              disabled={isSavingToCloud}
+              className="h-7 px-3 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+            >
+              {isSavingToCloud ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+              <span>Save Now</span>
+            </Button>
+          </div>
+        )}
 
         {/* Filters Row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -645,7 +760,7 @@ export function StudentMasterDirectory({
           <p className="text-xs text-slate-400 dark:text-slate-500 max-w-sm mx-auto">
             {searchQuery || filterClass !== 'ALL' || filterStream !== 'ALL'
               ? 'No student profiles matched the active filters. Try clearing filters or search terms.'
-              : 'Your Student Master Directory is currently empty. Add students or import an Excel sheet to get started.'}
+              : 'Your Student Directory is currently empty. Add students or import an Excel/CSV sheet to get started.'}
           </p>
         </div>
       ) : viewMode === 'table' ? (
@@ -1517,7 +1632,7 @@ export function StudentMasterDirectory({
               </AlertDialogTitle>
             </div>
             <AlertDialogDescription className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Are you sure you want to delete profile for &ldquo;{studentToDelete?.name}&rdquo; ({studentToDelete?.registerNumber})? This will remove all their credentials and photo from the master directory.
+              Are you sure you want to delete profile for &ldquo;{studentToDelete?.name}&rdquo; ({studentToDelete?.registerNumber})? This will remove all their credentials and photo from the Student Directory.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1527,6 +1642,52 @@ export function StudentMasterDirectory({
               className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-9"
             >
               Delete Profile
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 8. Delete All Confirmation Alert */}
+      <AlertDialog
+        open={isDeleteAllOpen}
+        onOpenChange={(open) => {
+          if (!isDeletingAll) setIsDeleteAllOpen(open);
+        }}
+      >
+        <AlertDialogContent className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2.5 mb-1">
+              <div className="p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <AlertDialogTitle className="font-headline text-lg font-bold text-slate-900 dark:text-white">
+                Delete All Student Directory Records?
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              This will permanently delete all <strong>{profiles.length}</strong> stored student records from the Student Directory and backend database. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              disabled={isDeletingAll}
+              className="text-xs h-9 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteAll}
+              disabled={isDeletingAll}
+              className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-9 gap-1.5"
+            >
+              {isDeletingAll ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Deleting...</span>
+                </>
+              ) : (
+                <span>Delete All ({profiles.length})</span>
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

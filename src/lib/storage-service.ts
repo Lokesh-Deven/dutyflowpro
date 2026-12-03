@@ -7,6 +7,7 @@ import type {
   SeatingAllocationRecord,
 } from './student-seating-types';
 import type { ExaminationTimetable } from './examination-timetable-types';
+import type { StudentMasterProfile } from './student-master-types';
 
 export interface UserWorkspaceState {
   instructions?: InstructionItem[];
@@ -22,6 +23,7 @@ export interface UserWorkspaceState {
   signatory?: SignatoryInfo;
   multiSubjectPatterns?: any;
   isRoomsLocked?: boolean;
+  studentMasterProfiles?: StudentMasterProfile[];
   updatedAt?: string;
 }
 

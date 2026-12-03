@@ -13,6 +13,7 @@ import { SignatoryInfo } from '@/lib/types';
 import { generateExaminationTimetablePdf } from '@/lib/examination-timetable-pdf';
 import { Download, FileText, CheckCircle2, Lock, Globe, Loader2 } from 'lucide-react';
 import { formatDateToDDMMYYYY, normalizeTimetableRows } from '@/lib/examination-timetable-service';
+import { formatSubjectWithCode } from '@/lib/student-seating-utils';
 import { useAuth } from '@/lib/auth-context';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
 import { cn } from '@/lib/utils';
@@ -219,7 +220,7 @@ export function TimetablePreviewDialog({
                               );
                             })}
                             <td className="border border-slate-200 p-2 text-left font-bold text-slate-900 px-3">
-                              {slot.subjects && slot.subjects.length > 0 ? slot.subjects.join(' / ') : '—'}
+                              {slot.subjects && slot.subjects.length > 0 ? slot.subjects.map((s) => formatSubjectWithCode(s)).join(' / ') : '—'}
                             </td>
                           </tr>
                         );

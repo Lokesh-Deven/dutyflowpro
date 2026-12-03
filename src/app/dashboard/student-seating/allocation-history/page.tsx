@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context';
 import { SeatingAllocationRecord } from '@/lib/student-seating-types';
 import { generateRoomSeatingPlanPdf, generateStudentSeatingIndexPdf } from '@/lib/student-seating-pdf-service';
 import { completeAllocationTo100Percent } from '@/lib/student-seating-engine';
+import { formatSubjectWithCode } from '@/lib/student-seating-utils';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
 import { formatAppDate, parseAppDate } from '@/lib/date-utils';
 import { Button } from '@/components/ui/button';
@@ -796,7 +797,7 @@ export default function AllocationHistoryPage() {
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-medium text-slate-700 dark:text-slate-200">
                         {group.allocations.map((alloc, allocIdx) => {
-                          const subjectNames = alloc.subjectStats.map((s) => s.subjectName).join(', ');
+                          const subjectNames = alloc.subjectStats.map((s) => formatSubjectWithCode(s.subjectName)).join(', ');
                           const parsedDate = parseAppDate(alloc.examination?.date);
                           const dateFormatted = parsedDate ? formatAppDate(parsedDate) : alloc.examination?.date || '—';
                           const allocClass = getAllocationClass(alloc);

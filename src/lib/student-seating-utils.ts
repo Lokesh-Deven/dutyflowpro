@@ -41,12 +41,148 @@ export function isBothOrMultiClass(raw?: string | null): boolean {
   return upper.includes('1&2') || upper.includes('1AND2') || upper.includes('BOTH') || (upper.includes('1') && upper.includes('2'));
 }
 
+const CLASS_LABEL_PATTERN = /^(1\s*PUC|2\s*PUC|I\s*PUC|II\s*PUC|1ST\s*PUC|2ND\s*PUC|1&2\s*PUC|1\s*&\s*2\s*PUC|CLASS\s*11|CLASS\s*12|11TH|12TH|GENERAL\s*\/\s*UNASSIGNED)$/i;
+
+export function isClassLabelCode(val?: string | null): boolean {
+  if (!val) return false;
+  return CLASS_LABEL_PATTERN.test(val.trim());
+}
+
+/**
+ * Extracts a trailing bracketed subject code from a title (e.g. "Mathematics (35)" -> "35"),
+ * ignoring class labels like "(1 PUC)".
+ */
+export function extractSubjectCodeFromTitle(title: string): string {
+  if (!title) return '';
+  const match = title.trim().match(/\(\s*([a-zA-Z0-9_-]{1,12})\s*\)$/);
+  if (!match) return '';
+  const candidate = match[1].trim();
+  if (isClassLabelCode(candidate)) return '';
+  return candidate;
+}
+
+/**
+ * Removes a trailing bracketed subject code from a title (e.g. "Mathematics (35)" -> "Mathematics").
+ */
+export function stripTrailingSubjectCode(title: string): string {
+  if (!title) return '';
+  const code = extractSubjectCodeFromTitle(title);
+  if (!code) return title.trim();
+  return title.trim().replace(/\s*\(\s*[a-zA-Z0-9_-]{1,12}\s*\)$/, '').trim();
+}
+
+/**
+ * Resolves the canonical subject code for a subject title (e.g. Mathematics -> 35, Basic Mathematics -> 75).
+ * Ignores class labels (like "1 PUC" / "2 PUC") if stored in `explicitCode`.
+ */
+export function getCanonicalSubjectCode(subjectName: string, explicitCode?: string | null): string {
+  const trimmedExplicit = (explicitCode || '').trim();
+  if (trimmedExplicit && !isClassLabelCode(trimmedExplicit)) {
+    return trimmedExplicit;
+  }
+
+  const embedded = extractSubjectCodeFromTitle(subjectName);
+  if (embedded) return embedded;
+
+  const base = stripTrailingSubjectCode(subjectName)
+    .replace(/\b(1\s*PUC|2\s*PUC|I\s*PUC|II\s*PUC|1ST\s*PUC|2ND\s*PUC|CLASS\s*11|CLASS\s*12|11TH|12TH)\b/gi, '')
+    .trim()
+    .toLowerCase();
+
+  if (!base) return '';
+
+  // Languages (check Optional Kannada before Kannada)
+  if (base.includes('optional kannada')) return '16';
+  if (base === 'kannada' || base.startsWith('kannada ')) return '01';
+  if (base === 'english' || base.startsWith('english ')) return '02';
+  if (base === 'hindi' || base.startsWith('hindi ')) return '03';
+  if (base === 'tamil' || base.startsWith('tamil ')) return '04';
+  if (base === 'telugu' || base.startsWith('telugu ')) return '05';
+  if (base === 'malayalam' || base.startsWith('malayalam ')) return '06';
+  if (base === 'marathi' || base.startsWith('marathi ')) return '07';
+  if (base === 'urdu' || base.startsWith('urdu ')) return '08';
+  if (base === 'sanskrit' || base.startsWith('sanskrit ')) return '09';
+  if (base === 'arabic' || base.startsWith('arabic ')) return '11';
+  if (base === 'french' || base.startsWith('french ')) return '12';
+
+  // Mathematics vs Basic Mathematics (must check Basic Math before Mathematics)
+  if (base.includes('basic math')) return '75';
+  if (base === 'mathematics' || base === 'maths' || base === 'math') return '35';
+
+  // Core PU / Pre-University Subjects
+  if (base === 'history') return '21';
+  if (base === 'economics') return '22';
+  if (base === 'logic') return '23';
+  if (base === 'geography') return '24';
+  if (base === 'hindustani music') return '26';
+  if (base === 'business studies' || base === 'business') return '27';
+  if (base === 'sociology') return '28';
+  if (base === 'political science') return '29';
+  if (base === 'accountancy') return '30';
+  if (base === 'statistics') return '31';
+  if (base === 'psychology') return '32';
+  if (base === 'physics') return '33';
+  if (base === 'chemistry') return '34';
+  if (base === 'biology') return '36';
+  if (base === 'geology') return '37';
+  if (base === 'electronics') return '40';
+  if (base === 'computer science') return '41';
+  if (base === 'education') return '52';
+  if (base === 'information technology') return '61';
+  if (base === 'retail') return '62';
+  if (base === 'automobile') return '63';
+  if (base === 'health care' || base === 'healthcare') return '64';
+  if (base === 'beauty and wellness' || base === 'beauty & wellness') return '65';
+  if (base === 'home science') return '67';
+
+  return '';
+}
+
+/**
+ * Formats a subject title with its subject code in brackets, e.g. "Mathematics (35)",
+ * without duplicating the code if it is already appended.
+ */
+export function formatSubjectWithCode(subjectName: string, explicitCode?: string | null): string {
+  const clean = (subjectName || '').trim();
+  if (!clean) return '';
+  if (extractSubjectCodeFromTitle(clean)) return clean;
+  const code = getCanonicalSubjectCode(clean, explicitCode);
+  return code ? `${clean} (${code})` : clean;
+}
+
+/**
+ * Comparator for sorting subjects in ascending numerical order of their subject code
+ * (e.g. 1, 2, 3, ..., 10, ..., 75), placing missing/non-numeric codes cleanly at the end.
+ */
+export function compareSubjectsByCode(
+  a: { name: string; code?: string | null },
+  b: { name: string; code?: string | null }
+): number {
+  const codeA = getCanonicalSubjectCode(a.name, a.code);
+  const codeB = getCanonicalSubjectCode(b.name, b.code);
+
+  const numA = /^\d+$/.test(codeA) ? Number.parseInt(codeA, 10) : Number.POSITIVE_INFINITY;
+  const numB = /^\d+$/.test(codeB) ? Number.parseInt(codeB, 10) : Number.POSITIVE_INFINITY;
+
+  if (numA !== numB) {
+    return numA - numB;
+  }
+
+  if (codeA && !codeB) return -1;
+  if (!codeA && codeB) return 1;
+  if (codeA !== codeB) {
+    return codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+}
+
 /**
  * Cleans subject title by removing class prefixes/suffixes and punctuation for clean matching.
  */
 export function cleanSubjectTitle(title: string): string {
   if (!title) return '';
-  return title
+  return stripTrailingSubjectCode(title)
     .replace(/\b(1\s*PUC|2\s*PUC|I\s*PUC|II\s*PUC|1ST\s*PUC|2ND\s*PUC|CLASS\s*11|CLASS\s*12|11TH|12TH)\b/gi, '')
     .replace(/[()[\]\-:]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -141,12 +277,19 @@ export function isSubjectMatchingExamSlot(
   const rawSubjNameLower = subj.name.trim().toLowerCase();
   const rawExamSubjNameLower = examSubjectName.trim().toLowerCase();
 
-  // 1. Title Matching Check
+  const subjCode = getCanonicalSubjectCode(subj.name, subj.code);
+  const examCode = getCanonicalSubjectCode(examSubjectName);
+
+  // If both sides resolve to distinct subject codes (e.g. 35 vs 75), they are distinct subjects
+  if (subjCode && examCode && subjCode.toLowerCase() !== examCode.toLowerCase()) {
+    return false;
+  }
+
+  // 1. Strict / Exact Title Matching Check (prevents "Mathematics" from matching "Basic Mathematics")
   const titleMatches =
-    cleanSubjName === cleanExamSubjName ||
+    (cleanSubjName !== '' && cleanSubjName === cleanExamSubjName) ||
     rawSubjNameLower === rawExamSubjNameLower ||
-    (subj.code && cleanSubjectTitle(subj.code) === cleanExamSubjName) ||
-    (cleanSubjName.length > 3 && cleanExamSubjName.length > 3 && (cleanSubjName.includes(cleanExamSubjName) || cleanExamSubjName.includes(cleanSubjName)));
+    (Boolean(subj.code) && !isClassLabelCode(subj.code) && subj.code!.trim().toLowerCase() === cleanExamSubjName);
 
   if (!titleMatches) {
     return false;

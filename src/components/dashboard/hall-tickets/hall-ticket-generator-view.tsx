@@ -16,7 +16,9 @@ import {
   downloadHallTicketsPdf,
   formatShortCombination,
   formatSubjectNameWithCode,
+  resolveStudentExamRoomAllocationParts,
 } from '@/lib/hall-ticket-pdf-service';
+import { useStudentSeating } from '@/lib/student-seating-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
 import { useAllotment } from '@/lib/allotment-context';
@@ -71,6 +73,7 @@ export function HallTicketGeneratorView({
 }: HallTicketGeneratorViewProps) {
   const { toast } = useToast();
   const { signatory, pdfPaletteId } = useAllotment();
+  const { allocations } = useStudentSeating();
   const { user, profile } = useAuth();
 
   const institutionName =
@@ -285,6 +288,7 @@ export function HallTicketGeneratorView({
         examName: examDisplayName,
         students: [student],
         timetable: currentTimetable,
+        allocations,
         signatory: signatory || undefined,
         paletteId: pdfPaletteId,
       });
@@ -327,6 +331,7 @@ export function HallTicketGeneratorView({
         examName: examDisplayName,
         students: selectedList,
         timetable: currentTimetable,
+        allocations,
         signatory: signatory || undefined,
         paletteId: pdfPaletteId,
       });
@@ -644,7 +649,7 @@ export function HallTicketGeneratorView({
             <Users className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
             <div className="text-sm font-bold text-slate-700 dark:text-slate-200">No Students Found</div>
             <p className="text-xs text-slate-400 dark:text-slate-500 max-w-sm mx-auto">
-              No students matched the active filters or search terms. Try clearing your filters or switch to the Student Master Directory to add profiles.
+              No students matched the active filters or search terms. Try clearing your filters or switch to the Student Directory to add profiles.
             </p>
           </div>
         ) : (
@@ -904,47 +909,65 @@ export function HallTicketGeneratorView({
               {/* Two-Column Body Split: Left (~76%) Schedule & Instructions, Right (~24%) Photo & Signatures */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
                 {/* Left Panel: Schedule + Instructions */}
-                <div className="md:col-span-9 flex flex-col justify-between space-y-3">
-                  <div className="space-y-1.5">
+                <div className="md:col-span-9 flex flex-col justify-between space-y-2.5">
+                  <div className="space-y-1.5 flex-1 flex flex-col">
                     <div className="text-[11px] font-black uppercase tracking-wider text-black">
                       Schedule of Examinations
                     </div>
-                    <div className="border border-neutral-400 rounded-lg overflow-hidden">
+                    <div className="border border-neutral-400 rounded-lg overflow-hidden flex-1">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-neutral-100 text-black font-bold border-b border-neutral-400 text-[10px] uppercase">
                           <tr>
-                            <th className="py-2 px-2.5 w-10 text-center border-r border-neutral-300">#</th>
-                            <th className="py-2 px-2.5 border-r border-neutral-300">Date</th>
-                            <th className="py-2 px-2.5 border-r border-neutral-300">Day</th>
-                            <th className="py-2 px-2.5 border-r border-neutral-300">Subject Name and Code</th>
-                            <th className="py-2 px-2.5 border-r border-neutral-300">Examination Timing</th>
-                            <th className="py-2 px-2.5 text-center">Invig. Sign</th>
+                            <th className="py-2.5 px-2 w-8 text-center border-r border-neutral-300">#</th>
+                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Date</th>
+                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Day</th>
+                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Subject Name and Code</th>
+                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Examination Timing</th>
+                            <th className="py-2.5 px-2.5 border-r border-neutral-300 text-center">Room No.</th>
+                            <th className="py-2.5 px-2 text-center">Invig. Sign</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-neutral-300 text-[11px]">
-                          {getStudentTimetableSchedule(previewStudent, currentTimetable).map((item, i) => (
-                            <tr key={i} className="bg-white">
-                              <td className="py-2 px-2.5 text-center font-bold text-black border-r border-neutral-300">{i + 1}</td>
-                              <td className="py-2 px-2.5 font-bold text-black whitespace-nowrap border-r border-neutral-300">{item.date || 'NA'}</td>
-                              <td className="py-2 px-2.5 font-medium text-black whitespace-nowrap border-r border-neutral-300">{item.day || 'NA'}</td>
-                              <td className="py-2 px-2.5 font-bold text-black border-r border-neutral-300">
-                                {formatSubjectNameWithCode(item.subjectName, item.subjectCode)}
-                              </td>
-                              <td className="py-2 px-2.5 font-semibold text-black whitespace-nowrap border-r border-neutral-300">{item.timing}</td>
-                              <td className="py-2 px-2.5 text-center text-neutral-400">________</td>
-                            </tr>
-                          ))}
+                          {getStudentTimetableSchedule(previewStudent, currentTimetable).map((item, i) => {
+                            const roomAlloc = resolveStudentExamRoomAllocationParts(
+                              previewStudent.registerNumber,
+                              item,
+                              allocations
+                            );
+                            return (
+                              <tr key={i} className="bg-white">
+                                <td className="py-2.5 px-2 text-center font-bold text-black border-r border-neutral-300">{i + 1}</td>
+                                <td className="py-2.5 px-2.5 font-bold text-black whitespace-nowrap border-r border-neutral-300">{item.date || 'NA'}</td>
+                                <td className="py-2.5 px-2.5 font-medium text-black whitespace-nowrap border-r border-neutral-300">{item.day || 'NA'}</td>
+                                <td className="py-2.5 px-2.5 font-bold text-black border-r border-neutral-300">
+                                  {formatSubjectNameWithCode(item.subjectName, item.subjectCode)}
+                                </td>
+                                <td className="py-2.5 px-2.5 font-semibold text-black whitespace-nowrap border-r border-neutral-300">{item.timing}</td>
+                                <td className="py-2 px-2.5 text-center border-r border-neutral-300 leading-tight">
+                                  {roomAlloc ? (
+                                    <div className="flex flex-col items-center justify-center">
+                                      <span className="font-bold text-black">{roomAlloc.roomNo}</span>
+                                      <span className="text-[10px] font-semibold text-neutral-700 whitespace-nowrap">{roomAlloc.seatLabel}</span>
+                                    </div>
+                                  ) : (
+                                    <span className="text-neutral-500 font-semibold">—</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-2 text-center text-neutral-400">________</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
                   </div>
 
-                  {/* Compact Instructions (Strict B&W) */}
-                  <div className="border border-neutral-400 bg-white rounded-lg p-2.5 space-y-1 text-[10px] text-black">
-                    <div className="font-bold text-black uppercase text-[9px] tracking-wide">
+                  {/* Compact Instructions (Strict B&W, tightly fitted) */}
+                  <div className="border border-neutral-400 bg-white rounded-lg px-2.5 py-2 space-y-0.5 text-[9.5px] text-black shrink-0">
+                    <div className="font-bold text-black uppercase text-[8.5px] tracking-wide">
                       Important Instructions to Candidate:
                     </div>
-                    <ol className="list-decimal pl-4 space-y-0.5 text-[9.5px] text-neutral-800">
+                    <ol className="list-decimal pl-4 space-y-0.5 text-[9px] leading-tight text-neutral-800">
                       <li>Candidates must bring this Hall Ticket and College ID Card to every examination session.</li>
                       <li>Candidates should occupy their allotted seats at least 15 minutes prior to the commencement of the exam.</li>
                       <li>No candidate will be allowed into the examination hall 30 minutes after the scheduled start time.</li>

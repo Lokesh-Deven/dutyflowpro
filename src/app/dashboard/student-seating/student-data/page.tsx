@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { StudentSubject, StudentRecord } from '@/lib/student-seating-types';
 import { STANDARD_STUDENT_SUBJECTS, STANDARD_SUBJECT_CODES } from '@/lib/student-seating-service';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
-import { resolveSubjectClass } from '@/lib/student-seating-utils';
+import { resolveSubjectClass, formatSubjectWithCode, compareSubjectsByCode } from '@/lib/student-seating-utils';
 import { StudentUploadDialog } from '@/components/dashboard/student-seating/student-upload-dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -362,7 +362,7 @@ export default function StudentDataPage() {
     });
 
     return sortedKeys.map((cls) => {
-      const groupSubjects = groups[cls];
+      const groupSubjects = [...groups[cls]].sort(compareSubjectsByCode);
       const { uniqueCount, totalEnrollments: groupEnrollments } = calculateClassSegmentUniqueStudents(
         groupSubjects,
         getSubjectStudents
@@ -680,9 +680,9 @@ export default function StudentDataPage() {
                           <div className="min-w-0">
                             <h3
                               className="font-headline font-bold text-sm text-slate-900 dark:text-white leading-snug truncate"
-                              title={subj.name}
+                              title={formatSubjectWithCode(subj.name, subj.code)}
                             >
-                              {subj.name}
+                              {formatSubjectWithCode(subj.name, subj.code)}
                             </h3>
                             {subj.code && subj.code !== group.className ? (
                               <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
