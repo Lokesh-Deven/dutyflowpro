@@ -14,7 +14,11 @@ export interface StudentMasterProfile {
   dob?: string;           // Date of Birth: YYYY-MM-DD or DD.MM.YYYY
   gender?: StudentGender; // Male, Female, Other
   fatherName?: string;    // Father's or Parent's Name
+  email?: string;         // Registered student email for Hall Ticket dispatch
   photoUrl?: string;      // Base64 data URL or remote public URL
+  isHallTicketPublished?: boolean;
+  hallTicketPublishedAt?: string;
+  hallTicketExamName?: string;
   createdAt: string;
   updatedAt: string;
 }

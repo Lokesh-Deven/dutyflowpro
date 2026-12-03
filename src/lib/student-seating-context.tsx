@@ -30,6 +30,26 @@ import {
   purgeBloatedLocalStorageKeys,
 } from './idb-storage';
 
+function getDeletedAllocationIds(scope: string): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(`dutyflow_${scope}_deleted_seating_allocations`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addDeletedAllocationId(id: string, scope: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const set = getDeletedAllocationIds(scope);
+    set.add(id);
+    localStorage.setItem(`dutyflow_${scope}_deleted_seating_allocations`, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
 interface StudentSeatingContextType {
   rooms: SeatingMasterRoom[];
   subjects: StudentSubject[];
@@ -533,18 +553,20 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
           }).catch(() => {});
         }
 
-        // 4. Restore Seating Allocations from central database
-        if (cloudAllocs && Array.isArray(cloudAllocs) && cloudAllocs.length > 0) {
-          setAllocations(cloudAllocs);
-          idbSet(`dutyflow_${currentUserId}_seating_allocations`, cloudAllocs);
-          safeSetLocalStorage(`dutyflow_${currentUserId}_seating_allocations`, cloudAllocs);
+        // 4. Restore Seating Allocations from central database (filtered by deletion tombstones)
+        if (cloudAllocs && Array.isArray(cloudAllocs)) {
+          const deletedIds = getDeletedAllocationIds(currentUserId);
+          const filteredCloudAllocs = cloudAllocs.filter((a) => !deletedIds.has(a.id));
+          setAllocations(filteredCloudAllocs);
+          idbSet(`dutyflow_${currentUserId}_seating_allocations`, filteredCloudAllocs);
+          safeSetLocalStorage(`dutyflow_${currentUserId}_seating_allocations`, filteredCloudAllocs);
 
           // Restore active allocation
-          if (ws?.activeSeatingAllocationId) {
-            const match = cloudAllocs.find((a) => a.id === ws.activeSeatingAllocationId);
-            setActiveAllocation(match || cloudAllocs[0] || null);
+          if (ws?.activeSeatingAllocationId && !deletedIds.has(ws.activeSeatingAllocationId)) {
+            const match = filteredCloudAllocs.find((a) => a.id === ws.activeSeatingAllocationId);
+            setActiveAllocation(match || filteredCloudAllocs[0] || null);
           } else {
-            setActiveAllocation(cloudAllocs[0]);
+            setActiveAllocation(filteredCloudAllocs[0] || null);
           }
         }
 
@@ -603,12 +625,16 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
           idbSet(getStorageKey('students'), cleanedStudents);
         }
         if (cloudAllocs && Array.isArray(cloudAllocs)) {
-          setAllocations(cloudAllocs);
-          idbSet(getStorageKey('allocations'), cloudAllocs);
-          safeSetLocalStorage(getStorageKey('allocations'), cloudAllocs);
-          if (ws?.activeSeatingAllocationId) {
-            const active = cloudAllocs.find((a) => a.id === ws.activeSeatingAllocationId);
-            if (active) setActiveAllocation(active);
+          const deletedIds = getDeletedAllocationIds(user.id);
+          const filteredCloudAllocs = cloudAllocs.filter((a) => !deletedIds.has(a.id));
+          setAllocations(filteredCloudAllocs);
+          idbSet(getStorageKey('allocations'), filteredCloudAllocs);
+          safeSetLocalStorage(getStorageKey('allocations'), filteredCloudAllocs);
+          if (ws?.activeSeatingAllocationId && !deletedIds.has(ws.activeSeatingAllocationId)) {
+            const active = filteredCloudAllocs.find((a) => a.id === ws.activeSeatingAllocationId);
+            setActiveAllocation(active || null);
+          } else if (filteredCloudAllocs.length === 0) {
+            setActiveAllocation(null);
           }
         }
       }).catch(() => {});
@@ -1127,14 +1153,16 @@ export function StudentSeatingProvider({ children }: { children: ReactNode }) {
 
   const deleteAllocation = useCallback((id: string) => {
     const scope = user?.id ? user.id : 'guest';
+    addDeletedAllocationId(id, scope);
 
     setAllocations((prev) => {
       const next = prev.filter((a) => a.id !== id);
       safeSetLocalStorage(`dutyflow_${scope}_seating_allocations`, next);
       idbSet(`dutyflow_${scope}_seating_allocations`, next);
-      if (scope === 'guest') {
-        safeSetLocalStorage('dutyflow_guest_seating_allocations', next);
-        safeSetLocalStorage('dutyflow_guest-session_seating_allocations', next);
+      safeSetLocalStorage('dutyflow_guest_seating_allocations', next);
+      safeSetLocalStorage('dutyflow_guest-session_seating_allocations', next);
+      if (scope !== 'guest') {
+        idbSet('dutyflow_guest_seating_allocations', next);
       }
 
       if (user?.id && isUUID(user.id)) {

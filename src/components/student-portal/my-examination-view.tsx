@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useStudentPortal } from '@/lib/student-portal-context';
 import { StudentExaminationDetail } from '@/lib/student-portal-types';
+import { generateFullPageIndividualHallTicketPdf, downloadIndividualFullPageHallTicketPdf } from '@/lib/hall-ticket-pdf-service';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +40,10 @@ import {
   CheckCircle2,
   AlertCircle,
   Trophy,
+  Ticket,
+  Eye,
+  Download,
+  Loader2,
 } from 'lucide-react';
 
 function cleanBenchLabel(benchNumber?: string, benchSide?: string): string {
@@ -57,8 +62,20 @@ function cleanBenchLabel(benchNumber?: string, benchSide?: string): string {
 export function MyExaminationView() {
   const router = useRouter();
   const { toast } = useToast();
-  const { session, examinations, isLoading, isSyncing, logout, changePin, refreshExaminations } =
-    useStudentPortal();
+  const {
+    session,
+    examinations,
+    publishedHallTicket,
+    isLoading,
+    isSyncing,
+    logout,
+    changePin,
+    refreshExaminations,
+  } = useStudentPortal();
+
+  const [isHallTicketViewerOpen, setIsHallTicketViewerOpen] = useState(false);
+  const [hallTicketBlobUrl, setHallTicketBlobUrl] = useState<string | null>(null);
+  const [isGeneratingHallTicket, setIsGeneratingHallTicket] = useState(false);
 
   // Change PIN modal state
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
@@ -139,6 +156,73 @@ export function MyExaminationView() {
   const handlePrintSlip = () => {
     if (typeof window !== 'undefined') {
       window.print();
+    }
+  };
+
+  const handleViewHallTicket = async () => {
+    if (!publishedHallTicket?.profile || !session) return;
+    setIsHallTicketViewerOpen(true);
+    setIsGeneratingHallTicket(true);
+    try {
+      const doc = await generateFullPageIndividualHallTicketPdf(
+        {
+          institutionName: session.institutionName || 'Examination Center',
+          examName: publishedHallTicket.examName || 'Examination',
+          timetable: publishedHallTicket.timetable || null,
+          allocations: publishedHallTicket.allocations || [],
+          signatory: publishedHallTicket.signatory || undefined,
+        },
+        publishedHallTicket.profile
+      );
+      const blob = doc.output('blob');
+      const url = URL.createObjectURL(blob);
+      setHallTicketBlobUrl(url);
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Preview Failed',
+        description: err?.message || 'Could not render Hall Ticket PDF preview.',
+      });
+      setIsHallTicketViewerOpen(false);
+    } finally {
+      setIsGeneratingHallTicket(false);
+    }
+  };
+
+  const handleCloseHallTicketViewer = () => {
+    if (hallTicketBlobUrl) {
+      URL.revokeObjectURL(hallTicketBlobUrl);
+      setHallTicketBlobUrl(null);
+    }
+    setIsHallTicketViewerOpen(false);
+  };
+
+  const handleDownloadHallTicket = async () => {
+    if (!publishedHallTicket?.profile || !session) return;
+    setIsGeneratingHallTicket(true);
+    try {
+      await downloadIndividualFullPageHallTicketPdf(
+        {
+          institutionName: session.institutionName || 'Examination Center',
+          examName: publishedHallTicket.examName || 'Examination',
+          timetable: publishedHallTicket.timetable || null,
+          allocations: publishedHallTicket.allocations || [],
+          signatory: publishedHallTicket.signatory || undefined,
+        },
+        publishedHallTicket.profile
+      );
+      toast({
+        title: 'Hall Ticket Downloaded',
+        description: `Your official Hall Ticket (${session.registerNumber}) has been downloaded.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Download Failed',
+        description: err?.message || 'Could not download Hall Ticket PDF.',
+      });
+    } finally {
+      setIsGeneratingHallTicket(false);
     }
   };
 
@@ -338,6 +422,77 @@ export function MyExaminationView() {
             </button>
           </div>
         </div>
+      </section>
+
+      {/* ========================================================================= */}
+      {/* 2b. HALL TICKET SECTION (Published by Institution) */}
+      {/* ========================================================================= */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs print:hidden">
+        {publishedHallTicket?.profile ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                <Ticket className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-headline font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                    Hall Ticket
+                  </h2>
+                  <Badge className="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 text-[10px] font-bold py-0 h-4">
+                    Published
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                  {publishedHallTicket.examName || 'Official Examination Admit Card'} &bull; Reg No: {session.registerNumber}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleViewHallTicket}
+                disabled={isGeneratingHallTicket}
+                className="h-9 px-3.5 rounded-xl text-xs font-bold border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 gap-1.5"
+              >
+                {isGeneratingHallTicket ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />}
+                <span>View Hall Ticket</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleDownloadHallTicket}
+                disabled={isGeneratingHallTicket}
+                className="h-9 px-3.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 shadow-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PDF</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 flex items-center justify-center shrink-0">
+                <Ticket className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-headline font-bold text-sm text-slate-800 dark:text-slate-200">
+                  Hall Ticket
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Your hall ticket will appear here for viewing and download once published by your institution.
+                </p>
+              </div>
+            </div>
+            <Badge variant="outline" className="text-[10px] font-bold text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
+              Not Published Yet
+            </Badge>
+          </div>
+        )}
       </section>
 
       {/* ========================================================================= */}
@@ -703,6 +858,44 @@ export function MyExaminationView() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 7. HALL TICKET PDF VIEWER MODAL */}
+      {/* ========================================================================= */}
+      <Dialog open={isHallTicketViewerOpen} onOpenChange={(open) => !open && handleCloseHallTicketViewer()}>
+        <DialogContent className="max-w-4xl w-full sm:w-[92vw] h-[88vh] max-h-[88vh] bg-slate-900 p-0 border border-slate-700 overflow-hidden shadow-2xl flex flex-col rounded-2xl">
+          <DialogHeader className="p-3.5 sm:p-4 bg-slate-950 border-b border-slate-800 flex flex-row items-center justify-between gap-3 shrink-0">
+            <DialogTitle className="font-headline text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <Ticket className="w-4 h-4 text-indigo-400" />
+              <span>Official Hall Ticket &mdash; {session.registerNumber}</span>
+            </DialogTitle>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleDownloadHallTicket}
+              disabled={isGeneratingHallTicket}
+              className="h-8 px-3 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download PDF</span>
+            </Button>
+          </DialogHeader>
+          <div className="flex-1 bg-slate-950 flex items-center justify-center overflow-hidden">
+            {isGeneratingHallTicket || !hallTicketBlobUrl ? (
+              <div className="text-center space-y-2 text-slate-400">
+                <Loader2 className="w-7 h-7 animate-spin mx-auto text-indigo-400" />
+                <p className="text-xs font-medium">Rendering Hall Ticket PDF...</p>
+              </div>
+            ) : (
+              <iframe
+                src={hallTicketBlobUrl}
+                title="Student Hall Ticket PDF"
+                className="w-full h-full border-0 bg-white"
+              />
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

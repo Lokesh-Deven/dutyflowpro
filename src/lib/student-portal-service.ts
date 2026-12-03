@@ -310,6 +310,7 @@ export async function syncStudentPortalFromCloud(
   subject?: StudentSubject | null;
   examinations: StudentExaminationDetail[];
   calendarSchedules: any[];
+  publishedHallTicket?: any | null;
   institutionId?: string;
   institutionCode?: string;
   institutionName?: string;
@@ -372,6 +373,7 @@ export async function syncStudentPortalFromCloud(
           subject: json.subject,
           examinations: json.examinations || [],
           calendarSchedules: json.calendarSchedules || [],
+          publishedHallTicket: json.publishedHallTicket || null,
           institutionId: json.institutionId,
           institutionCode: json.institutionCode,
           institutionName: json.institutionName,
@@ -386,6 +388,7 @@ export async function syncStudentPortalFromCloud(
     success: false,
     examinations: [],
     calendarSchedules: [],
+    publishedHallTicket: null,
     error: 'Could not connect to synchronization service.',
   };
 }

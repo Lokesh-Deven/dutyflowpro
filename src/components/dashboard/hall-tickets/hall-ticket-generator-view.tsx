@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { StudentMasterProfile } from '@/lib/student-master-types';
-import { getStudentMasterProfiles } from '@/lib/student-master-service';
+import { getStudentMasterProfiles, clearAllStudentProfiles, setHallTicketPublishState } from '@/lib/student-master-service';
 import {
   ExaminationTimetable,
 } from '@/lib/examination-timetable-types';
@@ -14,12 +14,16 @@ import {
 import {
   getStudentTimetableSchedule,
   downloadHallTicketsPdf,
+  downloadIndividualFullPageHallTicketPdf,
+  downloadHallTicketsZip,
+  generateSingleStudentHallTicketBase64,
   formatShortCombination,
   formatSubjectNameWithCode,
   resolveStudentExamRoomAllocationParts,
 } from '@/lib/hall-ticket-pdf-service';
 import { useStudentSeating } from '@/lib/student-seating-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
+import { formatDobToDDMMYYYY } from '@/lib/date-utils';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
 import { useAllotment } from '@/lib/allotment-context';
 import { useAuth } from '@/lib/auth-context';
@@ -43,6 +47,16 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
   Ticket,
   Search,
   Download,
@@ -57,6 +71,13 @@ import {
   ShieldCheck,
   RefreshCw,
   CalendarCheck,
+  Trash2,
+  AlertTriangle,
+  Loader2,
+  Send,
+  Globe,
+  EyeOff,
+  FileArchive,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -99,6 +120,16 @@ export function HallTicketGeneratorView({
   const [previewStudent, setPreviewStudent] = useState<StudentMasterProfile | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<string>('');
+  const [isDeleteAllOpen, setIsDeleteAllOpen] = useState(false);
+  const [isDeletingAll, setIsDeletingAll] = useState(false);
+  const [isPublishingAction, setIsPublishingAction] = useState(false);
+  const [isEmailingAll, setIsEmailingAll] = useState(false);
+  const [emailProgress, setEmailProgress] = useState('');
+  const [isZipDownloading, setIsZipDownloading] = useState(false);
+  const [zipProgress, setZipProgress] = useState('');
+
+  const scopeId = user?.id || 'guest';
+  const institutionCode = profile?.institution_code || '001';
 
   // Initial load & live sync with Student Master Directory + Examination Timetable
   useEffect(() => {
@@ -129,8 +160,7 @@ export function HallTicketGeneratorView({
   }, [user?.id]);
 
   const loadAllData = async () => {
-    // StudentMasterDirectory persists under 'guest' scope; read from 'guest' to stay 100% live-synced
-    const loadedStudents = await getStudentMasterProfiles('guest');
+    const loadedStudents = await getStudentMasterProfiles(scopeId);
     setStudents(loadedStudents);
 
     // Keep open preview modal synced with any edits in Student Master Directory
@@ -277,25 +307,235 @@ export function HallTicketGeneratorView({
     });
   };
 
-  // PDF Generation for Single Student
+  const handleConfirmDeleteAll = async () => {
+    setIsDeletingAll(true);
+    try {
+      await clearAllStudentProfiles(scopeId, institutionCode);
+      if (scopeId !== 'guest') {
+        await clearAllStudentProfiles('guest', institutionCode);
+      }
+      setStudents([]);
+      setSelectedStudentIds(new Set());
+      setPreviewStudent(null);
+      setIsDeleteAllOpen(false);
+      toast({
+        title: 'All Records Deleted',
+        description: 'All student records have been permanently deleted from the directory and database.',
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Delete Failed',
+        description: err?.message || 'Could not delete all student records.',
+      });
+    } finally {
+      setIsDeletingAll(false);
+    }
+  };
+
+  // Publish / Unpublish Single or Batch Hall Tickets
+  const handlePublishStudents = async (targetStudents: StudentMasterProfile[], publish: boolean) => {
+    if (targetStudents.length === 0) return;
+    setIsPublishingAction(true);
+    try {
+      const ids = targetStudents.map((s) => s.id);
+      const { profiles: updated } = await setHallTicketPublishState(
+        ids,
+        publish,
+        examDisplayName,
+        scopeId,
+        institutionCode
+      );
+      setStudents(updated);
+      toast({
+        title: publish ? 'Hall Tickets Published' : 'Hall Tickets Unpublished',
+        description: publish
+          ? `${targetStudents.length} student(s) can now view and download their Hall Ticket on the Student Portal.`
+          : `Revoked Student Portal Hall Ticket access for ${targetStudents.length} student(s).`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Publish Update Failed',
+        description: err?.message || 'Could not update Hall Ticket publication status.',
+      });
+    } finally {
+      setIsPublishingAction(false);
+    }
+  };
+
+  // Email All Hall Ticket PDFs via SendGrid
+  const handleEmailAll = async () => {
+    const targetList =
+      selectedStudentIds.size > 0
+        ? students.filter((s) => selectedStudentIds.has(s.id))
+        : filteredStudents;
+
+    if (targetList.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'No Students Selected',
+        description: 'No matching students found to email.',
+      });
+      return;
+    }
+
+    const withEmail = targetList.filter((s) => s.email && s.email.trim().includes('@'));
+    const missingEmailCount = targetList.length - withEmail.length;
+
+    if (withEmail.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'No Registered Emails Found',
+        description: `None of the ${targetList.length} student(s) have a registered email address in Student Data.`,
+      });
+      return;
+    }
+
+    setIsEmailingAll(true);
+    setEmailProgress(`Preparing 0 / ${withEmail.length}...`);
+
+    let totalSent = 0;
+    let totalFailed = 0;
+    let firstError = '';
+    const BATCH_SIZE = 5;
+
+    try {
+      for (let i = 0; i < withEmail.length; i += BATCH_SIZE) {
+        const chunk = withEmail.slice(i, i + BATCH_SIZE);
+        setEmailProgress(`Sending ${Math.min(i + chunk.length, withEmail.length)} / ${withEmail.length}...`);
+
+        const items = await Promise.all(
+          chunk.map(async (student) => {
+            const pdfBase64 = await generateSingleStudentHallTicketBase64(
+              {
+                institutionName,
+                examName: examDisplayName,
+                timetable: currentTimetable,
+                allocations,
+                signatory: signatory || undefined,
+                paletteId: pdfPaletteId,
+              },
+              student
+            );
+            return {
+              to: student.email!.trim(),
+              studentName: student.name,
+              registerNumber: student.registerNumber,
+              pdfBase64,
+              fileName: `${student.registerNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
+            };
+          })
+        );
+
+        const res = await fetch('/api/send-hall-tickets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items,
+            examName: examDisplayName,
+            collegeName: institutionName,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok && !json.sent) {
+          totalFailed += chunk.length;
+          if (!firstError) firstError = json.error || 'Email dispatch failed';
+        } else {
+          totalSent += json.sent || 0;
+          totalFailed += json.failed || 0;
+          if (!firstError && Array.isArray(json.results)) {
+            const errItem = json.results.find((r: any) => !r.success && r.error);
+            if (errItem) firstError = errItem.error;
+          }
+        }
+      }
+
+      toast({
+        variant: totalSent === 0 ? 'destructive' : 'default',
+        title: totalSent > 0 ? 'Hall Ticket Email Dispatch Complete' : 'Email Dispatch Failed',
+        description: `Sent: ${totalSent} • Failed: ${totalFailed}${missingEmailCount > 0 ? ` • Missing Email: ${missingEmailCount}` : ''}${firstError ? ` (${firstError})` : ''}`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Email Dispatch Error',
+        description: err?.message || 'Unexpected error while emailing hall tickets.',
+      });
+    } finally {
+      setIsEmailingAll(false);
+      setEmailProgress('');
+    }
+  };
+
+  // Bottom Download All (.ZIP) named by roll number
+  const handleDownloadAllZip = async () => {
+    const targetList =
+      selectedStudentIds.size > 0
+        ? students.filter((s) => selectedStudentIds.has(s.id))
+        : filteredStudents;
+
+    if (targetList.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'No Students Available',
+        description: 'No students matched to export.',
+      });
+      return;
+    }
+
+    setIsZipDownloading(true);
+    setZipProgress(`Generating 0 / ${targetList.length}...`);
+    try {
+      const { total, fileName } = await downloadHallTicketsZip({
+        institutionName,
+        examName: examDisplayName,
+        students: targetList,
+        timetable: currentTimetable,
+        allocations,
+        signatory: signatory || undefined,
+        paletteId: pdfPaletteId,
+        onProgress: (done, all) => {
+          setZipProgress(`Generating ${done} / ${all}...`);
+        },
+      });
+      toast({
+        title: 'ZIP Archive Downloaded',
+        description: `Bundled ${total} individual Hall Ticket PDF(s) named by roll number into ${fileName}.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'ZIP Export Failed',
+        description: err?.message || 'Failed to generate Hall Tickets ZIP archive.',
+      });
+    } finally {
+      setIsZipDownloading(false);
+      setZipProgress('');
+    }
+  };
+
+  // PDF Generation for Single Student (Full-Page Individual Admit Card named by Roll Number)
   const handleDownloadSinglePdf = async (student: StudentMasterProfile) => {
     try {
       setIsDownloading(true);
       setDownloadProgress(`Preparing Hall Ticket for ${student.name}...`);
 
-      await downloadHallTicketsPdf({
-        institutionName,
-        examName: examDisplayName,
-        students: [student],
-        timetable: currentTimetable,
-        allocations,
-        signatory: signatory || undefined,
-        paletteId: pdfPaletteId,
-      });
+      await downloadIndividualFullPageHallTicketPdf(
+        {
+          institutionName,
+          examName: examDisplayName,
+          timetable: currentTimetable,
+          allocations,
+          signatory: signatory || undefined,
+          paletteId: pdfPaletteId,
+        },
+        student
+      );
 
       toast({
         title: 'Hall Ticket Downloaded',
-        description: `Admit card generated for ${student.name} (${student.registerNumber}).`,
+        description: `Full-page individual admit card (${student.registerNumber}.pdf) generated for ${student.name}.`,
       });
     } catch (err: any) {
       console.error('Error generating Hall Ticket PDF:', err);
@@ -497,8 +737,63 @@ export function HallTicketGeneratorView({
             )}
           </div>
 
-          {/* Action Buttons: Batch Download & Student Directory Switch */}
-          <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Action Buttons: Publish All, Unpublish All, Email All, Batch Download & Directory */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                const target =
+                  selectedStudentIds.size > 0
+                    ? students.filter((s) => selectedStudentIds.has(s.id))
+                    : filteredStudents;
+                handlePublishStudents(target, true);
+              }}
+              disabled={filteredStudents.length === 0 || isPublishingAction}
+              className="h-10 px-3.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 shadow-sm"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Publish All</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const target =
+                  selectedStudentIds.size > 0
+                    ? students.filter((s) => selectedStudentIds.has(s.id))
+                    : filteredStudents;
+                handlePublishStudents(target, false);
+              }}
+              disabled={filteredStudents.length === 0 || isPublishingAction}
+              className="h-10 px-3.5 rounded-xl text-xs font-bold border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 gap-1.5"
+            >
+              <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+              <span>Unpublish All</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleEmailAll}
+              disabled={filteredStudents.length === 0 || isEmailingAll}
+              className="h-10 px-3.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 shadow-sm"
+            >
+              {isEmailingAll ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>{emailProgress || 'Emailing...'}</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Email All</span>
+                </>
+              )}
+            </Button>
+
             <Button
               type="button"
               onClick={handleDownloadBatchPdf}
@@ -530,12 +825,23 @@ export function HallTicketGeneratorView({
                 type="button"
                 variant="outline"
                 onClick={onSwitchToDirectory}
-                className="h-10 px-3.5 rounded-xl text-xs font-bold border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5"
+                className="h-10 px-3.5 rounded-xl text-xs font-bold border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 gap-1.5"
               >
-                <Users className="w-3.5 h-3.5 text-indigo-600" />
-                Manage Directory
+                <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                Student Data
               </Button>
             )}
+
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => setIsDeleteAllOpen(true)}
+              disabled={students.length === 0 || isDeletingAll}
+              className="h-10 px-3.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white gap-1.5 shadow-sm"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete All
+            </Button>
           </div>
         </div>
 
@@ -649,7 +955,7 @@ export function HallTicketGeneratorView({
             <Users className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
             <div className="text-sm font-bold text-slate-700 dark:text-slate-200">No Students Found</div>
             <p className="text-xs text-slate-400 dark:text-slate-500 max-w-sm mx-auto">
-              No students matched the active filters or search terms. Try clearing your filters or switch to the Student Directory to add profiles.
+              No students matched the active filters or search terms. Try clearing your filters or switch to Student Data to add profiles.
             </p>
           </div>
         ) : (
@@ -784,6 +1090,33 @@ export function HallTicketGeneratorView({
                         <div className="flex items-center justify-end gap-1.5">
                           <Button
                             type="button"
+                            variant={student.isHallTicketPublished ? 'outline' : 'default'}
+                            size="sm"
+                            disabled={isPublishingAction}
+                            onClick={() => handlePublishStudents([student], !student.isHallTicketPublished)}
+                            className={cn(
+                              "h-8 px-2.5 text-xs font-bold gap-1",
+                              student.isHallTicketPublished
+                                ? "border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+                                : "bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white"
+                            )}
+                            title={student.isHallTicketPublished ? 'Published to Student Portal — click to unpublish' : 'Publish to Student Portal'}
+                          >
+                            {student.isHallTicketPublished ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                <span>Unpublish</span>
+                              </>
+                            ) : (
+                              <>
+                                <Globe className="w-3.5 h-3.5" />
+                                <span>Publish</span>
+                              </>
+                            )}
+                          </Button>
+
+                          <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => setPreviewStudent(student)}
@@ -813,6 +1146,39 @@ export function HallTicketGeneratorView({
           </div>
         )}
       </div>
+
+      {/* Bottom Download All (.ZIP) Export Bar */}
+      {filteredStudents.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+            <span className="font-bold text-slate-900 dark:text-white">
+              Bulk ZIP Export ({selectedStudentIds.size > 0 ? selectedStudentIds.size : filteredStudents.length} Students)
+            </span>
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Exports individual Hall Ticket PDFs named by Roll Number (e.g. 1A01.pdf, 1G21.pdf) inside a single .zip archive.
+            </span>
+          </div>
+
+          <Button
+            type="button"
+            onClick={handleDownloadAllZip}
+            disabled={isZipDownloading}
+            className="h-10 px-5 rounded-xl text-xs font-bold bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white gap-2 shadow-sm w-full sm:w-auto"
+          >
+            {isZipDownloading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{zipProgress || 'Bundling ZIP...'}</span>
+              </>
+            ) : (
+              <>
+                <FileArchive className="w-4 h-4" />
+                <span>Download All (.ZIP)</span>
+              </>
+            )}
+          </Button>
+        </div>
+      )}
 
       {/* 4. Live Admit Card Preview Modal */}
       {previewStudent && (
@@ -902,7 +1268,7 @@ export function HallTicketGeneratorView({
 
                 <div>
                   <div className="text-[9px] font-bold uppercase text-neutral-600">Date of Birth</div>
-                  <div className="font-semibold text-black truncate">{previewStudent.dob?.trim() || 'NA'}</div>
+                  <div className="font-semibold text-black truncate">{formatDobToDDMMYYYY(previewStudent.dob, '—')}</div>
                 </div>
               </div>
 
@@ -918,13 +1284,13 @@ export function HallTicketGeneratorView({
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-neutral-100 text-black font-bold border-b border-neutral-400 text-[10px] uppercase">
                           <tr>
-                            <th className="py-2.5 px-2 w-8 text-center border-r border-neutral-300">#</th>
-                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Date</th>
-                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Day</th>
-                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Subject Name and Code</th>
-                            <th className="py-2.5 px-2.5 border-r border-neutral-300">Examination Timing</th>
-                            <th className="py-2.5 px-2.5 border-r border-neutral-300 text-center">Room No.</th>
-                            <th className="py-2.5 px-2 text-center">Invig. Sign</th>
+                            <th className="py-2.5 px-1.5 w-7 text-center border-r border-neutral-300">#</th>
+                            <th className="py-2.5 px-2 border-r border-neutral-300">Date</th>
+                            <th className="py-2.5 px-2 border-r border-neutral-300">Day</th>
+                            <th className="py-2.5 px-2 border-r border-neutral-300">Subject Name and Code</th>
+                            <th className="py-2.5 px-2 border-r border-neutral-300">Examination Timing</th>
+                            <th className="py-2.5 px-2 border-r border-neutral-300 text-center">Room No.</th>
+                            <th className="py-2.5 px-3 min-w-[112px] text-center">Invig. Sign</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-neutral-300 text-[11px]">
@@ -936,14 +1302,14 @@ export function HallTicketGeneratorView({
                             );
                             return (
                               <tr key={i} className="bg-white">
-                                <td className="py-2.5 px-2 text-center font-bold text-black border-r border-neutral-300">{i + 1}</td>
-                                <td className="py-2.5 px-2.5 font-bold text-black whitespace-nowrap border-r border-neutral-300">{item.date || 'NA'}</td>
-                                <td className="py-2.5 px-2.5 font-medium text-black whitespace-nowrap border-r border-neutral-300">{item.day || 'NA'}</td>
-                                <td className="py-2.5 px-2.5 font-bold text-black border-r border-neutral-300">
+                                <td className="py-2.5 px-1.5 text-center font-bold text-black border-r border-neutral-300">{i + 1}</td>
+                                <td className="py-2.5 px-2 font-bold text-black whitespace-nowrap border-r border-neutral-300">{item.date || 'NA'}</td>
+                                <td className="py-2.5 px-2 font-medium text-black whitespace-nowrap border-r border-neutral-300">{item.day || 'NA'}</td>
+                                <td className="py-2.5 px-2 font-bold text-black border-r border-neutral-300">
                                   {formatSubjectNameWithCode(item.subjectName, item.subjectCode)}
                                 </td>
-                                <td className="py-2.5 px-2.5 font-semibold text-black whitespace-nowrap border-r border-neutral-300">{item.timing}</td>
-                                <td className="py-2 px-2.5 text-center border-r border-neutral-300 leading-tight">
+                                <td className="py-2.5 px-2 font-semibold text-black whitespace-nowrap border-r border-neutral-300">{item.timing}</td>
+                                <td className="py-2 px-2 text-center border-r border-neutral-300 leading-tight">
                                   {roomAlloc ? (
                                     <div className="flex flex-col items-center justify-center">
                                       <span className="font-bold text-black">{roomAlloc.roomNo}</span>
@@ -953,7 +1319,7 @@ export function HallTicketGeneratorView({
                                     <span className="text-neutral-500 font-semibold">—</span>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-2 text-center text-neutral-400">________</td>
+                                <td className="py-2.5 px-3 min-w-[112px] text-center text-neutral-400">____________</td>
                               </tr>
                             );
                           })}
@@ -1040,6 +1406,52 @@ export function HallTicketGeneratorView({
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Delete All Confirmation Alert */}
+      <AlertDialog
+        open={isDeleteAllOpen}
+        onOpenChange={(open) => {
+          if (!isDeletingAll) setIsDeleteAllOpen(open);
+        }}
+      >
+        <AlertDialogContent className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2.5 mb-1">
+              <div className="p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <AlertDialogTitle className="font-headline text-lg font-bold text-slate-900 dark:text-white">
+                Delete All Student Records?
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              This will permanently delete all <strong>{students.length}</strong> student records from the Student Directory and backend database. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              disabled={isDeletingAll}
+              className="text-xs h-9 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteAll}
+              disabled={isDeletingAll}
+              className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs h-9 gap-1.5"
+            >
+              {isDeletingAll ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Deleting...</span>
+                </>
+              ) : (
+                <span>Delete All ({students.length})</span>
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

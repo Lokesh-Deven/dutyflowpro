@@ -21,6 +21,7 @@ interface StudentPortalContextType {
   session: StudentSession | null;
   isAuthenticated: boolean;
   examinations: StudentExaminationDetail[];
+  publishedHallTicket: any | null;
   isLoading: boolean;
   isSyncing: boolean;
   lastSyncedAt: string | null;
@@ -35,6 +36,7 @@ const StudentPortalContext = createContext<StudentPortalContextType | undefined>
 export function StudentPortalProvider({ children }: { children: ReactNode }) {
   const [session, setSessionState] = useState<StudentSession | null>(null);
   const [examinations, setExaminations] = useState<StudentExaminationDetail[]>([]);
+  const [publishedHallTicket, setPublishedHallTicket] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -63,6 +65,7 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
       );
 
       if (res.success) {
+        setPublishedHallTicket(res.publishedHallTicket || null);
         if (Array.isArray(res.examinations) && res.examinations.length > 0) {
           setExaminations(res.examinations);
           setLastSyncedAt(new Date().toISOString());
@@ -164,6 +167,7 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session?.institutionId) return;
 
+    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session.institutionId);
     const channel = supabase
       .channel(`student_sync_${session.institutionId}`)
       .on(
@@ -179,10 +183,28 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
       )
       .on(
         'postgres_changes',
+        isUUID
+          ? {
+              event: '*',
+              schema: 'public',
+              table: 'saved_allotments',
+              filter: `user_id=eq.${session.institutionId}`,
+            }
+          : {
+              event: '*',
+              schema: 'public',
+              table: 'saved_allotments',
+            },
+        () => {
+          if (sessionRef.current) syncWithCloud(sessionRef.current);
+        }
+      )
+      .on(
+        'postgres_changes',
         {
           event: '*',
           schema: 'public',
-          table: 'saved_allotments',
+          table: 'published_timetables',
         },
         () => {
           if (sessionRef.current) syncWithCloud(sessionRef.current);
@@ -239,6 +261,7 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
     clearStudentSession();
     setSessionState(null);
     setExaminations([]);
+    setPublishedHallTicket(null);
   }, []);
 
   const changePin = useCallback(async (currentPin: string, newPin: string) => {
@@ -264,6 +287,7 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
         session,
         isAuthenticated: Boolean(session),
         examinations,
+        publishedHallTicket,
         isLoading,
         isSyncing,
         lastSyncedAt,

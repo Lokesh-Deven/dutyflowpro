@@ -812,9 +812,23 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteSavedAllotment = (id: string) => {
-    setSavedAllotments(prev => prev.filter(sa => sa.id !== id));
+    const scope = user?.id ? user.id : 'guest';
+    setSavedAllotments(prev => {
+      const next = prev.filter(sa => sa.id !== id);
+      try {
+        localStorage.setItem(getStorageKey('saved_allotments'), JSON.stringify(next));
+        if (scope === 'guest') {
+          localStorage.setItem('dutyflow_guest_saved_allotments', JSON.stringify(next));
+        }
+      } catch (_) {}
+      return next;
+    });
     if (activeAllotment?.id === id) {
       setActiveAllotment(null);
+      try {
+        localStorage.removeItem(getStorageKey('active_allotment'));
+        localStorage.removeItem('dutyflow_guest_active_allotment');
+      } catch (_) {}
     }
     if (user?.id) {
       deleteUserAllotmentFromDatabase(id, user.id);

@@ -21,6 +21,7 @@ import {
   getInvigilatorDuties,
   syncInvigilatorPortalFromCloud,
 } from './invigilator-portal-service';
+import { supabase } from './supabase';
 
 interface InvigilatorPortalContextType {
   session: InvigilatorSession | null;
@@ -82,27 +83,25 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
         return todayPending || allDuties[0] || null;
       });
 
-      // If no duties found locally, attempt cloud sync to populate localStorage
-      if (allDuties.length === 0) {
-        syncInvigilatorPortalFromCloud(
-          cur.institutionCode || '001',
-          cur.institutionId,
-          cur.email || cur.mobile
-        ).then((res) => {
-          if (res.success) {
-            // Retry after cloud sync has populated localStorage
-            const retryDuties = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
-            if (retryDuties.length > 0) {
-              setDuties(retryDuties);
-              setActiveDuty((prev) => {
-                if (prev) return prev;
-                const todayPending = retryDuties.find((d) => d.isToday && !d.attendanceSubmitted);
-                return todayPending || retryDuties[0] || null;
-              });
+      // Always run fresh Supabase/cloud sync in background so published updates appear immediately
+      syncInvigilatorPortalFromCloud(
+        cur.institutionCode || '001',
+        cur.institutionId,
+        cur.email || cur.mobile
+      ).then((res) => {
+        if (res.success) {
+          const freshDuties = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
+          setDuties(freshDuties);
+          setActiveDuty((prev) => {
+            if (prev) {
+              const updated = freshDuties.find((d) => d.dutyId === prev.dutyId);
+              return updated || freshDuties[0] || null;
             }
-          }
-        }).catch(() => {});
-      }
+            const todayPending = freshDuties.find((d) => d.isToday && !d.attendanceSubmitted);
+            return todayPending || freshDuties[0] || null;
+          });
+        }
+      }).catch(() => {});
     } else {
       setDuties([]);
       setActiveDuty(null);
@@ -142,6 +141,28 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [syncSessionAndData, session?.invigilatorId, session?.name, session?.institutionId]);
+
+  // Supabase Realtime subscription for immediate DutyFlow updates on Invigilator Portal
+  useEffect(() => {
+    if (!session?.institutionId) return;
+    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session.institutionId);
+    const channel = supabase
+      .channel(`invigilator_sync_${session.institutionId}`)
+      .on(
+        'postgres_changes',
+        isUUID
+          ? { event: '*', schema: 'public', table: 'saved_allotments', filter: `user_id=eq.${session.institutionId}` }
+          : { event: '*', schema: 'public', table: 'saved_allotments' },
+        () => {
+          syncSessionAndData();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session?.institutionId, syncSessionAndData]);
 
   const login = useCallback(async (institutionCode: string, identifier: string, pin: string) => {
     const res = await authenticateInvigilator(institutionCode, identifier, pin);
@@ -188,21 +209,17 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
     const allDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
     setDuties(allDuties);
 
-    // Also trigger background cloud sync to pick up any new assignments
-    if (allDuties.length === 0 || true) {
-      syncInvigilatorPortalFromCloud(
-        session.institutionCode || '001',
-        session.institutionId,
-        session.email || session.mobile
-      ).then((res) => {
-        if (res.success) {
-          const retryDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
-          if (retryDuties.length > allDuties.length) {
-            setDuties(retryDuties);
-          }
-        }
-      }).catch(() => {});
-    }
+    // Always trigger background cloud sync to pick up any new or updated assignments
+    syncInvigilatorPortalFromCloud(
+      session.institutionCode || '001',
+      session.institutionId,
+      session.email || session.mobile
+    ).then((res) => {
+      if (res.success) {
+        const retryDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
+        setDuties(retryDuties);
+      }
+    }).catch(() => {});
   }, [session?.invigilatorId, session?.name, session?.institutionId, session?.institutionCode, session?.email, session?.mobile]);
 
   const todayDuties = duties.filter((d) => d.isToday);

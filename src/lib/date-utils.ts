@@ -20,6 +20,89 @@ export function formatAppDate(
 }
 
 /**
+ * Timezone-safe Date of Birth formatter returning DD.MM.YYYY (e.g., 20.03.2010).
+ * Handles ISO strings ("2010-03-20"), dashed/slashed strings ("20-03-2010", "20/03/2010"),
+ * Excel numeric serial dates, and Date instances without UTC day-shift bugs.
+ */
+export function formatDobToDDMMYYYY(
+  val: Date | string | number | null | undefined,
+  fallback: string = ''
+): string {
+  if (val === null || val === undefined) return fallback;
+
+  if (val instanceof Date) {
+    if (isNaN(val.getTime())) return fallback;
+    const dd = String(val.getDate()).padStart(2, '0');
+    const mm = String(val.getMonth() + 1).padStart(2, '0');
+    const yyyy = val.getFullYear();
+    return `${dd}.${mm}.${yyyy}`;
+  }
+
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // Excel serial date (days since 1899-12-30 in UTC)
+    if (val > 1000 && val < 100000) {
+      const utcMs = Math.round((val - 25569) * 86400 * 1000);
+      const d = new Date(utcMs);
+      if (!isNaN(d.getTime())) {
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const yyyy = d.getUTCFullYear();
+        return `${dd}.${mm}.${yyyy}`;
+      }
+    }
+    return fallback;
+  }
+
+  const raw = String(val).trim();
+  if (!raw || raw.toUpperCase() === 'NA' || raw === '—' || raw === '-') {
+    return fallback;
+  }
+
+  // Numeric string Excel serial
+  if (/^\d{4,6}(\.\d+)?$/.test(raw)) {
+    const serial = Number(raw);
+    if (serial > 1000 && serial < 100000) {
+      const utcMs = Math.round((serial - 25569) * 86400 * 1000);
+      const d = new Date(utcMs);
+      if (!isNaN(d.getTime())) {
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const yyyy = d.getUTCFullYear();
+        return `${dd}.${mm}.${yyyy}`;
+      }
+    }
+  }
+
+  // YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD (with optional ISO timestamp)
+  const isoMatch = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/);
+  if (isoMatch) {
+    const yyyy = isoMatch[1];
+    const mm = isoMatch[2].padStart(2, '0');
+    const dd = isoMatch[3].padStart(2, '0');
+    return `${dd}.${mm}.${yyyy}`;
+  }
+
+  // DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY (or 2-digit year)
+  const dmyMatch = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+  if (dmyMatch) {
+    const p1 = Number.parseInt(dmyMatch[1], 10);
+    const p2 = Number.parseInt(dmyMatch[2], 10);
+    let yyyy = dmyMatch[3];
+    if (yyyy.length === 2) {
+      const yNum = Number.parseInt(yyyy, 10);
+      yyyy = yNum <= 50 ? `20${yyyy}` : `19${yyyy}`;
+    }
+    // If p2 > 12 and p1 <= 12, input was MM/DD/YYYY -> swap cleanly
+    if (p2 > 12 && p1 <= 12) {
+      return `${String(p2).padStart(2, '0')}.${String(p1).padStart(2, '0')}.${yyyy}`;
+    }
+    return `${String(p1).padStart(2, '0')}.${String(p2).padStart(2, '0')}.${yyyy}`;
+  }
+
+  return raw;
+}
+
+/**
  * Format date with day of week: DD.MM.YYYY (EEEE) e.g., 02.09.2026 (Wednesday)
  */
 export function formatAppDateWithDay(

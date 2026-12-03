@@ -1,9 +1,10 @@
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
+import JSZip from 'jszip';
 import { StudentMasterProfile } from './student-master-types';
 import { ExaminationTimetable } from './examination-timetable-types';
 import { formatDateToDDMMYYYY } from './examination-timetable-service';
-import { parseAppDate, formatTimingRange12Hour, parseTimeToMinutes } from './date-utils';
+import { parseAppDate, formatTimingRange12Hour, parseTimeToMinutes, formatDobToDDMMYYYY } from './date-utils';
 import { getPdfPalette, DEFAULT_PALETTE_ID, PaletteId } from './pdf-palette';
 import { SignatoryInfo } from './types';
 import { SeatingAllocationRecord } from './student-seating-types';
@@ -641,7 +642,7 @@ export async function generateHallTicketsPdf({
     // Row 3
     renderMetaCell('Combination:', formatShortCombination(student.combination || 'NA'), col1X, metaY, col1LabelW, col1MaxW);
     renderMetaCell('Language:', student.language || 'NA', col2X, metaY, col2LabelW, col2MaxW);
-    renderMetaCell('Date of Birth:', student.dob || 'NA', col3X, metaY, col3LabelW, col3MaxW);
+    renderMetaCell('Date of Birth:', formatDobToDDMMYYYY(student.dob, '—'), col3X, metaY, col3LabelW, col3MaxW);
 
     // 3. Two-Column Body Split filling remaining half-A4 height down to bodyBottomY
     const bodyTopY = metaCardY + metaCardHeight + 2.5;
@@ -711,13 +712,13 @@ export async function generateHallTicketsPdf({
         minCellHeight: dynamicMinCellH,
       },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 6.5 },
-        1: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
-        2: { halign: 'center', cellWidth: 16 },
-        3: { fontStyle: 'bold', cellWidth: 36.5 },
-        4: { halign: 'center', cellWidth: 26.5 },
-        5: { halign: 'center', fontStyle: 'bold', fontSize: 5.7, cellWidth: 25.5 },
-        6: { halign: 'center', cellWidth: 16 },
+        0: { halign: 'center', cellWidth: 6 },
+        1: { halign: 'center', fontStyle: 'bold', cellWidth: 17 },
+        2: { halign: 'center', cellWidth: 14.5 },
+        3: { fontStyle: 'bold', cellWidth: 35 },
+        4: { halign: 'center', cellWidth: 25 },
+        5: { halign: 'center', fontStyle: 'bold', fontSize: 5.7, cellWidth: 23 },
+        6: { halign: 'center', cellWidth: 24.5 },
       },
       styles: {
         lineColor: [160, 160, 160],
@@ -834,4 +835,421 @@ export async function downloadHallTicketsPdf(options: GenerateHallTicketOptions)
     : `Batch_Hall_Tickets_${options.students.length}_Students_${cleanExamName}.pdf`;
 
   doc.save(filename);
+}
+
+/**
+ * Generates a Full-Page Individual Hall Ticket PDF (1 complete A4 page = 1 student)
+ * modeled on the Classic Academic layout (maroon & gold border, structured candidate grid,
+ * full-width Schedule of Examinations with Room No. & widened Invig. Sign, compact instructions 1-4,
+ * and left/right footer signatures).
+ */
+export async function generateFullPageIndividualHallTicketPdf(
+  options: Omit<GenerateHallTicketOptions, 'students'>,
+  student: StudentMasterProfile
+): Promise<jsPDF> {
+  const {
+    institutionName,
+    examName,
+    timetable,
+    allocations = [],
+    signatory,
+    instructions = DEFAULT_INSTRUCTIONS,
+  } = options;
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
+
+  const MAROON: [number, number, number] = [120, 32, 40];
+  const GOLD: [number, number, number] = [180, 138, 48];
+  const CREAM: [number, number, number] = [250, 248, 243];
+  const BORDER_TAN: [number, number, number] = [214, 207, 194];
+  const DARK_TEXT: [number, number, number] = [30, 30, 35];
+  const MUTED_TEXT: [number, number, number] = [100, 95, 90];
+
+  const outerX = 11;
+  const outerY = 11;
+  const outerW = pageWidth - outerX * 2; // 188mm
+  const outerH = pageHeight - outerY * 2; // 275mm
+
+  // Double Classic Academic border
+  doc.setDrawColor(...MAROON);
+  doc.setLineWidth(0.8);
+  doc.rect(outerX, outerY, outerW, outerH);
+  doc.setLineWidth(0.28);
+  doc.rect(outerX + 1.6, outerY + 1.6, outerW - 3.2, outerH - 3.2);
+
+  const innerX = outerX + 6;
+  const innerW = outerW - 12; // 176mm
+  const centerX = pageWidth / 2;
+
+  const fitTextToWidth = (text: string, maxWidth: number): string => {
+    const clean = (text || '').trim();
+    if (!clean) return 'NA';
+    if (doc.getTextWidth(clean) <= maxWidth) return clean;
+    let truncated = clean;
+    while (truncated.length > 1 && doc.getTextWidth(`${truncated}...`) > maxWidth) {
+      truncated = truncated.slice(0, -1);
+    }
+    return `${truncated.trimEnd()}...`;
+  };
+
+  // 1. Header Banner
+  let curY = outerY + 10.5;
+  doc.setFont('times', 'bold');
+  doc.setFontSize(13.2);
+  doc.setTextColor(...MAROON);
+  const instUpper = (institutionName || 'INSTITUTION OF EDUCATION').toUpperCase();
+  doc.text(fitTextToWidth(instUpper, innerW), centerX, curY, { align: 'center' });
+
+  curY += 3.2;
+  const pillW = 58;
+  const pillH = 5.4;
+  doc.setFillColor(...MAROON);
+  doc.roundedRect(centerX - pillW / 2, curY, pillW, pillH, 1.2, 1.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(255, 255, 255);
+  doc.text('HALL TICKET / ADMIT CARD', centerX, curY + 3.7, { align: 'center' });
+
+  curY += pillH + 4.4;
+  doc.setFont('times', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...DARK_TEXT);
+  doc.text(fitTextToWidth((examName || 'EXAMINATION').toUpperCase(), innerW), centerX, curY, {
+    align: 'center',
+  });
+
+  curY += 3.2;
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.5);
+  doc.line(innerX, curY, innerX + innerW, curY);
+
+  // 2. Candidate Profile Grid & Photo Box
+  const profileY = curY + 3.5;
+  const profileH = 53;
+  doc.setFillColor(...CREAM);
+  doc.setDrawColor(...BORDER_TAN);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(innerX, profileY, innerW, profileH, 1.5, 1.5, 'FD');
+
+  const photoW = 35;
+  const photoH = 43;
+  const photoX = innerX + innerW - photoW - 4.5;
+  const photoY = profileY + (profileH - photoH) / 2;
+
+  // Photo box with dashed border
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(130, 120, 110);
+  doc.setLineWidth(0.35);
+  (doc as any).setLineDashPattern([1.2, 1.0], 0);
+  doc.rect(photoX, photoY, photoW, photoH, 'FD');
+  (doc as any).setLineDashPattern([], 0);
+
+  let photoRendered = false;
+  if (student.photoUrl && student.photoUrl.startsWith('data:image')) {
+    try {
+      const format = student.photoUrl.includes('image/png') ? 'PNG' : 'JPEG';
+      doc.addImage(student.photoUrl, format, photoX + 0.6, photoY + 0.6, photoW - 1.2, photoH - 1.2);
+      photoRendered = true;
+    } catch (_) {
+      photoRendered = false;
+    }
+  }
+
+  if (!photoRendered) {
+    const pCx = photoX + photoW / 2;
+    const pCy = photoY + photoH / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...MAROON);
+    doc.text('AFFIX RECENT', pCx, pCy - 4.5, { align: 'center' });
+    doc.text('PASSPORT', pCx, pCy - 0.5, { align: 'center' });
+    doc.text('PHOTO', pCx, pCy + 3.5, { align: 'center' });
+    doc.text('& ATTEST', pCx, pCy + 7.5, { align: 'center' });
+  }
+
+  // Metadata rows inside left side of profile card (compact, crisp spacing)
+  const gridX = innerX + 5;
+  const gridW = photoX - gridX - 5; // ~126.5mm
+  const col2X = gridX + 64;
+  const rowStep = 9.8;
+
+  const drawField = (label: string, value: string, x: number, y: number, maxW: number) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...MUTED_TEXT);
+    doc.text(label.toUpperCase(), x, y);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.8);
+    doc.setTextColor(...DARK_TEXT);
+    doc.text(fitTextToWidth(value || 'NA', maxW), x, y + 4.2);
+  };
+
+  const drawDashedDivider = (y: number) => {
+    doc.setDrawColor(...BORDER_TAN);
+    doc.setLineWidth(0.25);
+    (doc as any).setLineDashPattern([1.0, 1.0], 0);
+    doc.line(gridX, y, gridX + gridW, y);
+    (doc as any).setLineDashPattern([], 0);
+  };
+
+  let fy = profileY + 5.6;
+  drawField('CANDIDATE NAME', (student.name || 'NA').toUpperCase(), gridX, fy, gridW);
+  drawDashedDivider(fy + 5.6);
+
+  fy += rowStep;
+  drawField('REGISTER NO', student.registerNumber || 'NA', gridX, fy, 59);
+  drawField('SATS ID', student.satsNumber || 'NA', col2X, fy, gridW - 64);
+  drawDashedDivider(fy + 5.6);
+
+  fy += rowStep;
+  drawField("FATHER'S NAME", (student.fatherName || 'NA').toUpperCase(), gridX, fy, 59);
+  drawField('CLASS / STREAM', `${student.className || 'NA'} • ${student.stream || 'NA'}`, col2X, fy, gridW - 64);
+  drawDashedDivider(fy + 5.6);
+
+  fy += rowStep;
+  drawField('COMBINATION', formatShortCombination(student.combination || 'NA'), gridX, fy, 59);
+  drawField('LANGUAGE', student.language || 'NA', col2X, fy, gridW - 64);
+  drawDashedDivider(fy + 5.6);
+
+  fy += rowStep;
+  drawField('GENDER', student.gender || 'NA', gridX, fy, 59);
+  drawField('DATE OF BIRTH', formatDobToDDMMYYYY(student.dob, '—'), col2X, fy, gridW - 64);
+
+  // 3. Schedule of Examinations Section
+  const schedTitleY = profileY + profileH + 5.8;
+  doc.setFillColor(...MAROON);
+  doc.rect(innerX, schedTitleY - 3.4, 0.9, 4.4, 'F');
+  doc.setFont('times', 'bold');
+  doc.setFontSize(10.0);
+  doc.setTextColor(...MAROON);
+  doc.text('SCHEDULE OF EXAMINATIONS', innerX + 2.5, schedTitleY);
+
+  // Footer & Instructions vertical anchors
+  const footerSigY = outerY + outerH - 13.0;
+  const instItems = instructions.slice(0, 4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  const wrappedInst: string[][] = instItems.map((inst, idx) =>
+    doc.splitTextToSize(`${idx + 1}. ${inst}`, innerW - 10)
+  );
+  const instLineH = 3.9;
+  const instBodyH = wrappedInst.reduce((acc, lines) => acc + lines.length * instLineH + 1.2, 0);
+  const instBoxH = Math.max(28, 10.5 + instBodyH + 2.2);
+  const maxInstBoxY = footerSigY - 12.0 - instBoxH;
+
+  const schedule = getStudentTimetableSchedule(student, timetable);
+  const tableStartY = schedTitleY + 2.8;
+  const availableTableH = Math.max(55, maxInstBoxY - 4.5 - tableStartY);
+  const rowCount = Math.max(1, schedule.length);
+  const headH = 10.0;
+  const targetRowH = Math.min(12.2, Math.max(9.0, (availableTableH - headH) / rowCount));
+  const cellPadY = Math.min(2.5, Math.max(1.7, (targetRowH - 7.0) / 2));
+
+  const tableBody = schedule.map((item, idx) => [
+    idx + 1,
+    item.date || 'NA',
+    item.day || 'NA',
+    formatSubjectNameWithCode(item.subjectName, item.subjectCode),
+    item.timing,
+    resolveStudentExamRoomAllocation(student.registerNumber, item, allocations),
+    '',
+  ]);
+
+  // Column widths summing to innerW = 176mm
+  (doc as any).autoTable({
+    startY: tableStartY,
+    head: [['#', 'DATE', 'DAY', 'SUBJECT NAME\nAND CODE', 'EXAMINATION\nTIMING', 'ROOM NO.', 'INVIG.\nSIGN']],
+    body: tableBody,
+    theme: 'grid',
+    tableWidth: innerW,
+    pageBreak: 'avoid',
+    headStyles: {
+      fillColor: MAROON,
+      textColor: [255, 255, 255],
+      fontSize: 8.0,
+      fontStyle: 'bold',
+      halign: 'center',
+      valign: 'middle',
+      cellPadding: { top: 2.2, right: 1.4, bottom: 2.2, left: 1.4 },
+    },
+    bodyStyles: {
+      fillColor: [255, 255, 255],
+      fontSize: 8.8,
+      textColor: DARK_TEXT,
+      valign: 'middle',
+      cellPadding: { top: cellPadY, right: 1.6, bottom: cellPadY, left: 1.6 },
+      minCellHeight: targetRowH,
+    },
+    alternateRowStyles: {
+      fillColor: CREAM,
+    },
+    columnStyles: {
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 8 },
+      1: { halign: 'center', fontStyle: 'bold', cellWidth: 22 },
+      2: { halign: 'center', cellWidth: 19 },
+      3: { fontStyle: 'bold', cellWidth: 38 },
+      4: { halign: 'center', cellWidth: 33 },
+      5: { halign: 'center', fontStyle: 'bold', fontSize: 8.2, cellWidth: 26 },
+      6: { halign: 'center', cellWidth: 30 },
+    },
+    styles: {
+      lineColor: BORDER_TAN,
+      lineWidth: 0.3,
+    },
+    margin: { left: innerX, right: pageWidth - (innerX + innerW) },
+  });
+
+  // 4. Important Instructions to Candidate Box (compact height directly below schedule, bounded above footer)
+  const finalTableY = (doc as any).lastAutoTable.finalY || tableStartY + 72;
+  const actualInstY = Math.min(maxInstBoxY, finalTableY + 5.0);
+  const actualInstH = Math.min(instBoxH + 2.0, Math.max(24, footerSigY - 10.5 - actualInstY));
+
+  doc.setFillColor(...CREAM);
+  doc.setDrawColor(...BORDER_TAN);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(innerX, actualInstY, innerW, actualInstH, 1.2, 1.2, 'FD');
+
+  doc.setFillColor(...GOLD);
+  doc.rect(innerX + 3.5, actualInstY + 3.2, 0.9, 4.2, 'F');
+  doc.setFont('times', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...MAROON);
+  doc.text('IMPORTANT INSTRUCTIONS TO CANDIDATE:', innerX + 6.0, actualInstY + 6.3);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...DARK_TEXT);
+  let iy = actualInstY + 11.4;
+  for (const lines of wrappedInst) {
+    if (iy + lines.length * instLineH > actualInstY + actualInstH - 1.5) break;
+    doc.text(lines, innerX + 4.5, iy);
+    iy += lines.length * instLineH + 1.2;
+  }
+
+  // 5. Footer Signatures (Candidate's Signature left, Principal right)
+  const sigLineW = 48;
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
+  doc.line(innerX + 2, footerSigY, innerX + 2 + sigLineW, footerSigY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(0, 0, 0);
+  doc.text("Candidate's Signature", innerX + 2 + sigLineW / 2, footerSigY + 4.5, { align: 'center' });
+
+  const prinSigX = innerX + innerW - 2 - sigLineW;
+  const principalDesignation = signatory?.designation?.trim() || 'Principal';
+  const principalName = signatory?.name?.trim() || 'Prof.Prashanth R';
+  doc.line(prinSigX, footerSigY, prinSigX + sigLineW, footerSigY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(0, 0, 0);
+  doc.text(fitTextToWidth(principalDesignation, sigLineW), prinSigX + sigLineW / 2, footerSigY + 4.2, {
+    align: 'center',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(55, 55, 55);
+  doc.text(fitTextToWidth(principalName, sigLineW), prinSigX + sigLineW / 2, footerSigY + 8.0, {
+    align: 'center',
+  });
+
+  return doc;
+}
+
+/**
+ * Downloads a single student's Full-Page Individual Hall Ticket PDF named by Roll Number (e.g. 1A06.pdf).
+ */
+export async function downloadIndividualFullPageHallTicketPdf(
+  options: Omit<GenerateHallTicketOptions, 'students'>,
+  student: StudentMasterProfile
+): Promise<void> {
+  const doc = await generateFullPageIndividualHallTicketPdf(options, student);
+  const cleanRoll = (student.registerNumber || student.id || 'HallTicket')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
+  doc.save(`${cleanRoll}.pdf`);
+}
+
+/**
+ * Generates a single student's Full-Page Individual Hall Ticket PDF as a base64 string (for email attachment).
+ */
+export async function generateSingleStudentHallTicketBase64(
+  options: Omit<GenerateHallTicketOptions, 'students'>,
+  student: StudentMasterProfile
+): Promise<string> {
+  const doc = await generateFullPageIndividualHallTicketPdf(options, student);
+  const dataUri = doc.output('datauristring');
+  const commaIdx = dataUri.indexOf(',');
+  return commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : dataUri;
+}
+
+/**
+ * Generates individual Full-Page Hall Ticket PDFs (1 page = 1 student) in chunks
+ * named by roll number (e.g. 1A06.pdf, 1A01.pdf, 1G21.pdf), bundles them into a .zip archive,
+ * and triggers browser download.
+ */
+export async function downloadHallTicketsZip(
+  options: GenerateHallTicketOptions & {
+    onProgress?: (done: number, total: number) => void;
+  }
+): Promise<{ total: number; fileName: string }> {
+  const { students, onProgress, ...rest } = options;
+  const zip = new JSZip();
+  const usedNames = new Set<string>();
+  const CHUNK_SIZE = 15;
+
+  for (let i = 0; i < students.length; i++) {
+    const student = students[i];
+    const doc = await generateFullPageIndividualHallTicketPdf(rest, student);
+    const arrayBuffer = doc.output('arraybuffer');
+
+    const rawRoll = (student.registerNumber || student.id || `student_${i + 1}`)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '_');
+    let fileName = `${rawRoll}.pdf`;
+    let suffix = 2;
+    while (usedNames.has(fileName.toLowerCase())) {
+      fileName = `${rawRoll}_${suffix++}.pdf`;
+    }
+    usedNames.add(fileName.toLowerCase());
+
+    zip.file(fileName, arrayBuffer);
+
+    if (onProgress && ((i + 1) % 5 === 0 || i + 1 === students.length)) {
+      onProgress(i + 1, students.length);
+    }
+
+    // Yield to main thread between chunks so large batches (e.g. 500 students) stay responsive
+    if ((i + 1) % CHUNK_SIZE === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const cleanExamName = (options.examName || 'Examination').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const zipFileName = `Hall_Tickets_${cleanExamName}_${students.length}_Students.zip`;
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = zipFileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  return { total: students.length, fileName: zipFileName };
 }

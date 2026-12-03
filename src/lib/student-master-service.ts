@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { idbGet, idbSet } from './idb-storage';
+import { formatDobToDDMMYYYY } from './date-utils';
 import { StudentMasterProfile, BulkUploadParseResult, BulkPhotoMatchResult } from './student-master-types';
 import {
   fetchUserWorkspaceFromDatabase,
@@ -182,34 +183,54 @@ function getProfilesKey(scope: string = 'guest'): string {
   return `dutyflow_${scope}_student_master_profiles`;
 }
 
+function getClearedMarkerKey(scope: string = 'guest'): string {
+  return `dutyflow_${scope || 'guest'}_student_master_cleared`;
+}
+
+function normalizeProfileDates(profiles: StudentMasterProfile[]): StudentMasterProfile[] {
+  return profiles.map((p) => ({
+    ...p,
+    dob: formatDobToDDMMYYYY(p.dob) || undefined,
+  }));
+}
+
 /**
  * Loads student master profiles from IndexedDB, LocalStorage, or Supabase workspace.
  * If never initialized, initializes with DEMO_STUDENT_PROFILES.
- * If explicitly cleared ([]), returns [].
+ * If explicitly cleared ([]), returns [] and never re-seeds demo data.
  */
 export async function getStudentMasterProfiles(scope: string = 'guest'): Promise<StudentMasterProfile[]> {
   const key = getProfilesKey(scope);
   let hasExplicitEmpty = false;
 
+  if (typeof window !== 'undefined') {
+    try {
+      if (localStorage.getItem(getClearedMarkerKey(scope)) === 'true') {
+        hasExplicitEmpty = true;
+      }
+    } catch (_) {}
+  }
+
   // 1. Try IndexedDB
   try {
     const fromIdb = await idbGet<StudentMasterProfile[]>(key);
     if (Array.isArray(fromIdb)) {
-      if (fromIdb.length > 0) return fromIdb;
+      if (fromIdb.length > 0 && !hasExplicitEmpty) return normalizeProfileDates(fromIdb);
       hasExplicitEmpty = true;
     }
   } catch (_) {}
 
   // 2. Try LocalStorage
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !hasExplicitEmpty) {
     try {
       const raw = localStorage.getItem(key);
       if (raw !== null) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           if (parsed.length > 0) {
-            idbSet(key, parsed).catch(() => {});
-            return parsed;
+            const normalized = normalizeProfileDates(parsed);
+            idbSet(key, normalized).catch(() => {});
+            return normalized;
           }
           hasExplicitEmpty = true;
         }
@@ -223,13 +244,19 @@ export async function getStudentMasterProfiles(scope: string = 'guest'): Promise
       const workspace = await fetchUserWorkspaceFromDatabase(scope);
       if (workspace && Array.isArray(workspace.studentMasterProfiles)) {
         if (workspace.studentMasterProfiles.length > 0) {
-          await idbSet(key, workspace.studentMasterProfiles);
+          const normalized = normalizeProfileDates(workspace.studentMasterProfiles);
           if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem(key, JSON.stringify(workspace.studentMasterProfiles));
+              localStorage.removeItem(getClearedMarkerKey(scope));
             } catch (_) {}
           }
-          return workspace.studentMasterProfiles;
+          await idbSet(key, normalized);
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(key, JSON.stringify(normalized));
+            } catch (_) {}
+          }
+          return normalized;
         }
         hasExplicitEmpty = true;
       }
@@ -256,11 +283,12 @@ export async function saveStudentMasterProfiles(
 ): Promise<{ cloudSaved: boolean }> {
   const key = getProfilesKey(scope);
   let cloudSaved = false;
+  const normalizedProfiles = normalizeProfileDates(profiles);
 
   // Strip huge photos from localStorage/cloud to avoid quota errors; keep full objects in IndexedDB
-  await idbSet(key, profiles);
+  await idbSet(key, normalizedProfiles);
 
-  const lightCopy = profiles.map((p) => {
+  const lightCopy = normalizedProfiles.map((p) => {
     if (p.photoUrl && p.photoUrl.length > 2000) {
       return { ...p, photoUrl: '__IDB_SAVED__' };
     }
@@ -269,6 +297,11 @@ export async function saveStudentMasterProfiles(
 
   if (typeof window !== 'undefined') {
     try {
+      if (profiles.length === 0) {
+        localStorage.setItem(getClearedMarkerKey(scope), 'true');
+      } else {
+        localStorage.removeItem(getClearedMarkerKey(scope));
+      }
       localStorage.setItem(key, JSON.stringify(lightCopy));
     } catch (_) {
       // LocalStorage exceeded; IndexedDB preserves full data safely
@@ -293,10 +326,19 @@ export async function saveStudentMasterProfiles(
         id: p.id,
         name: p.name,
         registerNumber: p.registerNumber,
+        satsNumber: p.satsNumber,
         className: p.className,
         stream: p.stream,
         combination: p.combination,
         language: p.language,
+        dob: p.dob,
+        gender: p.gender,
+        fatherName: p.fatherName,
+        email: p.email,
+        photoUrl: p.photoUrl && p.photoUrl !== '__IDB_SAVED__' ? p.photoUrl : undefined,
+        isHallTicketPublished: Boolean(p.isHallTicketPublished),
+        hallTicketPublishedAt: p.hallTicketPublishedAt,
+        hallTicketExamName: p.hallTicketExamName,
       }));
       const res = await fetch('/api/student-portal/sync', {
         method: 'POST',
@@ -325,6 +367,20 @@ export async function clearAllStudentProfiles(
   scope: string = 'guest',
   institutionCode: string = '001'
 ): Promise<{ cloudCleared: boolean }> {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(getClearedMarkerKey(scope), 'true');
+      localStorage.setItem(getClearedMarkerKey('guest'), 'true');
+    } catch (_) {}
+  }
+  if (scope !== 'guest') {
+    await idbSet(getProfilesKey('guest'), []).catch(() => {});
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(getProfilesKey('guest'), '[]');
+      } catch (_) {}
+    }
+  }
   const { cloudSaved } = await saveStudentMasterProfiles([], scope, institutionCode);
   return { cloudCleared: cloudSaved };
 }
@@ -370,11 +426,12 @@ export async function upsertStudentProfile(
  */
 export async function deleteStudentProfile(
   id: string,
-  scope: string = 'guest'
+  scope: string = 'guest',
+  institutionCode: string = '001'
 ): Promise<StudentMasterProfile[]> {
   const existing = await getStudentMasterProfiles(scope);
   const filtered = existing.filter((p) => p.id !== id);
-  await saveStudentMasterProfiles(filtered, scope);
+  await saveStudentMasterProfiles(filtered, scope, institutionCode);
   return filtered;
 }
 
@@ -383,6 +440,36 @@ export async function deleteStudentProfile(
  */
 export async function clearStudentProfiles(scope: string = 'guest'): Promise<void> {
   await saveStudentMasterProfiles([], scope);
+}
+
+/**
+ * Publishes or unpublishes Hall Tickets for a specific list of student IDs
+ * and persists the state permanently to Supabase + Student Portal sync.
+ */
+export async function setHallTicketPublishState(
+  studentIds: string[],
+  publish: boolean,
+  examName: string = 'Examination',
+  scope: string = 'guest',
+  institutionCode: string = '001'
+): Promise<{ profiles: StudentMasterProfile[]; cloudSaved: boolean }> {
+  const existing = await getStudentMasterProfiles(scope);
+  const targetSet = new Set(studentIds);
+  const now = new Date().toISOString();
+
+  const updated = existing.map((p) => {
+    if (!targetSet.has(p.id)) return p;
+    return {
+      ...p,
+      isHallTicketPublished: publish,
+      hallTicketPublishedAt: publish ? now : undefined,
+      hallTicketExamName: publish ? examName : undefined,
+      updatedAt: now,
+    };
+  });
+
+  const { cloudSaved } = await saveStudentMasterProfiles(updated, scope, institutionCode);
+  return { profiles: updated, cloudSaved };
 }
 
 /**
@@ -520,6 +607,7 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
   const colDob = findCol(['dob', 'dateofbirth', 'birthdate']);
   const colGender = findCol(['gender', 'sex']);
   const colFather = findCol(['fathername', 'fathersname', 'parentname', 'father', 'guardian']);
+  const colEmail = findCol(['email', 'emailid', 'mail']);
 
   if (colName === -1 || colReg === -1) {
     return {
@@ -585,15 +673,10 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
       if (!row[colStream]) stream = 'Science';
     }
 
-    // Format DOB
+    // Format DOB cleanly to DD.MM.YYYY (timezone-safe)
     let dob: string | undefined = undefined;
-    if (colDob !== -1 && row[colDob]) {
-      const val = row[colDob];
-      if (val instanceof Date && !isNaN(val.getTime())) {
-        dob = val.toISOString().split('T')[0];
-      } else {
-        dob = String(val).trim();
-      }
+    if (colDob !== -1 && row[colDob] !== undefined && row[colDob] !== null && row[colDob] !== '') {
+      dob = formatDobToDDMMYYYY(row[colDob]) || undefined;
     }
 
     let gender: string | undefined = undefined;
@@ -605,6 +688,7 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
     }
 
     const fatherName = colFather !== -1 ? String(row[colFather] || '').trim() || undefined : undefined;
+    const emailVal = colEmail !== -1 ? String(row[colEmail] || '').trim() || undefined : undefined;
     const rawLang = colLanguage !== -1 ? String(row[colLanguage] || '').trim() : '';
     const language = rawLang
       ? rawLang.charAt(0).toUpperCase() + rawLang.slice(1).toLowerCase()
@@ -622,6 +706,7 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
       dob,
       gender,
       fatherName,
+      email: emailVal,
       createdAt: now,
       updatedAt: now,
     });

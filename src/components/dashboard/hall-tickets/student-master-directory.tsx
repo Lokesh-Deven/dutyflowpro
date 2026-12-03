@@ -15,6 +15,7 @@ import {
 } from '@/lib/student-master-service';
 import { useAuth } from '@/lib/auth-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
+import { formatDobToDDMMYYYY } from '@/lib/date-utils';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -238,7 +239,7 @@ export function StudentMasterDirectory({
       stream: editingStudent.stream || 'Science',
       combination: (editingStudent.combination || 'PCMB').trim().toUpperCase(),
       language: editingStudent.language?.trim() || undefined,
-      dob: editingStudent.dob?.trim() || undefined,
+      dob: formatDobToDDMMYYYY(editingStudent.dob) || undefined,
       gender: editingStudent.gender || 'Male',
       fatherName: editingStudent.fatherName?.trim() || undefined,
       photoUrl: editingStudent.photoUrl || undefined,
@@ -902,7 +903,7 @@ export function StudentMasterDirectory({
 
                       {/* DOB & Gender */}
                       <td className="py-3 px-3">
-                        <div className="text-slate-800 font-semibold">{student.dob || '—'}</div>
+                        <div className="text-slate-800 font-semibold">{formatDobToDDMMYYYY(student.dob, '—')}</div>
                         <div className="text-[11px] text-slate-400">{student.gender || '—'}</div>
                       </td>
 
@@ -1062,7 +1063,7 @@ export function StudentMasterDirectory({
                   )}
                   <div className="flex justify-between">
                     <span className="text-slate-400 dark:text-slate-500">DOB / Gender:</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{student.dob || '—'} ({student.gender?.[0] || '—'})</span>
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{formatDobToDDMMYYYY(student.dob, '—')} ({student.gender?.[0] || '—'})</span>
                   </div>
                 </div>
 

@@ -93,71 +93,71 @@ export async function GET(req: NextRequest) {
       } catch (_) {}
     }
 
-    // Step 3: Fetch invigilator directory from Supabase profiles if still empty
-    if (invigilatorDirectory.length === 0 && institutionId) {
+    // Step 3: Query Supabase directly FIRST for fresh invigilator directory & saved allotments
+    if (institutionId) {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
       if (isUUID) {
         try {
-          const { data: profData } = await supabase
-            .from('profiles')
-            .select('invigilator_directory, institution_name')
-            .eq('id', institutionId)
-            .maybeSingle();
+          const [profRes, allotmentsRes] = await Promise.all([
+            supabase
+              .from('profiles')
+              .select('invigilator_directory, institution_name')
+              .eq('id', institutionId)
+              .maybeSingle(),
+            supabase
+              .from('saved_allotments')
+              .select('*')
+              .eq('user_id', institutionId)
+              .order('created_at', { ascending: false }),
+          ]);
 
-          if (profData?.invigilator_directory && Array.isArray(profData.invigilator_directory)) {
-            invigilatorDirectory = profData.invigilator_directory;
-            if (profData.institution_name) {
-              institutionName = profData.institution_name;
+          if (profRes.data?.invigilator_directory && Array.isArray(profRes.data.invigilator_directory) && profRes.data.invigilator_directory.length > 0) {
+            invigilatorDirectory = profRes.data.invigilator_directory;
+          }
+          if (profRes.data?.institution_name) {
+            institutionName = profRes.data.institution_name;
+          }
+
+          const allotmentsData = allotmentsRes.data;
+          if (allotmentsData && Array.isArray(allotmentsData) && allotmentsData.length > 0) {
+            const dbAllotments: any[] = [];
+            for (const row of allotmentsData) {
+              if (row.assignments?._record_type !== 'SeatingAllocation' && row.id !== `dutyflow_workspace_${institutionId}`) {
+                dbAllotments.push({
+                  id: row.id,
+                  name: row.name,
+                  invigilators: row.invigilators || [],
+                  examinations: row.examinations || [],
+                  assignments: row.assignments || {},
+                  createdAt: row.created_at,
+                  status: row.status || 'Draft',
+                  roomAllocations: row.assignments?.roomAllocations || row.room_allocations || undefined,
+                });
+              }
+            }
+            if (dbAllotments.length > 0) {
+              savedAllotments = dbAllotments;
             }
           }
         } catch (_) {}
 
-        // Also fetch saved allotments from Supabase (direct + RPC fallback if RLS blocks anon)
+        // SECURITY DEFINER RPC fallback when RLS blocks direct saved_allotments reads
         if (savedAllotments.length === 0) {
           try {
-            const { data: allotmentsData } = await supabase
-              .from('saved_allotments')
-              .select('*')
-              .eq('user_id', institutionId)
-              .order('created_at', { ascending: false });
-
-            if (allotmentsData && Array.isArray(allotmentsData)) {
-              for (const row of allotmentsData) {
-                if (row.assignments?._record_type !== 'SeatingAllocation' && row.id !== `dutyflow_workspace_${institutionId}`) {
-                  const allot = {
-                    id: row.id,
-                    name: row.name,
-                    invigilators: row.invigilators || [],
-                    examinations: row.examinations || [],
-                    assignments: row.assignments || {},
-                    createdAt: row.created_at,
-                    status: row.status || 'Draft',
-                    roomAllocations: row.assignments?.roomAllocations || row.room_allocations || undefined,
-                  };
-                  savedAllotments.push(allot);
-                }
-              }
+            const { data: rpcData } = await supabase.rpc('get_invigilator_portal_sync_data', {
+              p_institution_code: resolvedCode || '',
+              p_institution_id: institutionId || null,
+            });
+            if (rpcData?.success && Array.isArray(rpcData.savedAllotments) && rpcData.savedAllotments.length > 0) {
+              savedAllotments = rpcData.savedAllotments;
+            }
+            if (rpcData?.success && Array.isArray(rpcData.invigilatorDirectory) && invigilatorDirectory.length === 0) {
+              invigilatorDirectory = rpcData.invigilatorDirectory;
             }
           } catch (_) {}
-
-          // SECURITY DEFINER RPC fallback when RLS blocks direct saved_allotments reads
-          if (savedAllotments.length === 0) {
-            try {
-              const { data: rpcData } = await supabase.rpc('get_invigilator_portal_sync_data', {
-                p_institution_code: resolvedCode || '',
-                p_institution_id: institutionId || null,
-              });
-              if (rpcData?.success && Array.isArray(rpcData.savedAllotments)) {
-                savedAllotments = rpcData.savedAllotments;
-              }
-              if (rpcData?.success && Array.isArray(rpcData.invigilatorDirectory) && invigilatorDirectory.length === 0) {
-                invigilatorDirectory = rpcData.invigilatorDirectory;
-              }
-            } catch (_) {}
-          }
         }
 
-        // Persist fetched data to server store for next cross-device access
+        // Persist fresh Supabase data to server store
         if (invigilatorDirectory.length > 0 || savedAllotments.length > 0) {
           saveInvigilatorDataServer({
             institutionCode: resolvedCode,

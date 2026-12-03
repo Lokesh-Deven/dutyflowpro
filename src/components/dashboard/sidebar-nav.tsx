@@ -77,15 +77,15 @@ export const roomAttendanceSubmenu = [
   { href: '/dashboard/room-attendance/status', label: 'Attendance Status', icon: BarChart2 },
 ];
 
-export const hallTicketsSubmenu = [
-  { href: '/dashboard/hall-tickets?tab=directory', label: 'Student Directory', icon: Users, tab: 'directory' as const },
+export const studentDirectorySubmenu = [
+  { href: '/dashboard/hall-tickets?tab=directory', label: 'Student Data', icon: Users, tab: 'directory' as const },
   { href: '/dashboard/hall-tickets?tab=generator', label: 'Generate Hall Tickets', icon: Ticket, tab: 'generator' as const },
+  { href: '/dashboard/marks-upload', label: 'Marks & Results', icon: Trophy, tab: 'marks' as const },
 ];
 
 export const navItems = [
   { href: '/dashboard/examination-timetable', label: 'Examination Timetable', icon: CalendarClock },
   { href: '/dashboard/question-paper-distribution', label: 'Question Paper Distribution', icon: ClipboardCheck },
-  { href: '/dashboard/marks-upload', label: 'Marks & Results', icon: Trophy },
   { href: '/dashboard/examination-calendar', label: 'Examination Calendar', icon: CalendarRange },
   { href: '/dashboard/templates', label: 'Download Templates', icon: FileSpreadsheet },
   { href: '/dashboard/signatory', label: 'Add Signatory', icon: Signature },
@@ -479,20 +479,24 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
     );
   };
 
-  const handleHallTicketsSubClick = (tab: 'directory' | 'generator', label: string) => {
-    setActiveHallTicketsTab(tab);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('dutyflow:hall-tickets-tab-change', { detail: { tab } }));
+  const handleStudentDirectorySubClick = (tab: 'directory' | 'generator' | 'marks', label: string) => {
+    if (tab === 'directory' || tab === 'generator') {
+      setActiveHallTicketsTab(tab);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('dutyflow:hall-tickets-tab-change', { detail: { tab } }));
+      }
     }
     handleNavClick(label);
   };
 
   const renderHallTickets = () => {
-    const isHallTicketsActive = pathname.startsWith('/dashboard/hall-tickets');
+    const isHallTicketsPage = pathname.startsWith('/dashboard/hall-tickets');
+    const isMarksPage = pathname.startsWith('/dashboard/marks-upload');
+    const isStudentDirectoryActive = isHallTicketsPage || isMarksPage;
 
     if (isCollapsed) {
       return (
-        <DropdownMenu key="hall-tickets-collapsed">
+        <DropdownMenu key="student-directory-collapsed">
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
@@ -500,25 +504,25 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
                   type="button"
                   className={cn(
                     "flex items-center justify-center w-11 h-11 mx-auto rounded-xl text-sm font-semibold transition-all duration-200 group relative cursor-pointer",
-                    isHallTicketsActive
+                    isStudentDirectoryActive
                       ? "bg-[#6342e8] text-white shadow-lg shadow-purple-900/40"
                       : "text-[#b4b1db] hover:text-white hover:bg-white/[0.07]"
                   )}
                 >
-                  <Ticket className={cn("w-5 h-5 shrink-0 transition-transform group-hover:scale-110", isHallTicketsActive ? "text-white" : "text-[#9d99ce]")} />
+                  <Users className={cn("w-5 h-5 shrink-0 transition-transform group-hover:scale-110", isStudentDirectoryActive ? "text-white" : "text-[#9d99ce]")} />
                 </button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
             <TooltipContent side="right" className="bg-[#1e1957] text-white border-[#31297e] font-semibold text-xs">
-              Hall Tickets
+              Student Directory
             </TooltipContent>
           </Tooltip>
           <DropdownMenuContent side="right" align="start" className="bg-[#1e1957] text-white border-[#31297e] w-52 p-1.5 shadow-xl">
-            <DropdownMenuLabel className="text-xs text-indigo-300 font-bold px-2 py-1">Hall Tickets</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-xs text-indigo-300 font-bold px-2 py-1">Student Directory</DropdownMenuLabel>
             <DropdownMenuSeparator className="bg-white/10" />
-            {hallTicketsSubmenu.map((sub) => (
+            {studentDirectorySubmenu.map((sub) => (
               <DropdownMenuItem key={sub.href} asChild className="focus:bg-[#6342e8] focus:text-white text-xs font-semibold py-2 cursor-pointer">
-                <Link href={sub.href} onClick={() => handleHallTicketsSubClick(sub.tab, sub.label)} className="flex items-center gap-2">
+                <Link href={sub.href} onClick={() => handleStudentDirectorySubClick(sub.tab, sub.label)} className="flex items-center gap-2">
                   <sub.icon className="w-3.5 h-3.5 text-indigo-300" />
                   <span>{sub.label}</span>
                 </Link>
@@ -530,33 +534,36 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
     }
 
     return (
-      <div key="hall-tickets-collapsible" className="space-y-1">
+      <div key="student-directory-collapsible" className="space-y-1">
         <button
           type="button"
           onClick={() => setIsHallTicketsOpen((prev) => !prev)}
           className={cn(
             "w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 group relative cursor-pointer",
-            isHallTicketsActive
+            isStudentDirectoryActive
               ? "bg-[#6342e8]/25 text-white border border-[#6342e8]/40"
               : "text-[#b4b1db] hover:text-white hover:bg-white/[0.07]"
           )}
         >
           <div className="flex items-center gap-3">
-            <Ticket className={cn("w-4 h-4 shrink-0 transition-transform group-hover:scale-110", isHallTicketsActive ? "text-white" : "text-[#9d99ce]")} />
-            <span className="truncate">Hall Tickets</span>
+            <Users className={cn("w-4 h-4 shrink-0 transition-transform group-hover:scale-110", isStudentDirectoryActive ? "text-white" : "text-[#9d99ce]")} />
+            <span className="truncate">Student Directory</span>
           </div>
           <ChevronDown className={cn("w-3.5 h-3.5 transition-transform text-[#9d99ce]", isHallTicketsOpen && "rotate-180")} />
         </button>
 
         {isHallTicketsOpen && (
           <div className="pl-4 pr-1 py-1 space-y-1 border-l-2 border-[#6342e8]/40 ml-5 animate-in fade-in-50 duration-150">
-            {hallTicketsSubmenu.map((sub) => {
-              const isSubActive = isHallTicketsActive && activeHallTicketsTab === sub.tab;
+            {studentDirectorySubmenu.map((sub) => {
+              const isSubActive =
+                sub.tab === 'marks'
+                  ? isMarksPage
+                  : isHallTicketsPage && activeHallTicketsTab === sub.tab;
               return (
                 <Link
                   key={sub.href}
                   href={sub.href}
-                  onClick={() => handleHallTicketsSubClick(sub.tab, sub.label)}
+                  onClick={() => handleStudentDirectorySubClick(sub.tab, sub.label)}
                   className={cn(
                     "flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all duration-150",
                     isSubActive

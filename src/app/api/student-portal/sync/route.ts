@@ -280,8 +280,12 @@ export async function GET(req: NextRequest) {
 
           if (allotmentsData && Array.isArray(allotmentsData)) {
             for (const row of allotmentsData) {
-              if (row.id === `dutyflow_workspace_${institutionId}` && row.assignments?.workspace && !workspace) {
-                workspace = row.assignments.workspace;
+              if (row.id === `dutyflow_workspace_${institutionId}` && row.assignments?.workspace) {
+                // Fresh Supabase workspace takes precedence over server file cache
+                workspace = {
+                  ...(workspace || {}),
+                  ...row.assignments.workspace,
+                };
               } else if (
                 row.assignments?._record_type === 'SeatingAllocation' ||
                 row.assignments?.seatingAllocation ||
@@ -343,6 +347,7 @@ export async function GET(req: NextRequest) {
     // Step 3: Student-specific resolution
     let matchedStudent: StudentRecord | undefined = undefined;
     let matchedSubject: StudentSubject | undefined = undefined;
+    let matchedMasterProfile: any = null;
     let studentExaminations: StudentExaminationDetail[] = [];
 
     if (registerNumber) {
@@ -362,28 +367,31 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      // Look in workspace studentMasterProfiles (from Student Master Directory)
-      if (!matchedStudent && Array.isArray(workspace?.studentMasterProfiles)) {
+      // Look in workspace studentMasterProfiles (from Student Directory)
+      if (Array.isArray(workspace?.studentMasterProfiles)) {
         const foundMaster = workspace.studentMasterProfiles.find((p: any) =>
           matchStudentRoll(p?.registerNumber || p?.rollNo || p?.id, registerNumber)
         );
         if (foundMaster) {
-          matchedStudent = {
-            id: foundMaster.id || foundMaster.registerNumber,
-            rollNo: foundMaster.registerNumber,
-            name: foundMaster.name || 'Student',
-            section: foundMaster.className || 'A',
-            subjectId: foundMaster.combination || foundMaster.stream || 'master',
-            createdAt: foundMaster.createdAt || new Date().toISOString(),
-          };
-          matchedSubject = {
-            id: foundMaster.combination || 'master',
-            name: `${foundMaster.stream || 'PU'} • ${foundMaster.combination || 'General'}`.trim(),
-            code: foundMaster.combination || '',
-            expectedStudents: 60,
-            uploadedStudentsCount: 60,
-            createdAt: new Date().toISOString(),
-          };
+          matchedMasterProfile = foundMaster;
+          if (!matchedStudent) {
+            matchedStudent = {
+              id: foundMaster.id || foundMaster.registerNumber,
+              rollNo: foundMaster.registerNumber,
+              name: foundMaster.name || 'Student',
+              section: foundMaster.className || 'A',
+              subjectId: foundMaster.combination || foundMaster.stream || 'master',
+              createdAt: foundMaster.createdAt || new Date().toISOString(),
+            };
+            matchedSubject = {
+              id: foundMaster.combination || 'master',
+              name: `${foundMaster.stream || 'PU'} • ${foundMaster.combination || 'General'}`.trim(),
+              code: foundMaster.combination || '',
+              expectedStudents: 60,
+              uploadedStudentsCount: 60,
+              createdAt: new Date().toISOString(),
+            };
+          }
         }
       }
 
@@ -430,6 +438,26 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const activeTimetableRecord =
+      publishedTimetables.find((t: any) => t?.timetable?.isActive !== false) ||
+      publishedTimetables[0] ||
+      null;
+
+    const publishedHallTicket =
+      matchedMasterProfile?.isHallTicketPublished === true
+        ? {
+            profile: matchedMasterProfile,
+            examName:
+              matchedMasterProfile.hallTicketExamName ||
+              activeTimetableRecord?.examinationName ||
+              'Examination',
+            publishedAt: matchedMasterProfile.hallTicketPublishedAt || null,
+            timetable: activeTimetableRecord?.timetable || null,
+            signatory: (workspace as any)?.signatory || null,
+            allocations,
+          }
+        : null;
+
     return NextResponse.json(
       {
         success: true,
@@ -441,6 +469,7 @@ export async function GET(req: NextRequest) {
         examinations: studentExaminations,
         calendarSchedules,
         publishedTimetables,
+        publishedHallTicket,
         totalAllocations: allocations.length,
         hasWorkspace: Boolean(workspace),
         timestamp: new Date().toISOString(),
