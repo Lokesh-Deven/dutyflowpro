@@ -24,7 +24,9 @@ import {
 } from '@/lib/student-seating-engine';
 import {
   generateRoomSeatingPlanPdf,
+  downloadRoomSeatingPlansZip,
   generateStudentSeatingIndexPdf,
+  getRoomPdfFileName,
 } from '@/lib/student-seating-pdf-service';
 import {
   syncUserWorkspaceToDatabase,
@@ -33,7 +35,7 @@ import {
 } from '@/lib/storage-service';
 import { RoomSeatingDiagram } from '@/components/dashboard/student-seating/room-seating-diagram';
 import { getSubjectColor, getClassBadgeStyle } from '@/lib/student-seating-colors';
-import { resolveSubjectClass, isSubjectMatchingExamSlot, formatSubjectWithCode } from '@/lib/student-seating-utils';
+import { resolveSubjectClass, isSubjectMatchingExamSlot, formatSubjectWithCode, getRoomSectionRollRanges } from '@/lib/student-seating-utils';
 import { cn } from '@/lib/utils';
 import { ExaminationTimetable, TimetableRow } from '@/lib/examination-timetable-types';
 import { ApprovalRestrictionDialog } from '@/components/dashboard/approval-restriction-dialog';
@@ -736,7 +738,10 @@ function SeatingAllocationWizardContent() {
 
   // Step 6: Generated Plan & Active Modal
   const [viewingRoomPlan, setViewingRoomPlan] = useState<RoomSeatingPlan | null>(null);
+  const [viewingStep5RoomPlan, setViewingStep5RoomPlan] = useState<RoomSeatingPlan | null>(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [isDownloadingZip, setIsDownloadingZip] = useState(false);
+  const [zipProgress, setZipProgress] = useState('');
 
   // Step 2: Alphabetical presentation of all examination subjects
   const alphabeticalSubjects = useMemo(() => {
@@ -780,6 +785,7 @@ function SeatingAllocationWizardContent() {
 
     let benchesAllocated = 0;
     let unallocatedPreviewCount = totalStudentsSelected;
+    const simRoomPlansById = new Map<string, RoomSeatingPlan>();
 
     if (currentStep === 5 && selectedRoomsList.length > 0 && selectedSubjectIds.length > 0 && totalStudentsSelected > 0) {
       const activeSubjs = subjects.filter((s) => selectedSubjectIds.includes(s.id));
@@ -795,6 +801,10 @@ function SeatingAllocationWizardContent() {
         threeColumnConfig: threeColumnConfig?.enabled ? threeColumnConfig : undefined,
         allowAutoExpandRooms: false,
       });
+
+      for (const rp of sim.roomPlans) {
+        simRoomPlansById.set(rp.roomId, rp);
+      }
 
       benchesAllocated = sim.roomPlans.reduce(
         (sum, rp) => sum + rp.benches.filter((b) => b.seats.some((s) => Boolean(s.student))).length,
@@ -817,6 +827,7 @@ function SeatingAllocationWizardContent() {
       hasBenchShortage,
       hasSeatShortage,
       hasMismatch,
+      simRoomPlansById,
     };
   }, [
     currentStep,
@@ -998,6 +1009,40 @@ function SeatingAllocationWizardContent() {
     });
   };
 
+  const handlePreviewStep5Room = (room: SeatingMasterRoom) => {
+    const existingPlan = step5Metrics.simRoomPlansById.get(room.id);
+    if (existingPlan) {
+      setViewingStep5RoomPlan(existingPlan);
+      return;
+    }
+
+    const activeSubjs = subjects.filter((s) => selectedSubjectIds.includes(s.id));
+    if (activeSubjs.length === 0) return;
+
+    const selectedRoomsList = masterRooms.filter((r) => selectedRoomIds.includes(r.id));
+    const roomsForPreview = selectedRoomsList.some((r) => r.id === room.id)
+      ? selectedRoomsList
+      : [...selectedRoomsList, room];
+    const multiCfg = isMultiSubjectMode ? { enabled: true, rows: multiSubjectRows } : undefined;
+
+    const sim = runDeterministicSeatingAllocation({
+      rooms: roomsForPreview,
+      allEligibleRooms: masterRooms,
+      subjects: activeSubjs,
+      studentsBySubject,
+      pattern: isMultiSubjectMode ? '3_PER_BENCH' : pattern,
+      positionMapping,
+      multiSubjectConfig: multiCfg,
+      threeColumnConfig: threeColumnConfig?.enabled ? threeColumnConfig : undefined,
+      allowAutoExpandRooms: false,
+    });
+
+    const targetPlan = sim.roomPlans.find((rp) => rp.roomId === room.id) || sim.roomPlans[0] || null;
+    if (targetPlan) {
+      setViewingStep5RoomPlan(targetPlan);
+    }
+  };
+
   // Run Allocation
   const handleGenerateAllocation = () => {
     if (!isApproved) {
@@ -1132,7 +1177,7 @@ function SeatingAllocationWizardContent() {
       });
       toast({
         title: "Room PDF Downloaded",
-        description: `Seating plan for Room ${plan.roomNo} downloaded.`,
+        description: `Downloaded ${getRoomPdfFileName(plan)} for Room ${plan.roomNo}.`,
       });
     } catch (err: any) {
       toast({
@@ -1142,6 +1187,38 @@ function SeatingAllocationWizardContent() {
       });
     } finally {
       setIsDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadAllRoomsZip = async () => {
+    if (!activeAllocation) return;
+    if (!isApproved) {
+      setIsRestrictionDialogOpen(true);
+      return;
+    }
+    setIsDownloadingZip(true);
+    setZipProgress(`0 / ${activeAllocation.roomPlans.length}`);
+    try {
+      const { total, fileName } = await downloadRoomSeatingPlansZip({
+        allocation: activeAllocation,
+        institutionName,
+        signatory,
+        paletteId: pdfPaletteId,
+        onProgress: (done, all) => setZipProgress(`${done} / ${all}`),
+      });
+      toast({
+        title: "Room PDFs ZIP Downloaded",
+        description: `Bundled ${total} room seating PDF(s) into ${fileName}.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: "destructive",
+        title: "ZIP Export Failed",
+        description: err.message || "Failed to bundle room seating PDFs.",
+      });
+    } finally {
+      setIsDownloadingZip(false);
+      setZipProgress('');
     }
   };
 
@@ -3115,7 +3192,7 @@ function SeatingAllocationWizardContent() {
 
       {/* STEP 5 — ROOM SELECTION */}
       {currentStep === 5 && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs max-w-4xl mx-auto space-y-5">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 shadow-xs max-w-7xl mx-auto space-y-5">
           <div className="border-b border-slate-100 dark:border-slate-800 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
@@ -3161,8 +3238,8 @@ function SeatingAllocationWizardContent() {
           </div>
 
           {/* Rooms Table / Cards */}
-          <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <table className="w-full text-left text-xs">
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[920px]">
               <thead className="bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-bold uppercase text-[10px]">
                 <tr>
                   <th className="py-3 px-3 text-center w-12">Sl No.</th>
@@ -3185,9 +3262,13 @@ function SeatingAllocationWizardContent() {
                   </th>
                   <th className="py-3 px-4">Room No.</th>
                   <th className="py-3 px-3 text-center">Benches</th>
-                  <th className="py-3 px-3 text-center font-bold text-[#1E2A5E] dark:text-indigo-300">
-                    Current Capacity ({isMultiSubjectMode ? '3/Bench (Multi-Subject)' : pattern === '1_PER_BENCH' ? '1/Bench' : pattern === '2_PER_BENCH' ? '2/Bench' : '3/Bench'}{threeColumnConfig.enabled ? ' • 3-Col Configured' : ''})
+                  <th className="py-3 px-3 text-center font-bold text-[#1E2A5E] dark:text-indigo-300 whitespace-nowrap">
+                    Current Capacity
                   </th>
+                  <th className="py-3 px-3 text-center whitespace-nowrap">Seats Occupied</th>
+                  <th className="py-3 px-3 text-center whitespace-nowrap">Seats Vacant</th>
+                  <th className="py-3 px-3 text-left">Subjects</th>
+                  <th className="py-3 px-3 text-center">View</th>
                   <th className="py-3 px-3 text-center">Status</th>
                 </tr>
               </thead>
@@ -3201,6 +3282,20 @@ function SeatingAllocationWizardContent() {
                     threeColumnConfig,
                     isMultiSubjectMode ? { enabled: true, rows: multiSubjectRows } : undefined
                   );
+                  const simPlan = step5Metrics.simRoomPlansById.get(room.id);
+                  const occupiedSeats = simPlan ? simPlan.allocatedCount : 0;
+                  const vacantSeats = Math.max(0, effectiveCap - occupiedSeats);
+                  const roomSubjSet = new Set<string>();
+                  if (simPlan) {
+                    for (const bench of simPlan.benches || []) {
+                      for (const seat of bench.seats || []) {
+                        if (seat.student && seat.subjectName) {
+                          roomSubjSet.add(formatSubjectWithCode(seat.subjectName));
+                        }
+                      }
+                    }
+                  }
+                  const roomSubjectsList = Array.from(roomSubjSet);
 
                   return (
                     <tr
@@ -3231,8 +3326,47 @@ function SeatingAllocationWizardContent() {
                       <td className="py-3 px-3 text-center text-slate-500 dark:text-slate-400 font-medium">
                         {room.totalBenches} ({room.leftBenches}L + {room.rightBenches}R)
                       </td>
-                      <td className="py-3 px-3 text-center font-headline font-black text-xs text-indigo-700 dark:text-indigo-400">
+                      <td className="py-3 px-3 text-center font-headline font-black text-xs text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
                         {effectiveCap} seats
+                      </td>
+                      <td className="py-3 px-3 text-center font-headline font-bold text-xs text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        {occupiedSeats}
+                      </td>
+                      <td className="py-3 px-3 text-center font-headline font-bold text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {vacantSeats}
+                      </td>
+                      <td className="py-3 px-3 text-left min-w-[180px] max-w-[260px]">
+                        {roomSubjectsList.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {roomSubjectsList.map((subjLabel) => (
+                              <Badge
+                                key={subjLabel}
+                                variant="outline"
+                                className="text-[10px] font-semibold px-1.5 py-0 h-5 bg-indigo-50/80 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800"
+                              >
+                                {subjLabel}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={selectedSubjectIds.length === 0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePreviewStep5Room(room);
+                          }}
+                          className="h-7 px-2.5 text-[11px] font-bold gap-1 text-[#1E2A5E] dark:text-indigo-300 border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/50"
+                        >
+                          <Eye className="w-3 h-3" />
+                          View
+                        </Button>
                       </td>
                       <td className="py-3 px-3 text-center">
                         <Badge variant="outline" className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 text-[10px]">
@@ -3412,6 +3546,45 @@ function SeatingAllocationWizardContent() {
               Generate Seating Allocation
             </Button>
           </div>
+
+          {/* Step 5 Visual Seating Plan Preview Modal */}
+          <Dialog
+            open={Boolean(viewingStep5RoomPlan)}
+            onOpenChange={(open) => {
+              if (!open) setViewingStep5RoomPlan(null);
+            }}
+          >
+            <DialogContent className="max-w-5xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white max-h-[92vh] overflow-y-auto p-6">
+              <DialogHeader>
+                <div className="flex items-center justify-between pr-6">
+                  <DialogTitle className="font-headline text-lg font-bold text-slate-900 dark:text-white">
+                    Room No. {viewingStep5RoomPlan?.roomNo} &bull; Visual Seating Plan Preview
+                  </DialogTitle>
+                </div>
+              </DialogHeader>
+
+              {viewingStep5RoomPlan && (
+                <RoomSeatingDiagram
+                  plan={viewingStep5RoomPlan}
+                  examName={examName}
+                  examDate={examDate}
+                  examTime={`${startTime} – ${endTime}`}
+                  allSubjectNames={subjects.filter((s) => selectedSubjectIds.includes(s.id)).map((s) => s.name)}
+                />
+              )}
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setViewingStep5RoomPlan(null)}
+                  className="text-xs font-bold border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  Close
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       )}
 
@@ -3799,11 +3972,22 @@ function SeatingAllocationWizardContent() {
               <Button
                 size="sm"
                 onClick={handleDownloadAllRoomsPdf}
-                disabled={isDownloadingPdf}
+                disabled={isDownloadingPdf || isDownloadingZip}
                 className="h-9 text-xs font-bold px-4 gap-1.5 bg-[#1E2A5E] hover:bg-[#151D42] text-white shadow-xs"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download All Room PDFs
+              </Button>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleDownloadAllRoomsZip}
+                disabled={isDownloadingPdf || isDownloadingZip}
+                className="h-9 text-xs font-bold px-3.5 gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{isDownloadingZip ? `Bundling ${zipProgress}...` : 'Download PDFs (ZIP)'}</span>
               </Button>
             </div>
           </div>
@@ -3960,11 +4144,14 @@ function SeatingAllocationWizardContent() {
                   <th className="py-2.5 px-3 text-center">Allocated</th>
                   <th className="py-2.5 px-3 text-center">Vacant</th>
                   <th className="py-2.5 px-3 text-center">Status</th>
+                  <th className="py-2.5 px-3 text-center">ROLL NOS</th>
                   <th className="py-2.5 px-4 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 font-medium text-slate-700 dark:text-slate-200">
-                {activeAllocation.roomPlans.map((plan) => (
+                {activeAllocation.roomPlans.map((plan) => {
+                  const rollRanges = getRoomSectionRollRanges(plan);
+                  return (
                   <tr key={plan.roomId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-2.5 px-4 font-headline font-black text-xs text-slate-900 dark:text-white">
                       Room {plan.roomNo}
@@ -3983,6 +4170,19 @@ function SeatingAllocationWizardContent() {
                       >
                         {plan.status}
                       </Badge>
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      {rollRanges.length > 0 ? (
+                        <div className="flex flex-col items-center justify-center gap-0.5 font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                          {rollRanges.map((range) => (
+                            <span key={range} className="whitespace-nowrap">
+                              {range}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">—</span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-center">
                       <div className="flex items-center justify-center gap-2">
@@ -4009,7 +4209,8 @@ function SeatingAllocationWizardContent() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

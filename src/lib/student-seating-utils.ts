@@ -1,4 +1,4 @@
-import { StudentSubject, StudentRecord, SeatingAllocationRecord } from './student-seating-types';
+import { StudentSubject, StudentRecord, SeatingAllocationRecord, RoomSeatingPlan } from './student-seating-types';
 
 /**
  * Normalizes class strings to canonical forms ('1 PUC', '2 PUC', etc.)
@@ -175,6 +175,48 @@ export function compareSubjectsByCode(
   }
 
   return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+}
+
+/**
+ * Extracts per-section starting and ending roll number ranges for a given RoomSeatingPlan
+ * using natural alphanumeric sorting (e.g. ["1A01 – 1A21", "1E01 – 1E29"]).
+ */
+export function getRoomSectionRollRanges(plan: RoomSeatingPlan): string[] {
+  if (!plan || !Array.isArray(plan.benches)) return [];
+
+  const groups = new Map<string, string[]>();
+  const seen = new Set<string>();
+
+  for (const bench of plan.benches) {
+    for (const seat of bench.seats || []) {
+      const rawRoll = seat?.student?.rollNo?.trim();
+      if (!rawRoll) continue;
+      const upperRoll = rawRoll.toUpperCase();
+      if (seen.has(upperRoll)) continue;
+      seen.add(upperRoll);
+
+      const prefixMatch = upperRoll.match(/^(\d*[A-Z]+)/);
+      const groupKey = prefixMatch ? prefixMatch[1] : '__NUMERIC__';
+      const list = groups.get(groupKey) || [];
+      list.push(rawRoll);
+      groups.set(groupKey, list);
+    }
+  }
+
+  if (groups.size === 0) return [];
+
+  const sortedGroupKeys = Array.from(groups.keys()).sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  return sortedGroupKeys.map((key) => {
+    const rolls = (groups.get(key) || []).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+    );
+    const first = rolls[0];
+    const last = rolls[rolls.length - 1];
+    return first === last ? first : `${first} – ${last}`;
+  });
 }
 
 /**

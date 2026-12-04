@@ -1057,7 +1057,7 @@ export default function RoomAttendanceManualPage() {
 
                   {/* 3. Blackboard • Front of Room Header */}
                   <div className="border border-black text-center py-0.5 text-[9.5px] print:text-[9px] font-bold uppercase tracking-wider mb-1 print:mb-0.5 bg-white leading-tight">
-                    Blackboard • Front of Room (Teacher&apos;s Stage)
+                    Chalkboard • Front of Room (Teacher&apos;s Stage)
                   </div>
 
                   {/* 4. Column Headers */}
@@ -1265,7 +1265,7 @@ export default function RoomAttendanceManualPage() {
 
                     {/* Blackboard Teacher's Stage */}
                     <div className="w-full bg-[#1e293b] text-white py-2 rounded-xl text-center text-xs font-headline font-bold uppercase tracking-wider shadow-inner">
-                      Blackboard • Front of Room (Teacher&apos;s Stage)
+                      Chalkboard • Front of Room (Teacher&apos;s Stage)
                     </div>
 
                     {/* Grid Columns */}

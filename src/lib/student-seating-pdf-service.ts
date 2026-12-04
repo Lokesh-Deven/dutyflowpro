@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
+import JSZip from 'jszip';
 import { SeatingAllocationRecord, RoomSeatingPlan } from './student-seating-types';
 import { getPdfPalette, DEFAULT_PALETTE_ID, PaletteId } from './pdf-palette';
 import { SignatoryInfo } from './types';
@@ -22,16 +23,47 @@ export interface GenerateStudentIndexPdfOptions {
 }
 
 /**
- * 1. Generate Room-Wise Seating Plan PDF
- * Physical graphical diagram of Left & Right benches for printing outside examination rooms.
+ * Builds a clean, filesystem-safe PDF filename for a room seating plan:
+ * "<RoomNo>,<Sec1>,<Sec2>....pdf" (e.g. "106,1A,1E.pdf", "108,1A,1B,1E,1G.pdf"),
+ * or "<RoomNo>.pdf" when no sections are allocated.
  */
-export async function generateRoomSeatingPlanPdf({
+export function getRoomPdfFileName(plan: RoomSeatingPlan): string {
+  const sanitizePart = (val: string) => val.trim().replace(/[\\/:*?"<>|]/g, '');
+  const cleanRoomNo = sanitizePart(String(plan.roomNo || 'Room')) || 'Room';
+
+  const sectionSet = new Set<string>();
+  for (const bench of plan.benches || []) {
+    for (const seat of bench.seats || []) {
+      const rawRoll = seat?.student?.rollNo?.trim().toUpperCase();
+      if (!rawRoll) continue;
+      const match = rawRoll.match(/^(\d*[A-Z]+)/);
+      if (match && match[1]) {
+        const cleanSec = sanitizePart(match[1]);
+        if (cleanSec) sectionSet.add(cleanSec);
+      }
+    }
+  }
+
+  if (sectionSet.size === 0) {
+    return `${cleanRoomNo}.pdf`;
+  }
+
+  const sortedSections = Array.from(sectionSet).sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  );
+  return `${cleanRoomNo},${sortedSections.join(',')}.pdf`;
+}
+
+/**
+ * 1. Generate Room-Wise Seating Plan PDF (internal jsPDF builder)
+ */
+async function buildRoomSeatingPlanDoc({
   allocation,
   roomPlan,
   institutionName = 'Institution Name',
   signatory,
   paletteId = DEFAULT_PALETTE_ID,
-}: GenerateRoomSeatingPdfOptions): Promise<void> {
+}: GenerateRoomSeatingPdfOptions): Promise<jsPDF> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const palette = getPdfPalette(paletteId);
 
@@ -227,7 +259,7 @@ export async function generateRoomSeatingPlanPdf({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(255, 255, 255);
-    doc.text("Blackboard • Front of Room (Teacher's Stage)", pageWidth / 2, surfY + 3.8, { align: 'center' });
+    doc.text("Chalkboard • Front of Room (Teacher's Stage)", pageWidth / 2, surfY + 3.8, { align: 'center' });
 
     const leftBenches = plan.benches.filter((b) => b.side === 'LEFT');
     const middleBenches = plan.benches.filter((b) => b.side === 'MIDDLE');
@@ -489,10 +521,84 @@ export async function generateRoomSeatingPlanPdf({
     );
   });
 
-  const fileTitle = roomPlan
-    ? `Seating_Plan_Room_${roomPlan.roomNo}`
-    : `All_Rooms_Seating_Plan_${allocation.name.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  doc.save(`${fileTitle}.pdf`);
+  return doc;
+}
+
+/**
+ * 1. Generate & Download Room-Wise Seating Plan PDF
+ * Physical graphical diagram of Left & Right benches for printing outside examination rooms.
+ */
+export async function generateRoomSeatingPlanPdf(
+  options: GenerateRoomSeatingPdfOptions
+): Promise<void> {
+  const doc = await buildRoomSeatingPlanDoc(options);
+  if (options.roomPlan) {
+    doc.save(getRoomPdfFileName(options.roomPlan));
+  } else {
+    const cleanName = options.allocation.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+    doc.save(`All_Rooms_Seating_Plan_${cleanName}.pdf`);
+  }
+}
+
+/**
+ * 1b. Generate Individual Room PDFs Named "<RoomNo>,<Sec1>,<Sec2>....pdf" and Bundle into a .ZIP Archive
+ */
+export async function downloadRoomSeatingPlansZip(
+  options: Omit<GenerateRoomSeatingPdfOptions, 'roomPlan'> & {
+    onProgress?: (done: number, total: number) => void;
+  }
+): Promise<{ total: number; fileName: string }> {
+  const { allocation, onProgress, ...rest } = options;
+  const plans = allocation.roomPlans || [];
+  const zip = new JSZip();
+  const usedNames = new Set<string>();
+
+  for (let i = 0; i < plans.length; i++) {
+    const plan = plans[i];
+    const doc = await buildRoomSeatingPlanDoc({
+      ...rest,
+      allocation,
+      roomPlan: plan,
+    });
+    const arrayBuffer = doc.output('arraybuffer');
+
+    let fileName = getRoomPdfFileName(plan);
+    if (usedNames.has(fileName.toLowerCase())) {
+      const base = fileName.replace(/\.pdf$/i, '');
+      let idx = 2;
+      while (usedNames.has(`${base}_${idx}.pdf`.toLowerCase())) idx++;
+      fileName = `${base}_${idx}.pdf`;
+    }
+    usedNames.add(fileName.toLowerCase());
+    zip.file(fileName, arrayBuffer);
+
+    if (onProgress) {
+      onProgress(i + 1, plans.length);
+    }
+
+    if ((i + 1) % 5 === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const cleanAllocName = (allocation.name || 'Allocation').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const zipFileName = `Room_Seating_Plans_${cleanAllocName}.zip`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = zipFileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  return { total: plans.length, fileName: zipFileName };
 }
 
 /**

@@ -270,7 +270,7 @@ export function RoomSeatingDiagram({
             {/* Center Blackboard Badge */}
             <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-400/30 text-emerald-100 text-xs font-bold tracking-wider uppercase shadow-xs">
               <Presentation className="w-3.5 h-3.5 text-emerald-300" />
-              <span>Blackboard &bull; Front of Room (Teacher&apos;s Stage)</span>
+              <span>Chalkboard &bull; Front of Room (Teacher&apos;s Stage)</span>
             </div>
 
             {/* Directional Orientation Guide Bar */}
@@ -311,7 +311,7 @@ export function RoomSeatingDiagram({
                 {/* Center Facing Indicator */}
                 <div className="flex flex-col items-center justify-center text-center py-0.5">
                   <div className="text-[11px] font-black text-amber-300 tracking-wider uppercase flex items-center gap-1">
-                    <span>&#9650; Facing The Blackboard &#9650;</span>
+                    <span>&#9650; Facing The Chalkboard &#9650;</span>
                   </div>
                   <div className="text-[10px] text-emerald-200/90 font-medium">
                     Facing the board, benches on your left and right match below
