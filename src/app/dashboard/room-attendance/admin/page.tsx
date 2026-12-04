@@ -363,7 +363,7 @@ export default function AdminAttendancePage() {
       records: formattedRecords,
     };
 
-    saveAttendanceSubmission(submission);
+    saveAttendanceSubmission(submission, user?.id);
 
     toast({
       title: `Room ${activeRoomNo} Attendance Submitted!`,

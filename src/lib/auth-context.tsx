@@ -66,43 +66,6 @@ interface AuthContextType {
   updatePassword: (newPassword: string) => Promise<{ error: Error | null }>;
 }
 
-export const DEFAULT_GUEST_PROFILE: UserProfile = {
-  id: 'guest-session',
-  institution_id: 'guest-session',
-  institution_code: '001',
-  email: 'guest@dutyflow.in',
-  institution_name: 'Guest Profile',
-  approval_status: 'approved',
-  subscription_status: 'Free Access',
-  subscription_start_date: new Date().toISOString(),
-  subscription_end_date: null,
-  download_count: 0,
-  master_roster_downloads: 0,
-  individual_profile_downloads: 0,
-  daywise_profile_downloads: 0,
-  signatory_name: null,
-  signatory_designation: null,
-};
-
-const getGuestProfile = (): UserProfile => {
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem('dutyflow_guest_profile');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        delete parsed.institution_logo;
-        const email = parsed.email === 'guestuser@dutyflow.in' ? 'guest@dutyflow.in' : (parsed.email || 'guest@dutyflow.in');
-        return {
-          ...DEFAULT_GUEST_PROFILE,
-          ...parsed,
-          email,
-        };
-      }
-    } catch (_) { }
-  }
-  return DEFAULT_GUEST_PROFILE;
-};
-
 // Helper to construct an authenticated UserProfile from Supabase User object
 export const createProfileFromUser = (currentUser: User, dbData?: any): UserProfile => {
   const meta = currentUser.user_metadata || {};
@@ -122,13 +85,12 @@ export const createProfileFromUser = (currentUser: User, dbData?: any): UserProf
     || 'Free Access';
 
   const downloadCount = dbData?.download_count ?? 0;
-  const isGuest = currentUser.id === 'guest-session';
   const approvalStatus = (dbData?.approval_status as 'pending' | 'approved' | 'rejected' | 'suspended')
-    || (isGuest ? 'approved' : (dbData?.institution_code ? 'approved' : 'pending'));
+    || (dbData?.institution_code ? 'approved' : 'pending');
 
   const institutionCode = dbData?.institution_code
     ? formatInstitutionCode(dbData.institution_code)
-    : (isGuest ? '001' : (meta.institution_code ? formatInstitutionCode(meta.institution_code) : ''));
+    : (meta.institution_code ? formatInstitutionCode(meta.institution_code) : '');
   const institutionId = dbData?.institution_id || currentUser.id;
 
   return {
@@ -178,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchProfile = useCallback(async (currentUser: User) => {
     if (!currentUser?.id || currentUser.id === 'guest-session') {
-      setProfile(getGuestProfile());
+      setProfile(null);
       setIsLoading(false);
       return;
     }
@@ -253,6 +215,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
     let activeUserId: string | null = null;
 
+    // Clear any stale legacy guest profile key on init
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem('dutyflow_guest_profile');
+      } catch (_) {}
+    }
+
     // Initial session load
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!isMounted) return;
@@ -263,13 +232,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         fetchProfile(session.user);
       } else {
         activeUserId = null;
-        setProfile(getGuestProfile());
+        setProfile(null);
         setIsLoading(false);
       }
     }).catch(err => {
       console.error('getSession error:', err);
       if (isMounted) {
-        setProfile(getGuestProfile());
+        setUser(null);
+        setSession(null);
+        setProfile(null);
         setIsLoading(false);
       }
     });
@@ -296,7 +267,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } else {
         activeUserId = null;
-        setProfile(getGuestProfile());
+        setProfile(null);
         setIsLoading(false);
       }
     });
@@ -312,23 +283,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isUnsubscribed = false;
   const isFreeAccess = false;
 
-  const isGuest = !user || user.id === 'guest-session';
-  const approvalStatus: 'pending' | 'approved' | 'rejected' | 'suspended' = isGuest
-    ? 'approved'
+  const approvalStatus: 'pending' | 'approved' | 'rejected' | 'suspended' = !user
+    ? 'pending'
     : (profile?.approval_status === 'rejected' || profile?.approval_status === 'suspended'
         ? profile.approval_status
         : (profile?.approval_status === 'approved' || Boolean(profile?.institution_code) ? 'approved' : 'pending'));
-  const isApproved = approvalStatus === 'approved';
+  const isApproved = Boolean(user) && approvalStatus === 'approved';
 
   const refreshProfile = useCallback(async () => {
-    if (user && user.id !== 'guest-session') {
+    if (user && isUUID(user.id)) {
       await fetchProfile(user);
     }
   }, [user, fetchProfile]);
 
   // Auto-refresh periodically ONLY when profile is hydrated and genuinely pending approval
   useEffect(() => {
-    if (isLoading || !user || user.id === 'guest-session' || !profile || profile.id !== user.id || isApproved) return;
+    if (isLoading || !user || !isUUID(user.id) || !profile || profile.id !== user.id || isApproved) return;
     const interval = setInterval(() => {
       refreshProfile();
     }, 30000);
@@ -369,21 +339,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         : 'daywise_profile_downloads';
 
     if (!user) {
-      setProfile(prev => {
-        const currentProfile = prev || DEFAULT_GUEST_PROFILE;
-        const newProfile: UserProfile = {
-          ...currentProfile,
-          [countKey]: (currentProfile[countKey] || 0) + incrementAmount,
-          download_count: (currentProfile.download_count || 0) + incrementAmount,
-        };
-
-        if (typeof window !== 'undefined') {
-          try {
-            localStorage.setItem('dutyflow_guest_profile', JSON.stringify(newProfile));
-          } catch (_) { }
-        }
-        return newProfile;
-      });
       return;
     }
 
@@ -537,14 +492,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = async (updated: Partial<UserProfile>) => {
     if (!user || !isUUID(user.id)) {
-      const updatedProfile = { ...(profile || DEFAULT_GUEST_PROFILE), ...updated };
-      setProfile(updatedProfile);
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('dutyflow_guest_profile', JSON.stringify(updatedProfile));
-        } catch (_) { }
-      }
-      return { error: null };
+      return { error: new Error('Authentication required to update profile.') };
     }
     try {
       const { error } = await supabase
@@ -590,25 +538,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setUser(null);
       setSession(null);
-      setProfile(DEFAULT_GUEST_PROFILE);
+      setProfile(null);
       clearActiveAllotmentStorage();
 
-      // Clean up all local storage session items on sign out
+      // Clean up all localStorage and sessionStorage session/guest items on sign out
       if (typeof window !== 'undefined') {
-        const keysToRemove: string[] = [];
+        const lsKeysToRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
           if (key && key.startsWith('dutyflow_')) {
-            keysToRemove.push(key);
+            lsKeysToRemove.push(key);
           }
         }
-        keysToRemove.forEach(k => localStorage.removeItem(k));
+        lsKeysToRemove.forEach((k) => localStorage.removeItem(k));
+
+        const ssKeysToRemove: string[] = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const key = sessionStorage.key(i);
+          if (key && key.startsWith('dutyflow_')) {
+            ssKeysToRemove.push(key);
+          }
+        }
+        ssKeysToRemove.forEach((k) => sessionStorage.removeItem(k));
       }
 
-      router.push('/');
+      router.replace('/');
     } catch (err) {
       console.error('Error signing out:', err);
-      router.push('/');
+      setUser(null);
+      setSession(null);
+      setProfile(null);
+      router.replace('/');
     }
   };
 

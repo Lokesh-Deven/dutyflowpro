@@ -28,24 +28,37 @@ export default function AppLayout({
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState(false);
 
-  // Restrict student and invigilator roles from accessing administrative dashboard
+  // Restrict unauthenticated, student, and invigilator sessions from accessing administrative dashboard
   useEffect(() => {
     if (typeof window === 'undefined' || isAuthLoading) return;
-    
-    // If student session is active and no admin user is signed in, redirect student to My Examination
-    const studentSession = getStudentSession();
-    if (studentSession && studentSession.registerNumber && !user) {
-      router.replace('/student/my-examination');
-      return;
-    }
 
-    // If invigilator session is active and no admin user is signed in, redirect to Invigilator Dashboard
-    const invigilatorSession = getInvigilatorSession();
-    if (invigilatorSession && invigilatorSession.invigilatorId && !user) {
-      router.replace('/invigilator/dashboard');
-      return;
+    if (!user) {
+      const studentSession = getStudentSession();
+      if (studentSession && studentSession.registerNumber) {
+        router.replace('/student/my-examination');
+        return;
+      }
+
+      const invigilatorSession = getInvigilatorSession();
+      if (invigilatorSession && invigilatorSession.invigilatorId) {
+        router.replace('/invigilator/dashboard');
+        return;
+      }
+
+      router.replace('/');
     }
   }, [user, isAuthLoading, router]);
+
+  if (isAuthLoading || !user) {
+    return (
+      <div className="min-h-screen bg-[#f4f6fa] dark:bg-[#0b0f19] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <div className="w-9 h-9 border-2 border-[#6342e8] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+          {isAuthLoading ? 'Verifying session...' : 'Redirecting to sign in...'}
+        </p>
+      </div>
+    );
+  }
 
   const toggleSidebar = () => {
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {

@@ -466,7 +466,7 @@ export default function RoomAttendanceManualPage() {
         records: formattedRecords,
       };
 
-      saveAttendanceSubmission(submission);
+      saveAttendanceSubmission(submission, user?.id);
       submittedRoomsCount++;
     }
 

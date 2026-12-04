@@ -23,10 +23,21 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  RefreshCw,
 } from 'lucide-react';
 
 export function InvigilatorDashboardView() {
-  const { session, todayDuties, historyDuties, activeDuty, setActiveDuty } = useInvigilatorPortal();
+  const { session, todayDuties, historyDuties, activeDuty, setActiveDuty, refreshDuties } = useInvigilatorPortal();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshDuties();
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 300);
+    }
+  };
 
   // Navigation tab: 'today' | 'attendance' | 'history' | 'profile'
   const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'history' | 'profile'>('today');
@@ -70,16 +81,29 @@ export function InvigilatorDashboardView() {
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         {/* Top Greeting & Title (Requirement 2 & 24) */}
-        <div>
-          <div className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider mb-0.5">
-            Invigilator Dashboard
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider mb-0.5">
+              Invigilator Dashboard
+            </div>
+            <h1 className="font-headline font-black text-2xl sm:text-3xl text-slate-900 dark:text-white tracking-tight">
+              {greeting}, {session?.name || 'Invigilator'}
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
+              Review your hall duties, mark student attendance, and track examination sessions.
+            </p>
           </div>
-          <h1 className="font-headline font-black text-2xl sm:text-3xl text-slate-900 dark:text-white tracking-tight">
-            {greeting}, {session?.name || 'Invigilator'}
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-            Review your hall duties, mark student attendance, and track examination sessions.
-          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            className="h-10 px-3.5 rounded-xl border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold text-xs gap-1.5 shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
+          </Button>
         </div>
 
         {/* ========================================================================= */}

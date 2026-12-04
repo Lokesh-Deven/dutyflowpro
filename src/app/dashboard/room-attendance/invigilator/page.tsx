@@ -10,8 +10,13 @@ import {
   setRoomPublishStatus,
   publishAllRooms,
   unpublishAllRooms,
+  fetchRoomPublishMapFromCloud,
 } from '@/lib/room-attendance-publishing-service';
-import { getAllAttendanceSubmissions } from '@/lib/invigilator-portal-service';
+import {
+  getAllAttendanceSubmissions,
+  fetchAttendanceSubmissionsFromCloud,
+} from '@/lib/invigilator-portal-service';
+import { supabase } from '@/lib/supabase';
 import {
   buildAttendanceExamGroups,
   buildSessionRoomRows,
@@ -129,6 +134,36 @@ export default function InvigilatorAttendancePage() {
     setSelectedSessionId(sessionId);
     setSearchQuery('');
   };
+
+  // Fetch fresh publish state & attendance submissions directly from Supabase + Realtime
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    const syncFromSupabase = async () => {
+      await Promise.all([
+        fetchRoomPublishMapFromCloud(user.id),
+        fetchAttendanceSubmissionsFromCloud(user.id),
+      ]);
+      if (active) setPublishVersion((v) => v + 1);
+    };
+    syncFromSupabase();
+
+    const channel = supabase
+      .channel(`admin_invig_att_${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'saved_allotments', filter: `user_id=eq.${user.id}` },
+        () => {
+          syncFromSupabase();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
 
   // Listen for publish state and attendance submission changes
   useEffect(() => {

@@ -1,33 +1,81 @@
+import { supabase } from '@/lib/supabase';
+
 /**
  * Room Attendance Publishing Service
- * Manages publishing state of examination rooms for Invigilator Attendance
- * Enforces exclusivity & conflict prevention between Invigilator Portal and Admin Attendance
+ * Manages publishing state of examination rooms for Invigilator Attendance.
+ * Persists directly to Supabase (`saved_allotments` row `dutyflow_attendance_<institutionId>`)
+ * and mirrors via `/api/invigilator-portal/sync` so all devices stay synchronized in real time.
  */
 
-const STORAGE_KEY_PREFIX = 'dutyflow_room_publishing_';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const memoryPublishMapByScope: Record<string, Record<string, boolean>> = {};
 
-function getStorageKey(institutionId?: string): string {
-  const scope = institutionId || 'guest-session';
-  return `${STORAGE_KEY_PREFIX}${scope}`;
+function getScopeKey(institutionId?: string): string {
+  return (institutionId || '').trim() || 'default';
+}
+
+export function setRoomPublishMapFromCloud(
+  map: Record<string, boolean>,
+  institutionId?: string
+): void {
+  if (!map || typeof map !== 'object') return;
+  const scope = getScopeKey(institutionId);
+  memoryPublishMapByScope[scope] = {
+    ...(memoryPublishMapByScope[scope] || {}),
+    ...map,
+  };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('dutyflow:room-publishing-changed', {
+        detail: { source: 'cloud', institutionId },
+      })
+    );
+  }
+}
+
+export async function fetchRoomPublishMapFromCloud(
+  institutionId?: string
+): Promise<Record<string, boolean>> {
+  const cleanId = (institutionId || '').trim();
+  if (!cleanId) return {};
+
+  // 1. Direct Supabase query when institutionId is a valid UUID
+  if (UUID_REGEX.test(cleanId)) {
+    try {
+      const { data } = await supabase
+        .from('saved_allotments')
+        .select('assignments')
+        .eq('id', `dutyflow_attendance_${cleanId}`)
+        .maybeSingle();
+
+      if (data?.assignments?.roomPublishMap && typeof data.assignments.roomPublishMap === 'object') {
+        memoryPublishMapByScope[getScopeKey(cleanId)] = data.assignments.roomPublishMap;
+        return data.assignments.roomPublishMap;
+      }
+    } catch (_) {}
+  }
+
+  // 2. Fallback to API sync endpoint (which queries Supabase with server credentials)
+  try {
+    const res = await fetch(`/api/invigilator-portal/sync?institutionId=${encodeURIComponent(cleanId)}&_t=${Date.now()}`, {
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.roomPublishMap && typeof json.roomPublishMap === 'object') {
+        memoryPublishMapByScope[getScopeKey(cleanId)] = json.roomPublishMap;
+        return json.roomPublishMap;
+      }
+    }
+  } catch (_) {}
+
+  return memoryPublishMapByScope[getScopeKey(cleanId)] || {};
 }
 
 export function getRoomPublishMap(institutionId?: string): Record<string, boolean> {
   if (typeof window === 'undefined') return {};
-  try {
-    const key = getStorageKey(institutionId);
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      return JSON.parse(raw);
-    }
-    // Check fallback for guest
-    if (!institutionId || institutionId === 'guest-session') {
-      const guestRaw = localStorage.getItem('dutyflow_guest_room_publishing');
-      if (guestRaw) return JSON.parse(guestRaw);
-    }
-    return {};
-  } catch (_) {
-    return {};
-  }
+  const scope = getScopeKey(institutionId);
+  return { ...(memoryPublishMapByScope[scope] || {}) };
 }
 
 export function isRoomPublished(
@@ -38,7 +86,7 @@ export function isRoomPublished(
   if (!roomNo) return false;
   const map = getRoomPublishMap(institutionId);
   const cleanRoom = String(roomNo).trim();
-  
+
   // Check composite key first (examId + roomNo)
   if (examId) {
     const compositeKey = `${examId}_${cleanRoom}`;
@@ -52,13 +100,47 @@ export function isRoomPublished(
     return Boolean(map[cleanRoom]);
   }
 
-  // Demo fallback for room 108 if not explicitly set
-  if (cleanRoom === '108') {
-    return true;
-  }
-
   // Default: Unpublished (false)
   return false;
+}
+
+async function syncPublishMapToSupabaseDirect(
+  map: Record<string, boolean>,
+  institutionId?: string
+): Promise<void> {
+  const cleanId = (institutionId || '').trim();
+  if (!cleanId || !UUID_REGEX.test(cleanId)) return;
+
+  try {
+    const rowId = `dutyflow_attendance_${cleanId}`;
+    const { data: existing } = await supabase
+      .from('saved_allotments')
+      .select('assignments')
+      .eq('id', rowId)
+      .maybeSingle();
+
+    const currentSubmissions = Array.isArray(existing?.assignments?.attendanceSubmissions)
+      ? existing.assignments.attendanceSubmissions
+      : [];
+    const now = new Date().toISOString();
+
+    await supabase.from('saved_allotments').upsert({
+      id: rowId,
+      user_id: cleanId,
+      name: 'Room Attendance & Publishing Sync',
+      status: 'Published',
+      invigilators: [],
+      examinations: [],
+      assignments: {
+        _record_type: 'RoomAttendanceSync',
+        roomPublishMap: map,
+        attendanceSubmissions: currentSubmissions,
+        updatedAt: now,
+      },
+      created_at: now,
+      updated_at: now,
+    });
+  } catch (_) {}
 }
 
 function persistAndBroadcastPublishMap(
@@ -66,11 +148,8 @@ function persistAndBroadcastPublishMap(
   institutionId: string | undefined,
   eventDetail: Record<string, any>
 ): void {
-  const key = getStorageKey(institutionId);
-  localStorage.setItem(key, JSON.stringify(map));
-  if (!institutionId || institutionId === 'guest-session') {
-    localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(map));
-  }
+  const scope = getScopeKey(institutionId);
+  memoryPublishMapByScope[scope] = { ...map };
 
   window.dispatchEvent(
     new CustomEvent('dutyflow:room-publishing-changed', {
@@ -78,18 +157,23 @@ function persistAndBroadcastPublishMap(
     })
   );
 
-  // Best-effort sync publish state to server/cloud so Invigilator Dashboard receives it immediately
-  try {
-    fetch('/api/invigilator-portal/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'sync-publishing',
-        institutionId: institutionId || 'guest-session',
-        roomPublishMap: map,
-      }),
-    }).catch(() => {});
-  } catch (_) {}
+  // Persist directly to Supabase (triggers Supabase Realtime across all mobile devices)
+  syncPublishMapToSupabaseDirect(map, institutionId).catch(() => {});
+
+  // Also sync via server API endpoint so server store & Supabase stay aligned
+  if (institutionId) {
+    try {
+      fetch('/api/invigilator-portal/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'sync-publishing',
+          institutionId,
+          roomPublishMap: map,
+        }),
+      }).catch(() => {});
+    } catch (_) {}
+  }
 }
 
 export function setRoomPublishStatus(

@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import { useAllotment } from '@/lib/allotment-context';
 import { useStudentSeating } from '@/lib/student-seating-context';
-import { getAllAttendanceSubmissions } from '@/lib/invigilator-portal-service';
+import {
+  getAllAttendanceSubmissions,
+  fetchAttendanceSubmissionsFromCloud,
+} from '@/lib/invigilator-portal-service';
+import { supabase } from '@/lib/supabase';
 import { RoomAttendanceSubmission } from '@/lib/invigilator-portal-types';
 import {
   buildAttendanceExamGroups,
@@ -58,7 +62,7 @@ import {
 } from 'lucide-react';
 
 export default function AttendanceStatusPage() {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const { activeAllotment, savedAllotments, signatory, pdfPaletteId } = useAllotment();
   const { allocations } = useStudentSeating();
   const { toast } = useToast();
@@ -132,24 +136,45 @@ export default function AttendanceStatusPage() {
   const examDate = selectedSession?.formattedDate || selectedSession?.date || '';
   const examTimings = selectedSession?.formattedTimings || '';
 
-  // Load submissions from single-source-of-truth storage
-  const loadSubmissions = () => {
+  // Load submissions directly from Supabase + Realtime
+  const loadSubmissions = async () => {
     setIsRefreshing(true);
-    const list = getAllAttendanceSubmissions();
-    setSubmissions(list);
-    setTimeout(() => setIsRefreshing(false), 200);
+    if (user?.id) {
+      const cloudList = await fetchAttendanceSubmissionsFromCloud(user.id);
+      setSubmissions(cloudList);
+    } else {
+      setSubmissions(getAllAttendanceSubmissions());
+    }
+    setIsRefreshing(false);
   };
 
   useEffect(() => {
     loadSubmissions();
-    const handleUpdate = () => loadSubmissions();
+    const handleUpdate = () => setSubmissions(getAllAttendanceSubmissions());
     window.addEventListener('dutyflow:attendance-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    if (user?.id) {
+      channel = supabase
+        .channel(`admin_status_att_${user.id}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'saved_allotments', filter: `user_id=eq.${user.id}` },
+          () => {
+            loadSubmissions();
+          }
+        )
+        .subscribe();
+    }
+
     return () => {
       window.removeEventListener('dutyflow:attendance-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
+      if (channel) supabase.removeChannel(channel);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   // Submissions scoped strictly to the selected session (latest submission per room wins)
   const sessionSubmissions = useMemo(() => {

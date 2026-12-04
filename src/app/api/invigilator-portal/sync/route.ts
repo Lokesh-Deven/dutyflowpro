@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import {
   getInvigilatorDataServer,
@@ -7,6 +8,125 @@ import {
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function getServerSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && serviceKey) {
+    return createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabase;
+}
+
+async function resolveInstitutionIdFromCode(
+  db: ReturnType<typeof getServerSupabase>,
+  code: string
+): Promise<{ institutionId?: string; institutionCode?: string; institutionName?: string }> {
+  const cleanFormatted = (code || '').trim().padStart(3, '0');
+  if (!cleanFormatted) return {};
+  try {
+    const { data: regData } = await db
+      .from('institution_code_registry')
+      .select('institution_id, institution_code, institution_name')
+      .eq('institution_code', cleanFormatted)
+      .maybeSingle();
+
+    if (regData?.institution_id) {
+      return {
+        institutionId: regData.institution_id,
+        institutionCode: regData.institution_code,
+        institutionName: regData.institution_name || undefined,
+      };
+    }
+
+    const { data: profData } = await db
+      .from('profiles')
+      .select('id, institution_code, institution_name')
+      .eq('institution_code', cleanFormatted)
+      .maybeSingle();
+
+    if (profData?.id) {
+      return {
+        institutionId: profData.id,
+        institutionCode: profData.institution_code || cleanFormatted,
+        institutionName: profData.institution_name || undefined,
+      };
+    }
+  } catch (_) {}
+  return {};
+}
+
+async function upsertAttendanceSyncRow(
+  db: ReturnType<typeof getServerSupabase>,
+  institutionId: string,
+  updater: (current: {
+    roomPublishMap: Record<string, boolean>;
+    attendanceSubmissions: any[];
+  }) => {
+    roomPublishMap: Record<string, boolean>;
+    attendanceSubmissions: any[];
+  }
+): Promise<{ roomPublishMap: Record<string, boolean>; attendanceSubmissions: any[]; error?: string }> {
+  const rowId = `dutyflow_attendance_${institutionId}`;
+  let currentPublishMap: Record<string, boolean> = {};
+  let currentSubmissions: any[] = [];
+
+  try {
+    const { data: existing } = await db
+      .from('saved_allotments')
+      .select('assignments')
+      .eq('id', rowId)
+      .maybeSingle();
+
+    if (existing?.assignments) {
+      if (existing.assignments.roomPublishMap && typeof existing.assignments.roomPublishMap === 'object') {
+        currentPublishMap = existing.assignments.roomPublishMap;
+      }
+      if (Array.isArray(existing.assignments.attendanceSubmissions)) {
+        currentSubmissions = existing.assignments.attendanceSubmissions;
+      }
+    }
+  } catch (_) {}
+
+  const next = updater({
+    roomPublishMap: currentPublishMap,
+    attendanceSubmissions: currentSubmissions,
+  });
+
+  const now = new Date().toISOString();
+  const payload: any = {
+    id: rowId,
+    user_id: institutionId,
+    name: 'Room Attendance & Publishing Sync',
+    status: 'Published',
+    invigilators: [],
+    examinations: [],
+    assignments: {
+      _record_type: 'RoomAttendanceSync',
+      roomPublishMap: next.roomPublishMap,
+      attendanceSubmissions: next.attendanceSubmissions,
+      updatedAt: now,
+    },
+    created_at: now,
+    updated_at: now,
+  };
+
+  try {
+    const { error } = await db.from('saved_allotments').upsert(payload);
+    if (error) {
+      console.warn('[InvigilatorSync] Supabase upsert warning:', error.message);
+      return { ...next, error: error.message };
+    }
+  } catch (err: any) {
+    return { ...next, error: err?.message || 'Supabase upsert failed' };
+  }
+
+  return next;
+}
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
@@ -44,13 +164,18 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const db = getServerSupabase();
+
     let institutionId: string = institutionIdParam;
     let resolvedCode: string = institutionCode;
     let institutionName: string = 'Institution';
     let invigilatorDirectory: any[] = [];
     let savedAllotments: any[] = [];
+    let roomPublishMap: Record<string, boolean> = {};
+    let attendanceSubmissions: any[] = [];
+    let allocations: any[] = [];
 
-    // Step 1: Load from shared server store (file-persisted, cross-device)
+    // Step 1: Load fallback mirror from server store (overridden by fresh Supabase data below)
     const serverData = getInvigilatorDataServer(resolvedCode, institutionId);
     if (serverData) {
       if (serverData.institutionName && institutionName === 'Institution') {
@@ -61,112 +186,123 @@ export async function GET(req: NextRequest) {
       }
       invigilatorDirectory = serverData.invigilatorDirectory || [];
       savedAllotments = serverData.savedAllotments || [];
+      roomPublishMap = serverData.roomPublishMap || {};
+      attendanceSubmissions = serverData.attendanceSubmissions || [];
+      allocations = serverData.allocations || [];
     }
 
     // Step 2: Resolve institution from Supabase if needed
     if (!institutionId && resolvedCode) {
-      const cleanFormatted = resolvedCode.padStart(3, '0');
+      const resolved = await resolveInstitutionIdFromCode(db, resolvedCode);
+      if (resolved.institutionId) {
+        institutionId = resolved.institutionId;
+        resolvedCode = resolved.institutionCode || resolvedCode;
+        institutionName = resolved.institutionName || institutionName;
+      }
+    }
+
+    // Step 3: Query Supabase directly FIRST for fresh directory, allotments, seating allocations, publishing & attendance
+    if (institutionId && UUID_REGEX.test(institutionId)) {
       try {
-        const { data: regData } = await supabase
-          .from('institution_code_registry')
-          .select('institution_id, institution_code, institution_name')
-          .eq('institution_code', cleanFormatted)
-          .maybeSingle();
-
-        if (regData?.institution_id) {
-          institutionId = regData.institution_id;
-          resolvedCode = regData.institution_code;
-          institutionName = regData.institution_name || institutionName;
-        } else {
-          const { data: profData } = await supabase
+        const [profRes, allotmentsRes] = await Promise.all([
+          db
             .from('profiles')
-            .select('id, institution_code, institution_name')
-            .eq('institution_code', cleanFormatted)
-            .maybeSingle();
+            .select('invigilator_directory, institution_name')
+            .eq('id', institutionId)
+            .maybeSingle(),
+          db
+            .from('saved_allotments')
+            .select('*')
+            .eq('user_id', institutionId)
+            .order('created_at', { ascending: false }),
+        ]);
 
-          if (profData?.id) {
-            institutionId = profData.id;
-            resolvedCode = profData.institution_code || cleanFormatted;
-            institutionName = profData.institution_name || institutionName;
+        if (profRes.data?.invigilator_directory && Array.isArray(profRes.data.invigilator_directory) && profRes.data.invigilator_directory.length > 0) {
+          invigilatorDirectory = profRes.data.invigilator_directory;
+        }
+        if (profRes.data?.institution_name) {
+          institutionName = profRes.data.institution_name;
+        }
+
+        const allotmentsData = allotmentsRes.data;
+        if (allotmentsData && Array.isArray(allotmentsData) && allotmentsData.length > 0) {
+          const dbAllotments: any[] = [];
+          const dbAllocations: any[] = [];
+
+          for (const row of allotmentsData) {
+            if (row.id === `dutyflow_attendance_${institutionId}` || row.assignments?._record_type === 'RoomAttendanceSync') {
+              if (row.assignments?.roomPublishMap && typeof row.assignments.roomPublishMap === 'object') {
+                roomPublishMap = row.assignments.roomPublishMap;
+              }
+              if (Array.isArray(row.assignments?.attendanceSubmissions)) {
+                attendanceSubmissions = row.assignments.attendanceSubmissions;
+              }
+              continue;
+            }
+
+            if (row.assignments?._record_type === 'SeatingAllocation') {
+              const alloc = row.assignments?.seatingAllocation;
+              if (alloc && (alloc.isPublished === true || alloc.status === 'Published' || row.status === 'Published')) {
+                dbAllocations.push(alloc);
+              }
+              continue;
+            }
+
+            if (row.id !== `dutyflow_workspace_${institutionId}`) {
+              dbAllotments.push({
+                id: row.id,
+                name: row.name,
+                invigilators: row.invigilators || [],
+                examinations: row.examinations || [],
+                assignments: row.assignments || {},
+                createdAt: row.created_at,
+                status: row.status || 'Draft',
+                roomAllocations: row.assignments?.roomAllocations || row.room_allocations || undefined,
+              });
+            }
+          }
+
+          if (dbAllotments.length > 0) {
+            savedAllotments = dbAllotments;
+          }
+          if (dbAllocations.length > 0) {
+            allocations = dbAllocations;
           }
         }
       } catch (_) {}
-    }
 
-    // Step 3: Query Supabase directly FIRST for fresh invigilator directory & saved allotments
-    if (institutionId) {
-      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
-      if (isUUID) {
+      // SECURITY DEFINER RPC fallback when RLS blocks direct saved_allotments reads
+      if (savedAllotments.length === 0) {
         try {
-          const [profRes, allotmentsRes] = await Promise.all([
-            supabase
-              .from('profiles')
-              .select('invigilator_directory, institution_name')
-              .eq('id', institutionId)
-              .maybeSingle(),
-            supabase
-              .from('saved_allotments')
-              .select('*')
-              .eq('user_id', institutionId)
-              .order('created_at', { ascending: false }),
-          ]);
-
-          if (profRes.data?.invigilator_directory && Array.isArray(profRes.data.invigilator_directory) && profRes.data.invigilator_directory.length > 0) {
-            invigilatorDirectory = profRes.data.invigilator_directory;
+          const { data: rpcData } = await db.rpc('get_invigilator_portal_sync_data', {
+            p_institution_code: resolvedCode || '',
+            p_institution_id: institutionId || null,
+          });
+          if (rpcData?.success && Array.isArray(rpcData.savedAllotments) && rpcData.savedAllotments.length > 0) {
+            savedAllotments = rpcData.savedAllotments;
           }
-          if (profRes.data?.institution_name) {
-            institutionName = profRes.data.institution_name;
-          }
-
-          const allotmentsData = allotmentsRes.data;
-          if (allotmentsData && Array.isArray(allotmentsData) && allotmentsData.length > 0) {
-            const dbAllotments: any[] = [];
-            for (const row of allotmentsData) {
-              if (row.assignments?._record_type !== 'SeatingAllocation' && row.id !== `dutyflow_workspace_${institutionId}`) {
-                dbAllotments.push({
-                  id: row.id,
-                  name: row.name,
-                  invigilators: row.invigilators || [],
-                  examinations: row.examinations || [],
-                  assignments: row.assignments || {},
-                  createdAt: row.created_at,
-                  status: row.status || 'Draft',
-                  roomAllocations: row.assignments?.roomAllocations || row.room_allocations || undefined,
-                });
-              }
-            }
-            if (dbAllotments.length > 0) {
-              savedAllotments = dbAllotments;
-            }
+          if (rpcData?.success && Array.isArray(rpcData.invigilatorDirectory) && invigilatorDirectory.length === 0) {
+            invigilatorDirectory = rpcData.invigilatorDirectory;
           }
         } catch (_) {}
+      }
 
-        // SECURITY DEFINER RPC fallback when RLS blocks direct saved_allotments reads
-        if (savedAllotments.length === 0) {
-          try {
-            const { data: rpcData } = await supabase.rpc('get_invigilator_portal_sync_data', {
-              p_institution_code: resolvedCode || '',
-              p_institution_id: institutionId || null,
-            });
-            if (rpcData?.success && Array.isArray(rpcData.savedAllotments) && rpcData.savedAllotments.length > 0) {
-              savedAllotments = rpcData.savedAllotments;
-            }
-            if (rpcData?.success && Array.isArray(rpcData.invigilatorDirectory) && invigilatorDirectory.length === 0) {
-              invigilatorDirectory = rpcData.invigilatorDirectory;
-            }
-          } catch (_) {}
-        }
-
-        // Persist fresh Supabase data to server store
-        if (invigilatorDirectory.length > 0 || savedAllotments.length > 0) {
-          saveInvigilatorDataServer({
-            institutionCode: resolvedCode,
-            institutionId,
-            institutionName,
-            invigilatorDirectory,
-            savedAllotments,
-          });
-        }
+      // Mirror fresh Supabase data to server store
+      if (
+        invigilatorDirectory.length > 0 ||
+        savedAllotments.length > 0 ||
+        Object.keys(roomPublishMap).length > 0 ||
+        attendanceSubmissions.length > 0
+      ) {
+        saveInvigilatorDataServer({
+          institutionCode: resolvedCode,
+          institutionId,
+          institutionName,
+          invigilatorDirectory,
+          savedAllotments,
+          roomPublishMap,
+          attendanceSubmissions,
+        });
       }
     }
 
@@ -216,10 +352,11 @@ export async function GET(req: NextRequest) {
         institutionName,
         invigilatorDirectory,
         savedAllotments,
-        roomPublishMap: serverData?.roomPublishMap || {},
-        allocations: serverData?.allocations || [],
+        roomPublishMap,
+        attendanceSubmissions,
+        allocations,
         matchedInvigilator,
-        allocationsCount: serverData?.allocations?.length || 0,
+        allocationsCount: allocations.length,
         timestamp: new Date().toISOString(),
       },
       { headers: NO_CACHE_HEADERS }
@@ -241,11 +378,22 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
+    const db = getServerSupabase();
     const body = await req.json();
     const action = (body.action || '').trim();
     const institutionCode = (body.institutionCode || '').trim() || '001';
-    const institutionId = (body.institutionId || '').trim();
-    const institutionName = (body.institutionName || '').trim();
+    let institutionId = (body.institutionId || '').trim();
+    let institutionName = (body.institutionName || '').trim();
+
+    if ((!institutionId || !UUID_REGEX.test(institutionId)) && institutionCode) {
+      const resolved = await resolveInstitutionIdFromCode(db, institutionCode);
+      if (resolved.institutionId) {
+        institutionId = resolved.institutionId;
+        if (!institutionName && resolved.institutionName) {
+          institutionName = resolved.institutionName;
+        }
+      }
+    }
 
     if (action === 'sync-invigilators') {
       saveInvigilatorDataServer({
@@ -263,15 +411,122 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'sync-publishing') {
+      const incomingMap = (body.roomPublishMap && typeof body.roomPublishMap === 'object') ? body.roomPublishMap : {};
+      let persistedResult: { roomPublishMap: Record<string, boolean>; attendanceSubmissions: any[]; error?: string } = {
+        roomPublishMap: incomingMap,
+        attendanceSubmissions: [],
+      };
+
+      if (institutionId && UUID_REGEX.test(institutionId)) {
+        persistedResult = await upsertAttendanceSyncRow(db, institutionId, (current) => ({
+          roomPublishMap: {
+            ...current.roomPublishMap,
+            ...incomingMap,
+          },
+          attendanceSubmissions: current.attendanceSubmissions,
+        }));
+      }
+
       saveInvigilatorDataServer({
         institutionCode,
         institutionId,
         institutionName,
-        roomPublishMap: body.roomPublishMap || {},
+        roomPublishMap: persistedResult.roomPublishMap,
       });
 
       return NextResponse.json(
-        { success: true, synced: true },
+        {
+          success: true,
+          synced: true,
+          roomPublishMap: persistedResult.roomPublishMap,
+          supabaseError: persistedResult.error,
+        },
+        { headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    if (action === 'submit-attendance' && body.submission) {
+      const incomingSub = body.submission;
+      let persistedResult: { roomPublishMap: Record<string, boolean>; attendanceSubmissions: any[]; error?: string } = {
+        roomPublishMap: {},
+        attendanceSubmissions: [incomingSub],
+      };
+
+      if (institutionId && UUID_REGEX.test(institutionId)) {
+        persistedResult = await upsertAttendanceSyncRow(db, institutionId, (current) => {
+          const nextSubs = [...current.attendanceSubmissions];
+          const idx = nextSubs.findIndex(
+            (s) => (incomingSub.dutyId && s.dutyId === incomingSub.dutyId) || (incomingSub.id && s.id === incomingSub.id)
+          );
+          if (idx >= 0) {
+            nextSubs[idx] = incomingSub;
+          } else {
+            nextSubs.unshift(incomingSub);
+          }
+          return {
+            roomPublishMap: current.roomPublishMap,
+            attendanceSubmissions: nextSubs,
+          };
+        });
+      }
+
+      saveInvigilatorDataServer({
+        institutionCode,
+        institutionId,
+        institutionName,
+        attendanceSubmissions: persistedResult.attendanceSubmissions,
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          synced: true,
+          submission: incomingSub,
+          attendanceSubmissions: persistedResult.attendanceSubmissions,
+          supabaseError: persistedResult.error,
+        },
+        { headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    if (action === 'request-correction' && body.dutyId) {
+      const dutyId = String(body.dutyId);
+      const reason = String(body.reason || 'Correction requested by invigilator');
+      let updatedSub: any = null;
+      let persistedSubs: any[] = [];
+
+      if (institutionId && UUID_REGEX.test(institutionId)) {
+        const persistedResult = await upsertAttendanceSyncRow(db, institutionId, (current) => {
+          const nextSubs = current.attendanceSubmissions.map((s) => {
+            if (s.dutyId === dutyId) {
+              updatedSub = {
+                ...s,
+                correctionRequested: true,
+                correctionReason: reason,
+              };
+              return updatedSub;
+            }
+            return s;
+          });
+          return {
+            roomPublishMap: current.roomPublishMap,
+            attendanceSubmissions: nextSubs,
+          };
+        });
+        persistedSubs = persistedResult.attendanceSubmissions;
+      }
+
+      if (persistedSubs.length > 0) {
+        saveInvigilatorDataServer({
+          institutionCode,
+          institutionId,
+          institutionName,
+          attendanceSubmissions: persistedSubs,
+        });
+      }
+
+      return NextResponse.json(
+        { success: Boolean(updatedSub), submission: updatedSub, attendanceSubmissions: persistedSubs },
         { headers: NO_CACHE_HEADERS }
       );
     }

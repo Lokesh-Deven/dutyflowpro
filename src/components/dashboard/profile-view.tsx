@@ -45,22 +45,21 @@ export function ProfileView() {
   const [editedName, setEditedName] = useState(profile?.institution_name || '');
   const [isSaving, setIsSaving] = useState(false);
 
-  const isGuest = !user || profile?.id === 'guest-session';
-  const institutionName = isGuest
-    ? (profile?.institution_name || "Guest Profile")
-    : (profile?.institution_name && profile.institution_name !== 'Guest Profile' ? profile.institution_name : null)
-      || (user?.user_metadata?.institution_name as string)
-      || (user?.email ? user.email.split('@')[0] : "Institution");
+  const institutionName =
+    (profile?.institution_name && profile.institution_name !== 'Guest Profile' ? profile.institution_name : null)
+    || (user?.user_metadata?.institution_name as string)
+    || (user?.email ? user.email.split('@')[0] : "Institution");
 
-  const email = isGuest
-    ? "guest@dutyflow.in"
-    : (user?.email || (profile?.email && profile.email !== 'guest@dutyflow.in' ? profile.email : null) || "user@dutyflow.in");
+  const email =
+    user?.email
+    || (profile?.email && profile.email !== 'guest@dutyflow.in' ? profile.email : null)
+    || "";
 
   // Strictly single letter initial (first letter of institution name)
   const singleInitial = (institutionName.trim().charAt(0) || email.trim().charAt(0) || "U").toUpperCase();
 
-  const isApproved = profile?.approval_status === 'approved' || (profile?.institution_code && profile?.approval_status !== 'suspended' && profile?.approval_status !== 'rejected') || isGuest;
-  const institutionCode = profile?.institution_code || (isGuest ? '001' : '');
+  const isApproved = Boolean(user) && (profile?.approval_status === 'approved' || (Boolean(profile?.institution_code) && profile?.approval_status !== 'suspended' && profile?.approval_status !== 'rejected'));
+  const institutionCode = profile?.institution_code || '';
   const [copiedCode, setCopiedCode] = useState(false);
 
   const handleCopyCode = () => {

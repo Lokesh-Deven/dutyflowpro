@@ -9,6 +9,7 @@ export interface PublishedWorkspaceData {
   invigilatorDirectory?: any[];
   savedAllotments?: any[];
   roomPublishMap?: Record<string, boolean>;
+  attendanceSubmissions?: any[];
 }
 
 export interface InstitutionPublishedRecord {
@@ -274,6 +275,7 @@ export function saveInvigilatorDataServer(params: {
   invigilatorDirectory?: any[];
   savedAllotments?: any[];
   roomPublishMap?: Record<string, boolean>;
+  attendanceSubmissions?: any[];
 }): void {
   const store = loadStore();
   const code = normalizeCode(params.institutionCode);
@@ -307,6 +309,18 @@ export function saveInvigilatorDataServer(params: {
     };
   }
 
+  if (Array.isArray(params.attendanceSubmissions)) {
+    const existing = currentInst.workspace.attendanceSubmissions || [];
+    const mergedMap = new Map<string, any>();
+    for (const item of existing) {
+      if (item?.dutyId || item?.id) mergedMap.set(item.dutyId || item.id, item);
+    }
+    for (const item of params.attendanceSubmissions) {
+      if (item?.dutyId || item?.id) mergedMap.set(item.dutyId || item.id, item);
+    }
+    currentInst.workspace.attendanceSubmissions = Array.from(mergedMap.values());
+  }
+
   if (params.institutionId && !currentInst.institutionId) {
     currentInst.institutionId = params.institutionId;
   }
@@ -332,6 +346,7 @@ export function getInvigilatorDataServer(
   savedAllotments: any[];
   allocations: SeatingAllocationRecord[];
   roomPublishMap?: Record<string, boolean>;
+  attendanceSubmissions?: any[];
   institutionName?: string;
   institutionId?: string;
   institutionCode: string;
@@ -362,6 +377,7 @@ export function getInvigilatorDataServer(
       savedAllotments: [],
       allocations: [],
       roomPublishMap: {},
+      attendanceSubmissions: [],
       institutionCode: code,
     };
   }
@@ -375,6 +391,7 @@ export function getInvigilatorDataServer(
     savedAllotments: inst.workspace?.savedAllotments || [],
     allocations: publishedAllocations,
     roomPublishMap: inst.workspace?.roomPublishMap || {},
+    attendanceSubmissions: inst.workspace?.attendanceSubmissions || [],
     institutionName: inst.institutionName,
     institutionId: inst.institutionId,
     institutionCode: inst.institutionCode,

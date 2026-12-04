@@ -106,16 +106,12 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
   const pathname = usePathname();
   const { user, profile, signOut } = useAuth();
 
-  const isGuest = !user || profile?.id === 'guest-session';
-  const institutionName = isGuest
-    ? (profile?.institution_name || "Guest Profile")
-    : (profile?.institution_name && profile.institution_name !== 'Guest Profile' ? profile.institution_name : null)
+  const institutionName =
+    (profile?.institution_name && profile.institution_name !== 'Guest Profile' ? profile.institution_name : null)
     || (user?.user_metadata?.institution_name as string)
     || (user?.email ? user.email.split('@')[0] : "Institution");
 
-  const userRole = isGuest
-    ? 'Guest'
-    : 'Institution Account';
+  const userRole = 'Institution Account';
 
   const singleInitial = (institutionName.trim().charAt(0) || user?.email?.trim().charAt(0) || "U").toUpperCase();
 

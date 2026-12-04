@@ -10,12 +10,16 @@ import {
 import { SeatingAllocationRecord } from './student-seating-types';
 import { DirectoryInvigilator, Invigilator, SavedAllotment } from './types';
 import { resolveInstitutionByCode, formatInstitutionCode } from './institution-service';
-import { isRoomPublished } from './room-attendance-publishing-service';
+import { isRoomPublished, setRoomPublishMapFromCloud } from './room-attendance-publishing-service';
+import { supabase } from './supabase';
 
 const SESSION_KEY = 'dutyflow_active_invigilator_session';
 const PINS_KEY = 'dutyflow_invigilator_pins';
-const ATTENDANCE_SUBMISSIONS_KEY = 'dutyflow_room_attendance_submissions';
 const DRAFT_PREFIX = 'dutyflow_attendance_draft_';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// In-memory store synchronized directly with Supabase (never relies on localStorage as source of truth)
+let memoryAttendanceSubmissions: RoomAttendanceSubmission[] = [];
 
 /**
  * SHA-256 PIN hashing helper using native Web Crypto API
@@ -92,7 +96,13 @@ export async function syncInvigilatorPortalFromCloud(
     if (res.ok) {
       const json = await res.json();
       if (json.success) {
-        const effInstId = json.institutionId || institutionId || 'guest-session';
+        const effInstId = json.institutionId || institutionId;
+        if (!effInstId) {
+          return {
+            success: false,
+            error: 'Institution ID could not be resolved.',
+          };
+        }
 
         // Cache invigilator directory to localStorage for instant future lookups
         if (Array.isArray(json.invigilatorDirectory) && json.invigilatorDirectory.length > 0 && typeof window !== 'undefined') {
@@ -114,17 +124,14 @@ export async function syncInvigilatorPortalFromCloud(
           } catch (_) {}
         }
 
-        // Cache room publishing state so published duties appear across devices
-        if (json.roomPublishMap && typeof json.roomPublishMap === 'object' && Object.keys(json.roomPublishMap).length > 0 && typeof window !== 'undefined') {
-          try {
-            const existingRaw = localStorage.getItem(`dutyflow_room_publishing_${effInstId}`);
-            const existingMap = existingRaw ? JSON.parse(existingRaw) : {};
-            const mergedMap = { ...existingMap, ...json.roomPublishMap };
-            localStorage.setItem(`dutyflow_room_publishing_${effInstId}`, JSON.stringify(mergedMap));
-            if (effInstId === 'guest-session') {
-              localStorage.setItem('dutyflow_guest_room_publishing', JSON.stringify(mergedMap));
-            }
-          } catch (_) {}
+        // Sync room publishing state directly from Supabase into memory (no localStorage source of truth)
+        if (json.roomPublishMap && typeof json.roomPublishMap === 'object') {
+          setRoomPublishMapFromCloud(json.roomPublishMap, effInstId);
+        }
+
+        // Sync attendance submissions directly from Supabase into memory
+        if (Array.isArray(json.attendanceSubmissions)) {
+          setAttendanceSubmissionsFromCloud(json.attendanceSubmissions);
         }
 
         // Cache seating allocations if returned so student counts & rosters stay synced
@@ -427,42 +434,190 @@ export async function changeInvigilatorPin(
 }
 
 /**
- * Fetches all attendance submissions across rooms
+ * Replaces the in-memory attendance submissions list from Supabase cloud sync
+ */
+export function setAttendanceSubmissionsFromCloud(subs: RoomAttendanceSubmission[]): void {
+  if (!Array.isArray(subs)) return;
+  memoryAttendanceSubmissions = [...subs];
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dutyflow:attendance-updated', { detail: { source: 'cloud' } }));
+  }
+}
+
+/**
+ * Fetches attendance submissions directly from Supabase (with API sync fallback)
+ */
+export async function fetchAttendanceSubmissionsFromCloud(
+  institutionId?: string,
+  institutionCode?: string
+): Promise<RoomAttendanceSubmission[]> {
+  const cleanId = (institutionId || '').trim();
+  const cleanCode = (institutionCode || '').trim();
+
+  if (cleanId && UUID_REGEX.test(cleanId)) {
+    try {
+      const { data } = await supabase
+        .from('saved_allotments')
+        .select('assignments')
+        .eq('id', `dutyflow_attendance_${cleanId}`)
+        .maybeSingle();
+
+      if (data?.assignments) {
+        if (data.assignments.roomPublishMap && typeof data.assignments.roomPublishMap === 'object') {
+          setRoomPublishMapFromCloud(data.assignments.roomPublishMap, cleanId);
+        }
+        if (Array.isArray(data.assignments.attendanceSubmissions)) {
+          memoryAttendanceSubmissions = data.assignments.attendanceSubmissions;
+          return memoryAttendanceSubmissions;
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (cleanId || cleanCode) {
+    try {
+      const params = new URLSearchParams();
+      if (cleanId) params.set('institutionId', cleanId);
+      if (cleanCode) params.set('institutionCode', cleanCode);
+      params.set('_t', String(Date.now()));
+      const res = await fetch(`/api/invigilator-portal/sync?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.roomPublishMap && typeof json.roomPublishMap === 'object') {
+          setRoomPublishMapFromCloud(json.roomPublishMap, json.institutionId || cleanId);
+        }
+        if (Array.isArray(json?.attendanceSubmissions)) {
+          memoryAttendanceSubmissions = json.attendanceSubmissions;
+          return memoryAttendanceSubmissions;
+        }
+      }
+    } catch (_) {}
+  }
+
+  return [...memoryAttendanceSubmissions];
+}
+
+/**
+ * Fetches all attendance submissions across rooms (from Supabase-synced memory store)
  */
 export function getAllAttendanceSubmissions(): RoomAttendanceSubmission[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(ATTENDANCE_SUBMISSIONS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (_) {
-    return [];
-  }
+  return [...memoryAttendanceSubmissions];
 }
 
 /**
  * Retrieves a single attendance submission by dutyId
  */
 export function getAttendanceSubmission(dutyId: string): RoomAttendanceSubmission | null {
-  const all = getAllAttendanceSubmissions();
-  return all.find((s) => s.dutyId === dutyId) || null;
+  return memoryAttendanceSubmissions.find((s) => s.dutyId === dutyId) || null;
 }
 
 /**
- * Saves attendance submission
+ * Persists an attendance submission directly to Supabase & sync API
  */
-export function saveAttendanceSubmission(sub: RoomAttendanceSubmission) {
-  if (typeof window === 'undefined') return;
+export async function persistAttendanceSubmissionToCloud(
+  sub: RoomAttendanceSubmission,
+  institutionId?: string,
+  institutionCode?: string
+): Promise<{ success: boolean; error?: string }> {
+  const activeSession = getInvigilatorSession();
+  const targetInstId = (institutionId || activeSession?.institutionId || '').trim();
+  const targetCode = (institutionCode || activeSession?.institutionCode || '').trim();
+
+  // 1. Direct Supabase upsert when UUID is available (works for authenticated admin sessions)
+  if (targetInstId && UUID_REGEX.test(targetInstId)) {
+    try {
+      const rowId = `dutyflow_attendance_${targetInstId}`;
+      const { data: existing } = await supabase
+        .from('saved_allotments')
+        .select('assignments')
+        .eq('id', rowId)
+        .maybeSingle();
+
+      const currentPublishMap = (existing?.assignments?.roomPublishMap && typeof existing.assignments.roomPublishMap === 'object')
+        ? existing.assignments.roomPublishMap
+        : {};
+      const currentSubs: RoomAttendanceSubmission[] = Array.isArray(existing?.assignments?.attendanceSubmissions)
+        ? [...existing.assignments.attendanceSubmissions]
+        : [];
+
+      const idx = currentSubs.findIndex((s) => s.dutyId === sub.dutyId || s.id === sub.id);
+      if (idx >= 0) currentSubs[idx] = sub;
+      else currentSubs.unshift(sub);
+
+      const now = new Date().toISOString();
+      const { error } = await supabase.from('saved_allotments').upsert({
+        id: rowId,
+        user_id: targetInstId,
+        name: 'Room Attendance & Publishing Sync',
+        status: 'Published',
+        invigilators: [],
+        examinations: [],
+        assignments: {
+          _record_type: 'RoomAttendanceSync',
+          roomPublishMap: currentPublishMap,
+          attendanceSubmissions: currentSubs,
+          updatedAt: now,
+        },
+        created_at: now,
+        updated_at: now,
+      });
+
+      if (!error) {
+        memoryAttendanceSubmissions = currentSubs;
+      }
+    } catch (_) {}
+  }
+
+  // 2. Always persist via server API route (handles mobile invigilators without Supabase Auth JWT)
   try {
-    const all = getAllAttendanceSubmissions();
-    const idx = all.findIndex((s) => s.dutyId === sub.dutyId || s.id === sub.id);
-    if (idx >= 0) {
-      all[idx] = sub;
-    } else {
-      all.unshift(sub);
+    const res = await fetch('/api/invigilator-portal/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'submit-attendance',
+        institutionId: targetInstId,
+        institutionCode: targetCode,
+        submission: sub,
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.attendanceSubmissions)) {
+        memoryAttendanceSubmissions = json.attendanceSubmissions;
+      }
+      return { success: true };
     }
-    localStorage.setItem(ATTENDANCE_SUBMISSIONS_KEY, JSON.stringify(all));
+    const errJson = await res.json().catch(() => ({}));
+    return { success: false, error: errJson?.error || 'Failed to persist attendance to Supabase.' };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error while saving attendance.' };
+  }
+}
+
+/**
+ * Saves attendance submission in memory and persists directly to Supabase
+ */
+export function saveAttendanceSubmission(
+  sub: RoomAttendanceSubmission,
+  institutionId?: string,
+  institutionCode?: string
+) {
+  const next = [...memoryAttendanceSubmissions];
+  const idx = next.findIndex((s) => s.dutyId === sub.dutyId || s.id === sub.id);
+  if (idx >= 0) {
+    next[idx] = sub;
+  } else {
+    next.unshift(sub);
+  }
+  memoryAttendanceSubmissions = next;
+
+  if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('dutyflow:attendance-updated', { detail: sub }));
-  } catch (_) {}
+  }
+
+  persistAttendanceSubmissionToCloud(sub, institutionId, institutionCode).catch(() => {});
 }
 
 /**
@@ -523,9 +678,10 @@ export function getInvigilatorDuties(
   const cleanInvName = (invigilatorName || '').toLowerCase().trim();
   const targetId = invigilatorId.toLowerCase().trim();
 
-  // Resolve institution scope
+  // Resolve institution scope (strictly scoped, no guest fallback)
   const activeSession = getInvigilatorSession();
-  const institutionId = targetInstitutionId || activeSession?.institutionId || 'guest-session';
+  const institutionId = targetInstitutionId || activeSession?.institutionId;
+  if (!institutionId) return [];
   const institutionCode = activeSession?.institutionCode || '001';
 
   // 1. Gather SavedAllotments & SeatingAllocations STRICTLY for this institution
@@ -535,15 +691,6 @@ export function getInvigilatorDuties(
   try {
     const allotKeysToCheck = [`dutyflow_${institutionId}_saved_allotments`];
     const allocKeysToCheck = [`dutyflow_${institutionId}_seating_allocations`];
-    // Also check guest-session keys as admin may have used guest mode
-    if (institutionId === 'guest-session') {
-      allotKeysToCheck.push('dutyflow_guest_saved_allotments');
-      allocKeysToCheck.push('dutyflow_guest_seating_allocations');
-    } else {
-      // Cross-check: data might be under guest-session if admin used guest mode
-      allotKeysToCheck.push('dutyflow_guest-session_saved_allotments', 'dutyflow_guest_saved_allotments');
-      allocKeysToCheck.push('dutyflow_guest-session_seating_allocations', 'dutyflow_guest_seating_allocations');
-    }
 
     for (const key of allotKeysToCheck) {
       const val = localStorage.getItem(key);
@@ -1158,7 +1305,20 @@ export async function submitRoomAttendance(
     records: finalRecords,
   };
 
-  saveAttendanceSubmission(submission);
+  const cloudRes = await persistAttendanceSubmissionToCloud(
+    submission,
+    session.institutionId,
+    session.institutionCode
+  );
+
+  if (!cloudRes.success) {
+    return {
+      success: false,
+      error: cloudRes.error || 'Could not save attendance to Supabase. Please check your connection and try again.',
+    };
+  }
+
+  saveAttendanceSubmission(submission, session.institutionId, session.institutionCode);
   clearAttendanceDraft(duty.dutyId);
 
   return {
@@ -1180,9 +1340,28 @@ export function requestAttendanceCorrection(
     const sub = submissions.find((s) => s.dutyId === dutyId);
     if (!sub) return { success: false, error: 'Submission not found.' };
 
-    sub.correctionRequested = true;
-    sub.correctionReason = reason || 'Correction requested by invigilator';
-    saveAttendanceSubmission(sub);
+    const updatedSub: RoomAttendanceSubmission = {
+      ...sub,
+      correctionRequested: true,
+      correctionReason: reason || 'Correction requested by invigilator',
+    };
+    const activeSession = getInvigilatorSession();
+    saveAttendanceSubmission(updatedSub, activeSession?.institutionId, activeSession?.institutionCode);
+
+    if (activeSession?.institutionId || activeSession?.institutionCode) {
+      fetch('/api/invigilator-portal/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request-correction',
+          institutionId: activeSession.institutionId,
+          institutionCode: activeSession.institutionCode,
+          dutyId,
+          reason: updatedSub.correctionReason,
+        }),
+      }).catch(() => {});
+    }
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message || 'Could not request correction' };
