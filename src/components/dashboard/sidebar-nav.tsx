@@ -60,6 +60,7 @@ export const studentSeatingSubmenu = [
   { href: '/dashboard/student-seating/student-data', label: 'Subject Strength', icon: Users },
   { href: '/dashboard/student-seating/seating-allocation', label: 'Seating Allocation', icon: LayoutGrid },
   { href: '/dashboard/student-seating/allocation-history', label: 'Allocation Summary', icon: History },
+  { href: '/dashboard/student-seating/automation', label: 'Automation', icon: Sparkles },
 ];
 
 export const invigilationDutySubmenu = [
@@ -79,7 +80,7 @@ export const roomAttendanceSubmenu = [
 
 export const studentDirectorySubmenu = [
   { href: '/dashboard/hall-tickets?tab=directory', label: 'Student Data', icon: Users, tab: 'directory' as const },
-  { href: '/dashboard/hall-tickets?tab=generator', label: 'Generate Hall Tickets', icon: Ticket, tab: 'generator' as const },
+  { href: '/dashboard/hall-tickets?tab=generator', label: 'Hall Tickets', icon: Ticket, tab: 'generator' as const },
   { href: '/dashboard/marks-upload', label: 'Marks & Results', icon: Trophy, tab: 'marks' as const },
 ];
 

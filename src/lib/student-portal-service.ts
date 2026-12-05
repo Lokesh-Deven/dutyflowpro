@@ -9,6 +9,11 @@ import { resolveInstitutionByCode, formatInstitutionCode } from './institution-s
 import { getActiveTimetable, getSavedTimetables } from './examination-timetable-service';
 import { getStudentTimetableSchedule } from './hall-ticket-pdf-service';
 import { StudentMasterProfile } from './student-master-types';
+import {
+  setHallTicketRoomSyncFromCloud,
+  findSyncedSessionForExamDate,
+  resolveSyncedStudentRoomAllocationParts,
+} from './hall-ticket-room-sync-service';
 
 const SESSION_KEY = 'dutyflow_active_student_session';
 const PINS_KEY = 'dutyflow_student_pins';
@@ -335,7 +340,11 @@ export async function syncStudentPortalFromCloud(
     if (res.ok) {
       const json = await res.json();
       if (json.success) {
-        const effInstId = json.institutionId || institutionId || 'guest-session';
+        const effInstId = json.institutionId || institutionId;
+
+        if (json.hallTicketRoomSync && typeof json.hallTicketRoomSync === 'object' && effInstId) {
+          setHallTicketRoomSyncFromCloud(json.hallTicketRoomSync, effInstId);
+        }
 
         // Cache student in localStorage so local lookup succeeds
         if (json.student && typeof window !== 'undefined') {
@@ -756,6 +765,10 @@ export function getStudentExaminations(
               const isPast = Boolean(examDate && examDate < todayStr && !isToday);
               const benchLabel = `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`;
 
+              const isSessionSynced = Boolean(
+                findSyncedSessionForExamDate(examName, examDate, timeSlot, effectiveInstId)
+              );
+
               results.push({
                 id: `exam-${alloc.id}-${roomPlan.roomId || roomPlan.roomNo}-${bench.benchNumber}-${seat.position}`,
                 examId: alloc.id,
@@ -773,17 +786,17 @@ export function getStudentExaminations(
                 section: sStudent.section || 'A',
                 studentName: sStudent.name,
                 registerNumber: sStudent.rollNo || target,
-                roomNo: String(roomPlan.roomNo),
-                roomId: roomPlan.roomId,
-                benchNumber: benchLabel,
-                benchSide: bench.side,
-                position: formatPosition(seat.position),
+                roomNo: isSessionSynced ? String(roomPlan.roomNo) : '—',
+                roomId: isSessionSynced ? roomPlan.roomId : undefined,
+                benchNumber: isSessionSynced ? benchLabel : '—',
+                benchSide: isSessionSynced ? bench.side : undefined,
+                position: isSessionSynced ? formatPosition(seat.position) : 'Unassigned',
                 positionSlot: seat.position,
                 rowLabel: undefined,
                 isToday,
                 isUpcoming,
                 isPast,
-                status: 'Confirmed',
+                status: isSessionSynced ? 'Confirmed' : 'Pending Allocation',
               });
             }
           }
@@ -845,6 +858,15 @@ export function getStudentExaminations(
         const ddmmyyyy = item.date.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
         const isoDate = ddmmyyyy ? `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}` : item.date;
         const { formatted: fmtDate, day: dayName } = formatExamDate(isoDate);
+        const syncedParts = resolveSyncedStudentRoomAllocationParts(
+          masterProfile.registerNumber,
+          item,
+          activeTt.examinationName,
+          effectiveInstId
+        );
+        const [benchCode = '—', posCode = 'Unassigned'] = syncedParts?.seatLabel
+          ? syncedParts.seatLabel.split('-')
+          : ['—', 'Unassigned'];
 
         results.push({
           id: `tt-${activeTt.id}-${item.subjectName}-${item.date}`,
@@ -863,13 +885,13 @@ export function getStudentExaminations(
           section: masterProfile.className,
           studentName: masterProfile.name,
           registerNumber: masterProfile.registerNumber,
-          roomNo: 'TBA',
-          benchNumber: 'TBA',
-          position: 'Unassigned',
+          roomNo: syncedParts?.roomNo || '—',
+          benchNumber: syncedParts ? benchCode : '—',
+          position: (syncedParts ? posCode : 'Unassigned') as any,
           isToday: Boolean(isoDate && isoDate === todayStr),
           isUpcoming: Boolean(!isoDate || isoDate >= todayStr),
           isPast: Boolean(isoDate && isoDate < todayStr),
-          status: 'Pending Allocation',
+          status: syncedParts ? 'Confirmed' : 'Pending Allocation',
         });
       }
     }

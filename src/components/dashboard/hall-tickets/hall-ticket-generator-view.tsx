@@ -21,6 +21,8 @@ import {
   formatSubjectNameWithCode,
   resolveStudentExamRoomAllocationParts,
 } from '@/lib/hall-ticket-pdf-service';
+import { fetchHallTicketRoomSyncFromCloud } from '@/lib/hall-ticket-room-sync-service';
+import { supabase } from '@/lib/supabase';
 import { useStudentSeating } from '@/lib/student-seating-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
 import { formatDobToDDMMYYYY } from '@/lib/date-utils';
@@ -127,6 +129,38 @@ export function HallTicketGeneratorView({
   const [emailProgress, setEmailProgress] = useState('');
   const [isZipDownloading, setIsZipDownloading] = useState(false);
   const [zipProgress, setZipProgress] = useState('');
+  const [, setRoomSyncVersion] = useState(0);
+
+  // Sync controlled Hall Ticket Room No. state from Supabase + Realtime
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    const syncRooms = async () => {
+      await fetchHallTicketRoomSyncFromCloud(user.id);
+      if (active) setRoomSyncVersion((v) => v + 1);
+    };
+    syncRooms();
+
+    const handleSyncChanged = () => setRoomSyncVersion((v) => v + 1);
+    window.addEventListener('dutyflow:hallticket-room-sync-changed', handleSyncChanged);
+
+    const channel = supabase
+      .channel(`ht_room_sync_${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'saved_allotments', filter: `user_id=eq.${user.id}` },
+        () => {
+          syncRooms();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      window.removeEventListener('dutyflow:hallticket-room-sync-changed', handleSyncChanged);
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
 
   const scopeId = user?.id || 'guest';
   const institutionCode = profile?.institution_code || '001';
@@ -488,6 +522,7 @@ export function HallTicketGeneratorView({
     setZipProgress(`Generating 0 / ${targetList.length}...`);
     try {
       const { total, fileName } = await downloadHallTicketsZip({
+        institutionId: user?.id,
         institutionName,
         examName: examDisplayName,
         students: targetList,
@@ -523,6 +558,7 @@ export function HallTicketGeneratorView({
 
       await downloadIndividualFullPageHallTicketPdf(
         {
+          institutionId: user?.id,
           institutionName,
           examName: examDisplayName,
           timetable: currentTimetable,
@@ -567,6 +603,7 @@ export function HallTicketGeneratorView({
       setDownloadProgress(`Compiling Hall Tickets for ${selectedList.length} students...`);
 
       await downloadHallTicketsPdf({
+        institutionId: user?.id,
         institutionName,
         examName: examDisplayName,
         students: selectedList,
@@ -1298,7 +1335,9 @@ export function HallTicketGeneratorView({
                             const roomAlloc = resolveStudentExamRoomAllocationParts(
                               previewStudent.registerNumber,
                               item,
-                              allocations
+                              allocations,
+                              examDisplayName,
+                              user?.id
                             );
                             return (
                               <tr key={i} className="bg-white">

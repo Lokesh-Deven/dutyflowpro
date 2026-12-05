@@ -1,4 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import {
+  buildSessionSyncKey,
+  doSessionTimingsMatch,
+  formatDateDDMMYYYY,
+  SyncedHallTicketSessionRecord,
+} from '@/lib/hall-ticket-room-sync-service';
 import { supabase } from '@/lib/supabase';
 import { StudentExaminationDetail } from '@/lib/student-portal-types';
 import { StudentRecord, StudentSubject, SeatingAllocationRecord } from '@/lib/student-seating-types';
@@ -199,6 +206,7 @@ export async function GET(req: NextRequest) {
     let publishedTimetables: any[] = [];
     let workspace: any = null;
     let allocations: SeatingAllocationRecord[] = [];
+    let hallTicketRoomSync: Record<string, SyncedHallTicketSessionRecord> = {};
 
     // Step 1: Attempt fast RPC sync
     try {
@@ -286,6 +294,13 @@ export async function GET(req: NextRequest) {
                   ...(workspace || {}),
                   ...row.assignments.workspace,
                 };
+              } else if (
+                row.id === `dutyflow_hallticket_room_sync_${institutionId}` ||
+                row.assignments?._record_type === 'HallTicketRoomSync'
+              ) {
+                if (row.assignments?.sessions && typeof row.assignments.sessions === 'object') {
+                  hallTicketRoomSync = row.assignments.sessions;
+                }
               } else if (
                 row.assignments?._record_type === 'SeatingAllocation' ||
                 row.assignments?.seatingAllocation ||
@@ -429,13 +444,30 @@ export async function GET(req: NextRequest) {
         if (matchedStudent && matchedSubject) break;
       }
 
-      // Extract all examination seating records
-      studentExaminations = extractStudentExaminations(
+      // Extract all examination seating records, gating Room No. / Bench by controlled Automation sync
+      const rawExaminations = extractStudentExaminations(
         allocations,
         registerNumber,
         matchedStudent,
         matchedSubject
       );
+      const syncedList = Object.values(hallTicketRoomSync);
+      studentExaminations = rawExaminations.map((ex) => {
+        const exDate = formatDateDDMMYYYY(ex.date);
+        const isSynced = syncedList.some((s) => {
+          if (exDate && s.dateDDMMYYYY && s.dateDDMMYYYY !== exDate) return false;
+          return doSessionTimingsMatch(ex.timeSlot, s.sessionLabel);
+        });
+        if (isSynced) return ex;
+        return {
+          ...ex,
+          roomNo: '—',
+          benchNumber: '—',
+          benchSide: undefined,
+          position: 'Unassigned',
+          status: 'Pending Allocation',
+        };
+      });
     }
 
     const activeTimetableRecord =
@@ -470,6 +502,7 @@ export async function GET(req: NextRequest) {
         calendarSchedules,
         publishedTimetables,
         publishedHallTicket,
+        hallTicketRoomSync,
         totalAllocations: allocations.length,
         hasWorkspace: Boolean(workspace),
         timestamp: new Date().toISOString(),
@@ -630,7 +663,48 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, deleted: true }, { headers: NO_CACHE_HEADERS });
     }
 
-    // 5. Sync Workspace / Student Master Profiles
+    // 5. Controlled Hall Ticket Room No. Sync (Student Seating -> Automation)
+    if (action === 'sync-hallticket-rooms' && body.sessions && typeof body.sessions === 'object') {
+      const targetInstId = institutionId || body.userId;
+      if (targetInstId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetInstId)) {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const db = url && serviceKey
+          ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+          : supabase;
+
+        const now = new Date().toISOString();
+        const { error } = await db.from('saved_allotments').upsert({
+          id: `dutyflow_hallticket_room_sync_${targetInstId}`,
+          user_id: targetInstId,
+          name: 'Hall Ticket Room Sync',
+          status: 'Published',
+          invigilators: [],
+          examinations: [],
+          assignments: {
+            _record_type: 'HallTicketRoomSync',
+            sessions: body.sessions,
+            updatedAt: now,
+          },
+          created_at: now,
+          updated_at: now,
+        });
+
+        if (error) {
+          return NextResponse.json(
+            { success: false, error: error.message },
+            { status: 500, headers: NO_CACHE_HEADERS }
+          );
+        }
+      }
+
+      return NextResponse.json(
+        { success: true, synced: true, count: Object.keys(body.sessions).length },
+        { headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    // 6. Sync Workspace / Student Master Profiles
     if (action === 'sync-workspace' && body.workspace) {
       const existingServer = getPublishedDataServer(institutionCode, institutionId);
       const mergedWorkspace = {

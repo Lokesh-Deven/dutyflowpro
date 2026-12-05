@@ -9,6 +9,10 @@ import { getPdfPalette, DEFAULT_PALETTE_ID, PaletteId } from './pdf-palette';
 import { SignatoryInfo } from './types';
 import { SeatingAllocationRecord } from './student-seating-types';
 import { cleanSubjectTitle } from './student-seating-utils';
+import {
+  resolveSyncedStudentRoomAllocationParts,
+  fetchHallTicketRoomSyncFromCloud,
+} from './hall-ticket-room-sync-service';
 
 export interface HallTicketScheduleItem {
   date: string;
@@ -19,6 +23,7 @@ export interface HallTicketScheduleItem {
 }
 
 export interface GenerateHallTicketOptions {
+  institutionId?: string;
   institutionName: string;
   examName: string;
   students: StudentMasterProfile[];
@@ -237,94 +242,42 @@ function getSubjectCode(subjectName: string, stream?: string, combination?: stri
 
 /**
  * Resolves a student's room number and bench/position label for a given schedule item
- * (e.g. { roomNo: "106", seatLabel: "L1-Center" }).
+ * ONLY when that Exam + Date + Session has been explicitly synced from Student Seating -> Automation
+ * (e.g. { roomNo: "106", seatLabel: "L1-Center" }). Returns null for unsynced sessions.
  */
 export function resolveStudentExamRoomAllocationParts(
   registerNumber: string,
   scheduleItem: HallTicketScheduleItem,
-  allocations: SeatingAllocationRecord[] = []
+  _allocations: SeatingAllocationRecord[] = [],
+  examName?: string,
+  institutionId?: string
 ): { roomNo: string; seatLabel: string } | null {
-  const targetRoll = (registerNumber || '').trim().toLowerCase();
-  if (!targetRoll || !Array.isArray(allocations) || allocations.length === 0) {
-    return null;
-  }
-
-  const parsedSchedDate = parseAppDate(scheduleItem.date);
-  const schedDateKey =
-    parsedSchedDate && !isNaN(parsedSchedDate.getTime())
-      ? `${parsedSchedDate.getFullYear()}-${String(parsedSchedDate.getMonth() + 1).padStart(2, '0')}-${String(parsedSchedDate.getDate()).padStart(2, '0')}`
-      : '';
-  const schedSubjClean = cleanSubjectTitle(scheduleItem.subjectName || '');
-
-  // Prioritize published allocations first, then most recently updated
-  const sortedAllocs = [...allocations].sort((a, b) => {
-    const pubA = a.isPublished || a.status === 'Published' ? 1 : 0;
-    const pubB = b.isPublished || b.status === 'Published' ? 1 : 0;
-    if (pubA !== pubB) return pubB - pubA;
-    return (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '');
-  });
-
-  for (const alloc of sortedAllocs) {
-    const parsedAllocDate = parseAppDate(alloc.examination?.date);
-    const allocDateKey =
-      parsedAllocDate && !isNaN(parsedAllocDate.getTime())
-        ? `${parsedAllocDate.getFullYear()}-${String(parsedAllocDate.getMonth() + 1).padStart(2, '0')}-${String(parsedAllocDate.getDate()).padStart(2, '0')}`
-        : '';
-
-    const dateMatches = Boolean(schedDateKey && allocDateKey && schedDateKey === allocDateKey);
-    if (schedDateKey && allocDateKey && !dateMatches) {
-      continue;
-    }
-
-    for (const roomPlan of alloc.roomPlans || []) {
-      for (const bench of roomPlan.benches || []) {
-        for (const seat of bench.seats || []) {
-          if (!seat.student) continue;
-          const seatRoll = (seat.student.rollNo || '').trim().toLowerCase();
-          if (seatRoll !== targetRoll) continue;
-
-          const seatSubjClean = cleanSubjectTitle(seat.subjectName || '');
-          const subjMatches =
-            !schedSubjClean ||
-            !seatSubjClean ||
-            seatSubjClean === schedSubjClean ||
-            seatSubjClean.includes(schedSubjClean) ||
-            schedSubjClean.includes(seatSubjClean);
-
-          if (!dateMatches && !subjMatches) continue;
-          if (dateMatches && schedSubjClean && seatSubjClean && !subjMatches) continue;
-
-          const sidePrefix = bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R';
-          const benchLabel = `${sidePrefix}${bench.benchNumber}`;
-          const posLabel =
-            seat.position === 'SIDE_A'
-              ? 'Side A'
-              : seat.position === 'SIDE_B'
-                ? 'Side B'
-                : 'Center';
-
-          return {
-            roomNo: String(roomPlan.roomNo).trim(),
-            seatLabel: `${benchLabel}-${posLabel}`,
-          };
-        }
-      }
-    }
-  }
-
-  return null;
+  return resolveSyncedStudentRoomAllocationParts(
+    registerNumber,
+    scheduleItem,
+    examName,
+    institutionId
+  );
 }
 
 /**
  * Resolves a student's formatted two-line room/bench/seat allocation string for PDF cells
- * (Row 1: room number, Row 2: "<Bench>-<Position>", or "—" if unassigned).
+ * (Row 1: room number, Row 2: "<Bench>-<Position>", or "—" if unassigned/unsynced).
  */
 export function resolveStudentExamRoomAllocation(
   registerNumber: string,
   scheduleItem: HallTicketScheduleItem,
-  allocations: SeatingAllocationRecord[] = []
+  allocations: SeatingAllocationRecord[] = [],
+  examName?: string,
+  institutionId?: string
 ): string {
-  const parts = resolveStudentExamRoomAllocationParts(registerNumber, scheduleItem, allocations);
+  const parts = resolveStudentExamRoomAllocationParts(
+    registerNumber,
+    scheduleItem,
+    allocations,
+    examName,
+    institutionId
+  );
   if (!parts) return '—';
   return `${parts.roomNo}\n${parts.seatLabel}`;
 }
@@ -495,6 +448,7 @@ export function getStudentTimetableSchedule(
  * matching the on-screen preview layout and filling each half-A4 sheet cleanly.
  */
 export async function generateHallTicketsPdf({
+  institutionId,
   institutionName,
   examName,
   students,
@@ -675,7 +629,7 @@ export async function generateHallTicketsPdf({
       item.day || 'NA',
       formatSubjectNameWithCode(item.subjectName, item.subjectCode),
       item.timing,
-      resolveStudentExamRoomAllocation(student.registerNumber, item, allocations),
+      resolveStudentExamRoomAllocation(student.registerNumber, item, allocations, examName, institutionId),
       '', // Invigilator Sign
     ]);
 
@@ -828,6 +782,9 @@ export async function generateHallTicketsPdf({
  * Convenience helper to download Hall Tickets for students directly to the browser.
  */
 export async function downloadHallTicketsPdf(options: GenerateHallTicketOptions): Promise<void> {
+  if (options.institutionId) {
+    await fetchHallTicketRoomSyncFromCloud(options.institutionId);
+  }
   const doc = await generateHallTicketsPdf(options);
   const cleanExamName = options.examName.replace(/[^a-zA-Z0-9_-]/g, '_');
   const filename = options.students.length === 1
@@ -847,6 +804,9 @@ export async function generateFullPageIndividualHallTicketPdf(
   options: Omit<GenerateHallTicketOptions, 'students'>,
   student: StudentMasterProfile
 ): Promise<jsPDF> {
+  if (options.institutionId) {
+    await fetchHallTicketRoomSyncFromCloud(options.institutionId);
+  }
   const {
     institutionName,
     examName,
@@ -1059,7 +1019,7 @@ export async function generateFullPageIndividualHallTicketPdf(
     item.day || 'NA',
     formatSubjectNameWithCode(item.subjectName, item.subjectCode),
     item.timing,
-    resolveStudentExamRoomAllocation(student.registerNumber, item, allocations),
+    resolveStudentExamRoomAllocation(student.registerNumber, item, allocations, examName, options.institutionId),
     '',
   ]);
 
@@ -1202,6 +1162,9 @@ export async function downloadHallTicketsZip(
   }
 ): Promise<{ total: number; fileName: string }> {
   const { students, onProgress, ...rest } = options;
+  if (rest.institutionId) {
+    await fetchHallTicketRoomSyncFromCloud(rest.institutionId);
+  }
   const zip = new JSZip();
   const usedNames = new Set<string>();
   const CHUNK_SIZE = 15;
