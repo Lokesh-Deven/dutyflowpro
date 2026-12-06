@@ -32,6 +32,7 @@ import {
   Smartphone,
   Ticket,
   Trophy,
+  Bell,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/lib/auth-context';
@@ -68,6 +69,7 @@ export const invigilationDutySubmenu = [
   { href: '/dashboard/examinations', label: 'Duty Allocation', icon: PlusSquare },
   { href: '/dashboard/saved', label: 'Saved Allocations', icon: Bookmark },
   { href: '/dashboard/room-allocations', label: 'Room Allocations', icon: DoorOpen },
+  { href: '/dashboard/email-reminders', label: 'Email Reminders', icon: Bell },
   { href: '/dashboard/instructions', label: 'Add Instructions', icon: ListChecks },
 ];
 
