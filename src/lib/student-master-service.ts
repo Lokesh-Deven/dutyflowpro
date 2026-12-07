@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { idbGet, idbSet } from './idb-storage';
 import { formatDobToDDMMYYYY } from './date-utils';
 import { StudentMasterProfile, BulkUploadParseResult, BulkPhotoMatchResult } from './student-master-types';
-import { supabase } from './supabase';
+import { supabase, supabaseUrl } from './supabase';
 import {
   fetchUserWorkspaceFromDatabase,
   syncUserWorkspaceToDatabase,
@@ -190,33 +190,64 @@ function getClearedMarkerKey(scope: string = 'guest'): string {
 }
 
 /**
- * Checks whether a student photoUrl is a valid renderable image URL or data URL.
+ * Normalizes a student photo URL so legacy localhost or relative storage paths
+ * are rewritten to the active Supabase project URL, and non-storage local URLs are rejected.
  */
-export function isValidStudentPhotoUrl(photoUrl?: string | null): boolean {
-  if (!photoUrl || typeof photoUrl !== 'string') return false;
+export function normalizeStudentPhotoUrl(photoUrl?: string | null): string | undefined {
+  if (!photoUrl || typeof photoUrl !== 'string') return undefined;
   const trimmed = photoUrl.trim();
-  if (!trimmed || trimmed === '__IDB_SAVED__') return false;
-  return (
-    trimmed.startsWith('data:image/') ||
-    trimmed.startsWith('https://') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('/')
-  );
+  if (!trimmed || trimmed === '__IDB_SAVED__') return undefined;
+
+  if (trimmed.startsWith('data:image/')) {
+    return trimmed;
+  }
+
+  const baseOrigin = supabaseUrl.replace(/\/+$/, '');
+
+  // Rewrite relative Supabase storage path
+  if (trimmed.startsWith('/storage/v1/object/')) {
+    return `${baseOrigin}${trimmed}`;
+  }
+
+  // Rewrite legacy localhost/127.0.0.1/0.0.0.0 URLs if they point to Supabase storage
+  if (/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?\//i.test(trimmed)) {
+    const storageIdx = trimmed.indexOf('/storage/v1/object/');
+    if (storageIdx !== -1) {
+      return `${baseOrigin}${trimmed.slice(storageIdx)}`;
+    }
+    return undefined;
+  }
+
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed;
+  }
+
+  return undefined;
 }
 
 /**
- * Appends a cache-busting query parameter to remote HTTP(S) URLs while leaving data URLs intact.
+ * Checks whether a student photoUrl is a valid renderable image URL or data URL.
+ */
+export function isValidStudentPhotoUrl(photoUrl?: string | null): boolean {
+  return Boolean(normalizeStudentPhotoUrl(photoUrl));
+}
+
+/**
+ * Appends a cache-busting query parameter (?v=<timestamp>) to remote HTTP(S) URLs while leaving data URLs intact.
  */
 export function withCacheBuster(url: string, version?: string | number): string {
-  if (!url || url.startsWith('data:image/')) return url;
+  const normalized = normalizeStudentPhotoUrl(url);
+  if (!normalized) return '';
+  if (normalized.startsWith('data:image/')) return normalized;
   const v = version ?? Date.now();
   try {
-    const parsed = new URL(url);
-    parsed.searchParams.set('t', String(v));
+    const parsed = new URL(normalized);
+    parsed.searchParams.delete('t');
+    parsed.searchParams.set('v', String(v));
     return parsed.toString();
   } catch {
-    const sep = url.includes('?') ? '&' : '?';
-    return `${url}${sep}t=${v}`;
+    const sep = normalized.includes('?') ? '&' : '?';
+    return `${normalized}${sep}v=${v}`;
   }
 }
 
@@ -224,7 +255,7 @@ function normalizeProfileDates(profiles: StudentMasterProfile[]): StudentMasterP
   return profiles.map((p) => ({
     ...p,
     dob: formatDobToDDMMYYYY(p.dob) || undefined,
-    photoUrl: isValidStudentPhotoUrl(p.photoUrl) ? p.photoUrl : undefined,
+    photoUrl: normalizeStudentPhotoUrl(p.photoUrl),
   }));
 }
 
@@ -245,7 +276,53 @@ export async function getStudentMasterProfiles(scope: string = 'guest'): Promise
     } catch (_) {}
   }
 
-  // 1. Try IndexedDB
+  // 1. When authenticated (UUID scope), fetch authoritative cloud workspace from Supabase first
+  // so photos/records updated from localhost or live production sync identically across environments.
+  if (isUUID(scope)) {
+    try {
+      const workspace = await fetchUserWorkspaceFromDatabase(scope);
+      if (workspace && Array.isArray(workspace.studentMasterProfiles)) {
+        if (workspace.studentMasterProfiles.length > 0) {
+          let idbPhotoMap: Map<string, string> | null = null;
+          try {
+            const fromIdb = await idbGet<StudentMasterProfile[]>(key);
+            if (Array.isArray(fromIdb)) {
+              idbPhotoMap = new Map(
+                fromIdb
+                  .filter((p) => isValidStudentPhotoUrl(p.photoUrl))
+                  .map((p) => [p.id, p.photoUrl!])
+              );
+            }
+          } catch (_) {}
+
+          const merged = workspace.studentMasterProfiles.map((p) => {
+            const normalizedUrl = normalizeStudentPhotoUrl(p.photoUrl);
+            if (!normalizedUrl && idbPhotoMap?.has(p.id)) {
+              return { ...p, photoUrl: idbPhotoMap.get(p.id) };
+            }
+            return { ...p, photoUrl: normalizedUrl };
+          });
+
+          const normalized = normalizeProfileDates(merged);
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.removeItem(getClearedMarkerKey(scope));
+            } catch (_) {}
+          }
+          await idbSet(key, normalized).catch(() => {});
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(key, JSON.stringify(normalized));
+            } catch (_) {}
+          }
+          return normalized;
+        }
+        hasExplicitEmpty = true;
+      }
+    } catch (_) {}
+  }
+
+  // 2. Try IndexedDB (guest mode or offline fallback)
   try {
     const fromIdb = await idbGet<StudentMasterProfile[]>(key);
     if (Array.isArray(fromIdb)) {
@@ -254,7 +331,7 @@ export async function getStudentMasterProfiles(scope: string = 'guest'): Promise
     }
   } catch (_) {}
 
-  // 2. Try LocalStorage
+  // 3. Try LocalStorage
   if (typeof window !== 'undefined' && !hasExplicitEmpty) {
     try {
       const raw = localStorage.getItem(key);
@@ -268,31 +345,6 @@ export async function getStudentMasterProfiles(scope: string = 'guest'): Promise
           }
           hasExplicitEmpty = true;
         }
-      }
-    } catch (_) {}
-  }
-
-  // 3. Try Supabase central workspace if authenticated UUID scope
-  if (isUUID(scope)) {
-    try {
-      const workspace = await fetchUserWorkspaceFromDatabase(scope);
-      if (workspace && Array.isArray(workspace.studentMasterProfiles)) {
-        if (workspace.studentMasterProfiles.length > 0) {
-          const normalized = normalizeProfileDates(workspace.studentMasterProfiles);
-          if (typeof window !== 'undefined') {
-            try {
-              localStorage.removeItem(getClearedMarkerKey(scope));
-            } catch (_) {}
-          }
-          await idbSet(key, normalized);
-          if (typeof window !== 'undefined') {
-            try {
-              localStorage.setItem(key, JSON.stringify(normalized));
-            } catch (_) {}
-          }
-          return normalized;
-        }
-        hasExplicitEmpty = true;
       }
     } catch (_) {}
   }
@@ -652,8 +704,8 @@ function detectImageMimeFromBytes(bytes: Uint8Array, urlHint?: string): string {
  * Resolves a student photo URL (data URL or remote Supabase Storage URL) into a jsPDF-compatible image source.
  */
 export async function resolvePdfImageSource(photoUrl?: string | null): Promise<PdfImageSource | null> {
-  if (!isValidStudentPhotoUrl(photoUrl)) return null;
-  const url = photoUrl!.trim();
+  const url = normalizeStudentPhotoUrl(photoUrl);
+  if (!url) return null;
 
   try {
     let dataUrl = url;
