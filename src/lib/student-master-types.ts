@@ -15,7 +15,9 @@ export interface StudentMasterProfile {
   gender?: StudentGender; // Male, Female, Other
   fatherName?: string;    // Father's or Parent's Name
   email?: string;         // Registered student email for Hall Ticket dispatch
-  photoUrl?: string;      // Base64 data URL or remote public URL
+  photoUrl?: string;      // Base64 data URL or remote public/signed URL
+  photoPath?: string;     // Supabase Storage object path for durable reference
+  photoUpdatedAt?: string; // Timestamp for cache busting
   isHallTicketPublished?: boolean;
   hallTicketPublishedAt?: string;
   hallTicketExamName?: string;
@@ -32,7 +34,12 @@ export interface BulkUploadParseResult {
 
 export interface BulkPhotoMatchResult {
   matchedCount: number;
+  uploadedCount: number;
+  failedCount: number;
   unmatchedCount: number;
   matchedRegisterNumbers: string[];
   unmatchedFileNames: string[];
+  failedFileNames: string[];
+  cloudSaved: boolean;
+  errors?: string[];
 }

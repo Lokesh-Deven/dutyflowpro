@@ -12,6 +12,7 @@ import { StrengthsRadarChart } from './strengths-radar-chart';
 import { ExamTrendChart } from './exam-trend-chart';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
+import { isValidStudentPhotoUrl, withCacheBuster } from '@/lib/student-master-service';
 import { useAllotment } from '@/lib/allotment-context';
 import { useAuth } from '@/lib/auth-context';
 import { useToast } from '@/hooks/use-toast';
@@ -194,9 +195,9 @@ export function VisualStudentScorecard({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-slate-200/80 dark:border-slate-800">
           {/* Student Biodata */}
           <div className="flex items-start sm:items-center gap-4">
-            {currentRecord.photoUrl ? (
+            {isValidStudentPhotoUrl(currentRecord.photoUrl) ? (
               <img
-                src={currentRecord.photoUrl}
+                src={withCacheBuster(currentRecord.photoUrl!)}
                 alt={currentRecord.studentName}
                 className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-indigo-200 dark:border-indigo-800 shadow-md shrink-0"
               />

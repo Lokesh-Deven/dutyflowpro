@@ -13,6 +13,7 @@ import {
   resolveSyncedStudentRoomAllocationParts,
   fetchHallTicketRoomSyncFromCloud,
 } from './hall-ticket-room-sync-service';
+import { resolvePdfImageSource } from './student-master-service';
 
 export interface HallTicketScheduleItem {
   date: string;
@@ -729,10 +730,10 @@ export async function generateHallTicketsPdf({
     doc.rect(photoX, photoY, photoWidth, photoHeight, 'FD');
 
     let photoRendered = false;
-    if (student.photoUrl && student.photoUrl.startsWith('data:image')) {
+    const resolvedPhoto = await resolvePdfImageSource(student.photoUrl);
+    if (resolvedPhoto) {
       try {
-        const format = student.photoUrl.includes('image/png') ? 'PNG' : 'JPEG';
-        doc.addImage(student.photoUrl, format, photoX + 0.5, photoY + 0.5, photoWidth - 1, photoHeight - 1);
+        doc.addImage(resolvedPhoto.dataUrl, resolvedPhoto.format, photoX + 0.5, photoY + 0.5, photoWidth - 1, photoHeight - 1);
         photoRendered = true;
       } catch (imgErr) {
         photoRendered = false;
@@ -912,10 +913,10 @@ export async function generateFullPageIndividualHallTicketPdf(
   (doc as any).setLineDashPattern([], 0);
 
   let photoRendered = false;
-  if (student.photoUrl && student.photoUrl.startsWith('data:image')) {
+  const resolvedPhoto = await resolvePdfImageSource(student.photoUrl);
+  if (resolvedPhoto) {
     try {
-      const format = student.photoUrl.includes('image/png') ? 'PNG' : 'JPEG';
-      doc.addImage(student.photoUrl, format, photoX + 0.6, photoY + 0.6, photoW - 1.2, photoH - 1.2);
+      doc.addImage(resolvedPhoto.dataUrl, resolvedPhoto.format, photoX + 0.6, photoY + 0.6, photoW - 1.2, photoH - 1.2);
       photoRendered = true;
     } catch (_) {
       photoRendered = false;

@@ -9,10 +9,14 @@ import {
   upsertStudentProfile,
   deleteStudentProfile,
   bulkMapStudentPhotos,
+  uploadStudentPhotoToStorage,
+  isValidStudentPhotoUrl,
+  withCacheBuster,
   parseStudentDirectoryExcel,
   downloadStudentDirectoryTemplate,
   exportStudentDirectoryToExcel,
 } from '@/lib/student-master-service';
+import { isUUID } from '@/lib/storage-service';
 import { useAuth } from '@/lib/auth-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
 import { formatDobToDDMMYYYY } from '@/lib/date-utils';
@@ -120,11 +124,16 @@ export function StudentMasterDirectory({
 
   // Bulk Photo Upload Modal
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
-  const [photoFiles, setPhotoFiles] = useState<{ fileName: string; dataUrl: string }[]>([]);
+  const [photoFiles, setPhotoFiles] = useState<{ file?: File; fileName: string; dataUrl: string }[]>([]);
   const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
+  const [photoUploadProgress, setPhotoUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [photoMatchSummary, setPhotoMatchSummary] = useState<{
     matched: string[];
     unmatched: string[];
+    failed: string[];
+    uploadedCount: number;
+    cloudSaved: boolean;
+    errorSample?: string;
   } | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -181,7 +190,7 @@ export function StudentMasterDirectory({
   // Statistics Summary
   const stats = useMemo(() => {
     const total = profiles.length;
-    const withPhoto = profiles.filter((p) => Boolean(p.photoUrl)).length;
+    const withPhoto = profiles.filter((p) => isValidStudentPhotoUrl(p.photoUrl)).length;
     const missingPhoto = total - withPhoto;
     const photoPercentage = total > 0 ? Math.round((withPhoto / total) * 100) : 0;
 
@@ -211,8 +220,8 @@ export function StudentMasterDirectory({
       if (filterCombination !== 'ALL' && p.combination.toUpperCase() !== filterCombination.toUpperCase()) return false;
 
       // 5. Photo filter
-      if (filterPhoto === 'WITH_PHOTO' && !p.photoUrl) return false;
-      if (filterPhoto === 'NO_PHOTO' && p.photoUrl) return false;
+      if (filterPhoto === 'WITH_PHOTO' && !isValidStudentPhotoUrl(p.photoUrl)) return false;
+      if (filterPhoto === 'NO_PHOTO' && isValidStudentPhotoUrl(p.photoUrl)) return false;
 
       return true;
     });
@@ -230,6 +239,24 @@ export function StudentMasterDirectory({
       return;
     }
 
+    let resolvedPhotoUrl = editingStudent.photoUrl || undefined;
+    let resolvedPhotoPath = editingStudent.photoPath || undefined;
+    let resolvedPhotoUpdatedAt = editingStudent.photoUpdatedAt || undefined;
+
+    if (resolvedPhotoUrl && resolvedPhotoUrl.startsWith('data:image/') && isUUID(scopeId)) {
+      const uploaded = await uploadStudentPhotoToStorage(
+        resolvedPhotoUrl,
+        `${editingStudent.registerNumber.trim().toUpperCase()}.jpg`,
+        editingStudent.registerNumber.trim().toUpperCase(),
+        scopeId
+      );
+      if (uploaded.photoUrl) {
+        resolvedPhotoUrl = uploaded.photoUrl;
+        resolvedPhotoPath = uploaded.photoPath || undefined;
+        resolvedPhotoUpdatedAt = new Date().toISOString();
+      }
+    }
+
     const payload: StudentMasterProfile = {
       id: editingStudent.id || `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       name: editingStudent.name.trim(),
@@ -242,12 +269,14 @@ export function StudentMasterDirectory({
       dob: formatDobToDDMMYYYY(editingStudent.dob) || undefined,
       gender: editingStudent.gender || 'Male',
       fatherName: editingStudent.fatherName?.trim() || undefined,
-      photoUrl: editingStudent.photoUrl || undefined,
+      photoUrl: resolvedPhotoUrl,
+      photoPath: resolvedPhotoPath,
+      photoUpdatedAt: resolvedPhotoUpdatedAt,
       createdAt: editingStudent.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
-    const updated = await upsertStudentProfile(payload, scopeId);
+    const updated = await upsertStudentProfile(payload, scopeId, institutionCode);
     setProfiles(updated);
     setIsEditModalOpen(false);
     setEditingStudent(null);
@@ -258,12 +287,47 @@ export function StudentMasterDirectory({
   };
 
   // Handle Single Student Photo Upload
-  const handleSinglePhotoUpload = (student: StudentMasterProfile, file: File) => {
+  const handleSinglePhotoUpload = async (student: StudentMasterProfile, file: File) => {
+    const now = new Date().toISOString();
+    if (isUUID(scopeId)) {
+      const uploaded = await uploadStudentPhotoToStorage(
+        file,
+        file.name,
+        student.registerNumber,
+        scopeId
+      );
+      if (uploaded.error || !uploaded.photoUrl) {
+        toast({
+          variant: 'destructive',
+          title: 'Photo Upload Failed',
+          description: uploaded.error || `Could not upload photo for ${student.name}.`,
+        });
+        return;
+      }
+      const updatedStudent: StudentMasterProfile = {
+        ...student,
+        photoUrl: uploaded.photoUrl,
+        photoPath: uploaded.photoPath || undefined,
+        photoUpdatedAt: now,
+      };
+      const updated = await upsertStudentProfile(updatedStudent, scopeId, institutionCode);
+      setProfiles(updated);
+      toast({
+        title: 'Photo Uploaded',
+        description: `Passport photo saved to cloud storage for ${student.name}.`,
+      });
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = reader.result as string;
-      const updatedStudent = { ...student, photoUrl: dataUrl };
-      const updated = await upsertStudentProfile(updatedStudent, scopeId);
+      const updatedStudent: StudentMasterProfile = {
+        ...student,
+        photoUrl: dataUrl,
+        photoUpdatedAt: now,
+      };
+      const updated = await upsertStudentProfile(updatedStudent, scopeId, institutionCode);
       setProfiles(updated);
       toast({
         title: 'Photo Uploaded',
@@ -276,7 +340,7 @@ export function StudentMasterDirectory({
   // Confirm Delete
   const handleConfirmDelete = async () => {
     if (!studentToDelete) return;
-    const updated = await deleteStudentProfile(studentToDelete.id, scopeId);
+    const updated = await deleteStudentProfile(studentToDelete.id, scopeId, institutionCode);
     setProfiles(updated);
     toast({
       title: 'Student Removed',
@@ -402,33 +466,18 @@ export function StudentMasterDirectory({
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
 
-    setIsProcessingPhotos(true);
-    const converted: { fileName: string; dataUrl: string }[] = [];
+    setPhotoMatchSummary(null);
+    setPhotoUploadProgress(null);
 
-    // Process image files to data URLs in parallel
-    await Promise.all(
-      files.map((f) => {
-        return new Promise<void>((resolve) => {
-          if (!f.type.startsWith('image/')) {
-            resolve();
-            return;
-          }
-          const reader = new FileReader();
-          reader.onload = () => {
-            converted.push({
-              fileName: f.name,
-              dataUrl: reader.result as string,
-            });
-            resolve();
-          };
-          reader.onerror = () => resolve();
-          reader.readAsDataURL(f);
-        });
-      })
-    );
+    const selected = files
+      .filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name))
+      .map((f) => ({
+        file: f,
+        fileName: f.name,
+        dataUrl: URL.createObjectURL(f),
+      }));
 
-    setPhotoFiles(converted);
-    setIsProcessingPhotos(false);
+    setPhotoFiles(selected);
   };
 
   // Confirm Bulk Photo Mapping
@@ -436,18 +485,39 @@ export function StudentMasterDirectory({
     if (photoFiles.length === 0) return;
 
     setIsProcessingPhotos(true);
+    setPhotoUploadProgress({ completed: 0, total: photoFiles.length });
     try {
-      const { updatedProfiles, result } = await bulkMapStudentPhotos(photoFiles, profiles);
+      const { updatedProfiles, result } = await bulkMapStudentPhotos(
+        photoFiles,
+        profiles,
+        scopeId,
+        institutionCode,
+        (completed, total) => {
+          setPhotoUploadProgress({ completed, total });
+        }
+      );
       setProfiles(updatedProfiles);
       setPhotoMatchSummary({
         matched: result.matchedRegisterNumbers,
         unmatched: result.unmatchedFileNames,
+        failed: result.failedFileNames,
+        uploadedCount: result.uploadedCount,
+        cloudSaved: result.cloudSaved,
+        errorSample: result.errors?.[0],
       });
 
-      toast({
-        title: 'Photos Processed',
-        description: `Successfully mapped ${result.matchedCount} photos to students by Register Number.`,
-      });
+      if (result.failedCount > 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Photos Partially Uploaded',
+          description: `Uploaded ${result.uploadedCount} photos, ${result.failedCount} failed, ${result.unmatchedCount} unmatched.`,
+        });
+      } else {
+        toast({
+          title: 'Photos Uploaded & Saved',
+          description: `Successfully uploaded and mapped ${result.uploadedCount} photos by Register Number.`,
+        });
+      }
     } catch (err: any) {
       toast({
         variant: 'destructive',
@@ -456,6 +526,7 @@ export function StudentMasterDirectory({
       });
     } finally {
       setIsProcessingPhotos(false);
+      setPhotoUploadProgress(null);
     }
   };
 
@@ -812,9 +883,9 @@ export function StudentMasterDirectory({
                       {/* Photo Thumbnail */}
                       <td className="py-2.5 px-3 text-center">
                         <div className="relative inline-block">
-                          {student.photoUrl && student.photoUrl.startsWith('data:image') ? (
+                          {isValidStudentPhotoUrl(student.photoUrl) ? (
                             <img
-                              src={student.photoUrl}
+                              src={withCacheBuster(student.photoUrl!, student.photoUpdatedAt || student.updatedAt)}
                               alt={student.name}
                               className="w-10 h-12 object-cover rounded-md border border-slate-300 dark:border-slate-700 shadow-2xs"
                             />
@@ -909,7 +980,7 @@ export function StudentMasterDirectory({
 
                       {/* Photo Status */}
                       <td className="py-3 px-3 text-center">
-                        {student.photoUrl ? (
+                        {isValidStudentPhotoUrl(student.photoUrl) ? (
                           <Badge
                             variant="outline"
                             className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] font-bold gap-1 inline-flex items-center"
@@ -989,9 +1060,9 @@ export function StudentMasterDirectory({
                 <div className="flex items-start gap-3">
                   {/* Photo Box */}
                   <div className="shrink-0 relative">
-                    {student.photoUrl && student.photoUrl.startsWith('data:image') ? (
+                    {isValidStudentPhotoUrl(student.photoUrl) ? (
                       <img
-                        src={student.photoUrl}
+                        src={withCacheBuster(student.photoUrl!, student.photoUpdatedAt || student.updatedAt)}
                         alt={student.name}
                         className="w-14 h-16 object-cover rounded-lg border border-slate-300 dark:border-slate-700 shadow-2xs"
                       />
@@ -1539,7 +1610,11 @@ export function StudentMasterDirectory({
             {isProcessingPhotos && (
               <div className="py-4 text-center space-y-1">
                 <RefreshCw className="w-5 h-5 animate-spin text-purple-600 mx-auto" />
-                <div className="text-xs font-bold text-slate-700">Scanning and matching photos with Register Numbers...</div>
+                <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  {photoUploadProgress && photoUploadProgress.total > 0
+                    ? `Uploading & mapping photos (${photoUploadProgress.completed}/${photoUploadProgress.total})...`
+                    : 'Scanning and matching photos with Register Numbers...'}
+                </div>
               </div>
             )}
 
@@ -1573,15 +1648,32 @@ export function StudentMasterDirectory({
             )}
 
             {photoMatchSummary && (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1.5">
-                <div className="flex items-center gap-2 text-emerald-700 font-bold">
+              <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs space-y-1.5">
+                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold">
                   <CheckCircle2 className="w-4 h-4" />
-                  Successfully Mapped: {photoMatchSummary.matched.length} Photos
+                  Uploaded & Mapped: {photoMatchSummary.uploadedCount} Photos
+                  {photoMatchSummary.cloudSaved && ' (Saved to Cloud)'}
                 </div>
+                {photoMatchSummary.failed.length > 0 && (
+                  <div className="text-rose-600 dark:text-rose-400 text-[11px] font-semibold space-y-0.5">
+                    <div>
+                      Failed uploads ({photoMatchSummary.failed.length}):{' '}
+                      <span className="font-mono">
+                        {photoMatchSummary.failed.slice(0, 5).join(', ')}
+                        {photoMatchSummary.failed.length > 5 ? '...' : ''}
+                      </span>
+                    </div>
+                    {photoMatchSummary.errorSample && (
+                      <div className="text-[10px] font-normal text-rose-500 dark:text-rose-300">
+                        Reason: {photoMatchSummary.errorSample}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {photoMatchSummary.unmatched.length > 0 && (
-                  <div className="text-slate-500 text-[11px]">
+                  <div className="text-slate-500 dark:text-slate-400 text-[11px]">
                     Unmatched file names ({photoMatchSummary.unmatched.length}):{' '}
-                    <span className="font-mono text-slate-600">
+                    <span className="font-mono text-slate-600 dark:text-slate-300">
                       {photoMatchSummary.unmatched.slice(0, 5).join(', ')}
                       {photoMatchSummary.unmatched.length > 5 ? '...' : ''}
                     </span>

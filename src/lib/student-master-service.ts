@@ -2,10 +2,12 @@ import * as XLSX from 'xlsx';
 import { idbGet, idbSet } from './idb-storage';
 import { formatDobToDDMMYYYY } from './date-utils';
 import { StudentMasterProfile, BulkUploadParseResult, BulkPhotoMatchResult } from './student-master-types';
+import { supabase } from './supabase';
 import {
   fetchUserWorkspaceFromDatabase,
   syncUserWorkspaceToDatabase,
   isUUID,
+  STORAGE_BUCKET,
 } from './storage-service';
 
 export const DEMO_STUDENT_PROFILES: StudentMasterProfile[] = [
@@ -187,10 +189,42 @@ function getClearedMarkerKey(scope: string = 'guest'): string {
   return `dutyflow_${scope || 'guest'}_student_master_cleared`;
 }
 
+/**
+ * Checks whether a student photoUrl is a valid renderable image URL or data URL.
+ */
+export function isValidStudentPhotoUrl(photoUrl?: string | null): boolean {
+  if (!photoUrl || typeof photoUrl !== 'string') return false;
+  const trimmed = photoUrl.trim();
+  if (!trimmed || trimmed === '__IDB_SAVED__') return false;
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/')
+  );
+}
+
+/**
+ * Appends a cache-busting query parameter to remote HTTP(S) URLs while leaving data URLs intact.
+ */
+export function withCacheBuster(url: string, version?: string | number): string {
+  if (!url || url.startsWith('data:image/')) return url;
+  const v = version ?? Date.now();
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('t', String(v));
+    return parsed.toString();
+  } catch {
+    const sep = url.includes('?') ? '&' : '?';
+    return `${url}${sep}t=${v}`;
+  }
+}
+
 function normalizeProfileDates(profiles: StudentMasterProfile[]): StudentMasterProfile[] {
   return profiles.map((p) => ({
     ...p,
     dob: formatDobToDDMMYYYY(p.dob) || undefined,
+    photoUrl: isValidStudentPhotoUrl(p.photoUrl) ? p.photoUrl : undefined,
   }));
 }
 
@@ -335,7 +369,9 @@ export async function saveStudentMasterProfiles(
         gender: p.gender,
         fatherName: p.fatherName,
         email: p.email,
-        photoUrl: p.photoUrl && p.photoUrl !== '__IDB_SAVED__' ? p.photoUrl : undefined,
+        photoUrl: isValidStudentPhotoUrl(p.photoUrl) && p.photoUrl !== '__IDB_SAVED__' ? p.photoUrl : undefined,
+        photoPath: p.photoPath,
+        photoUpdatedAt: p.photoUpdatedAt,
         isHallTicketPublished: Boolean(p.isHallTicketPublished),
         hallTicketPublishedAt: p.hallTicketPublishedAt,
         hallTicketExamName: p.hallTicketExamName,
@@ -390,12 +426,13 @@ export async function clearAllStudentProfiles(
  */
 export async function upsertStudentProfile(
   profile: StudentMasterProfile,
-  scope: string = 'guest'
+  scope: string = 'guest',
+  institutionCode: string = '001'
 ): Promise<StudentMasterProfile[]> {
   const existing = await getStudentMasterProfiles(scope);
   const now = new Date().toISOString();
 
-  const idx = existing.findIndex((p) => p.id === profile.id || p.registerNumber.toUpperCase() === profile.registerNumber.toUpperCase());
+  const idx = existing.findIndex((p) => p.id === profile.id || p.registerNumber.trim().toUpperCase() === profile.registerNumber.trim().toUpperCase());
   let updatedList: StudentMasterProfile[];
 
   if (idx !== -1) {
@@ -417,7 +454,7 @@ export async function upsertStudentProfile(
     ];
   }
 
-  await saveStudentMasterProfiles(updatedList, scope);
+  await saveStudentMasterProfiles(updatedList, scope, institutionCode);
   return updatedList;
 }
 
@@ -475,31 +512,331 @@ export async function setHallTicketPublishState(
 /**
  * Cleans a filename to isolate the register number:
  * e.g. "24PU0101.jpg" -> "24PU0101"
+ * e.g. "1a01 (1).png" -> "1A01"
  * e.g. "24PU0101_passport.png" -> "24PU0101"
  * e.g. "IMG_24PU0101.jpeg" -> "24PU0101"
  */
 export function extractRegisterNumberFromFileName(fileName: string): string {
+  const baseName = fileName.split(/[/\\]/).pop() || fileName;
   // Strip extension
-  const withoutExt = fileName.replace(/\.[^/.]+$/, '').trim();
-  // Strip common prefixes and suffixes
+  const withoutExt = baseName.replace(/\.[^/.]+$/, '').trim();
+  // Strip duplicate copy suffix like " (1)" and common prefixes/suffixes
   const cleaned = withoutExt
-    .replace(/^img[-_]/i, '')
-    .replace(/^photo[-_]/i, '')
-    .replace(/[-_]photo$/i, '')
-    .replace(/[-_]passport$/i, '')
-    .replace(/[-_]img$/i, '')
+    .replace(/\s*\(\d+\)$/, '')
+    .replace(/^img[-_\s]+/i, '')
+    .replace(/^photo[-_\s]+/i, '')
+    .replace(/^pic[-_\s]+/i, '')
+    .replace(/[-_\s]+photo$/i, '')
+    .replace(/[-_\s]+passport$/i, '')
+    .replace(/[-_\s]+img$/i, '')
     .trim();
 
   return cleaned.toUpperCase();
 }
 
+function getStudentIdentifierCandidates(profile: StudentMasterProfile): string[] {
+  const anyP = profile as unknown as Record<string, unknown>;
+  const rawValues = [
+    profile.registerNumber,
+    profile.satsNumber,
+    anyP.register_no,
+    anyP.register_number,
+    anyP.rollNo,
+    anyP.rollNumber,
+    anyP.roll_no,
+  ];
+  return rawValues
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().toUpperCase());
+}
+
+export function findMatchingStudentIndex(
+  extractedReg: string,
+  profiles: StudentMasterProfile[]
+): number {
+  const normExtracted = extractedReg.trim().toUpperCase();
+  if (!normExtracted) return -1;
+  const alnumExtracted = normExtracted.replace(/[^A-Z0-9]/g, '');
+  const tokens = normExtracted.split(/[^A-Z0-9]+/).filter(Boolean);
+
+  // Pass 1: exact trimmed case-insensitive match
+  const exactIdx = profiles.findIndex((p) =>
+    getStudentIdentifierCandidates(p).some((cand) => cand === normExtracted)
+  );
+  if (exactIdx !== -1) return exactIdx;
+
+  // Pass 2: alphanumeric-normalized match (handles hyphens/spaces like 1A-01 vs 1A01)
+  if (alnumExtracted) {
+    const alnumIdx = profiles.findIndex((p) =>
+      getStudentIdentifierCandidates(p).some(
+        (cand) => cand.replace(/[^A-Z0-9]/g, '') === alnumExtracted
+      )
+    );
+    if (alnumIdx !== -1) return alnumIdx;
+  }
+
+  // Pass 3: token-boundary match (e.g. STD_1A01_PHOTO matches 1A01, without matching 1A01 inside 1A010)
+  return profiles.findIndex((p) =>
+    getStudentIdentifierCandidates(p).some((cand) => {
+      const alnumCand = cand.replace(/[^A-Z0-9]/g, '');
+      return alnumCand.length >= 3 && tokens.includes(alnumCand);
+    })
+  );
+}
+
+function fileToDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export interface PdfImageSource {
+  dataUrl: string;
+  format: 'PNG' | 'JPEG';
+}
+
+async function convertDataUrlToJpeg(dataUrl: string): Promise<PdfImageSource | null> {
+  if (typeof document === 'undefined') return null;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width || 200;
+        canvas.height = img.naturalHeight || img.height || 240;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.92), format: 'JPEG' });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function detectImageMimeFromBytes(bytes: Uint8Array, urlHint?: string): string {
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  if (urlHint) {
+    const cleanUrl = urlHint.split('?')[0].toLowerCase();
+    if (cleanUrl.endsWith('.png')) return 'image/png';
+    if (cleanUrl.endsWith('.webp')) return 'image/webp';
+  }
+  return 'image/jpeg';
+}
+
 /**
- * Maps multiple uploaded image files to student profiles by matching filename with Register Number.
+ * Resolves a student photo URL (data URL or remote Supabase Storage URL) into a jsPDF-compatible image source.
+ */
+export async function resolvePdfImageSource(photoUrl?: string | null): Promise<PdfImageSource | null> {
+  if (!isValidStudentPhotoUrl(photoUrl)) return null;
+  const url = photoUrl!.trim();
+
+  try {
+    let dataUrl = url;
+    if (!url.startsWith('data:image/')) {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      const buffer = await blob.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const detectedMime =
+        blob.type && blob.type.startsWith('image/')
+          ? blob.type
+          : detectImageMimeFromBytes(bytes, url);
+
+      const typedBlob = new Blob([bytes], { type: detectedMime });
+      if (typeof FileReader !== 'undefined') {
+        dataUrl = await fileToDataUrl(typedBlob);
+      } else {
+        const buf = Buffer.from(bytes);
+        dataUrl = `data:${detectedMime};base64,${buf.toString('base64')}`;
+      }
+    }
+
+    if (dataUrl.includes('image/png')) {
+      return { dataUrl, format: 'PNG' };
+    }
+    if (dataUrl.includes('image/jpeg') || dataUrl.includes('image/jpg')) {
+      return { dataUrl, format: 'JPEG' };
+    }
+    return await convertDataUrlToJpeg(dataUrl);
+  } catch {
+    return null;
+  }
+}
+
+function dataUrlToBlob(dataUrl: string): { blob: Blob; mimeType: string } {
+  const [header, base64] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:([^;]+);base64/);
+  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binary = atob(base64 || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { blob: new Blob([bytes], { type: mimeType }), mimeType };
+}
+
+function getImageExtension(fileName: string, mimeType?: string): string {
+  const extMatch = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
+  if (extMatch && ['jpg', 'jpeg', 'png', 'webp'].includes(extMatch[1])) {
+    return extMatch[1];
+  }
+  if (mimeType?.includes('png')) return 'png';
+  if (mimeType?.includes('webp')) return 'webp';
+  return 'jpg';
+}
+
+const PHOTO_SIGNED_URL_TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year
+
+/**
+ * Uploads a single student passport photo to Supabase Storage (`dutyflow-files`)
+ * and returns a cache-busted signed/public URL and storage path.
+ */
+export async function uploadStudentPhotoToStorage(
+  fileOrDataUrl: File | Blob | string,
+  fileName: string,
+  registerNumber: string,
+  scope: string
+): Promise<{ photoUrl: string | null; photoPath: string | null; error: string | null }> {
+  if (!isUUID(scope)) {
+    return { photoUrl: null, photoPath: null, error: 'Not authenticated' };
+  }
+
+  let uploadPayload: File | Blob;
+  let mimeType: string;
+
+  if (typeof fileOrDataUrl === 'string') {
+    const converted = dataUrlToBlob(fileOrDataUrl);
+    uploadPayload = converted.blob;
+    mimeType = converted.mimeType;
+  } else {
+    uploadPayload = fileOrDataUrl;
+    mimeType = (fileOrDataUrl as File).type || 'image/jpeg';
+  }
+
+  const ext = getImageExtension(fileName, mimeType);
+  const safeReg = registerNumber.trim().toUpperCase().replace(/[^A-Z0-9._-]/g, '_');
+  let filePath = `${scope}/student-photos/${safeReg}.${ext}`;
+
+  // Try image MIME first; if bucket restricts image/* MIME types (415 InvalidMimeType),
+  // convert to ArrayBuffer and upload as application/octet-stream so storage-js uses options.contentType
+  // instead of FormData's File.type.
+  let { error: uploadError } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(filePath, uploadPayload, {
+      contentType: mimeType,
+      upsert: true,
+    });
+
+  if (uploadError && /mime\s*type|InvalidMimeType|415/i.test(uploadError.message || '')) {
+    const rawBuffer = await uploadPayload.arrayBuffer();
+    const retryOctet = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(filePath, rawBuffer, {
+        contentType: 'application/octet-stream',
+        upsert: true,
+      });
+    uploadError = retryOctet.error;
+
+    if (uploadError && /row-level security|AccessDenied|403|already exists/i.test(uploadError.message || '')) {
+      filePath = `${scope}/student-photos/${safeReg}_${Date.now()}.${ext}`;
+      const retryUnique = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(filePath, rawBuffer, {
+          contentType: 'application/octet-stream',
+          upsert: false,
+        });
+      uploadError = retryUnique.error;
+    }
+  } else if (uploadError && /row-level security|AccessDenied|403|already exists/i.test(uploadError.message || '')) {
+    // If upsert UPDATE is blocked by RLS on existing object, upload a unique timestamped path without upsert.
+    filePath = `${scope}/student-photos/${safeReg}_${Date.now()}.${ext}`;
+    const retryUnique = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .upload(filePath, uploadPayload, {
+        contentType: mimeType,
+        upsert: false,
+      });
+    uploadError = retryUnique.error;
+  }
+
+  if (uploadError) {
+    return { photoUrl: null, photoPath: null, error: uploadError.message };
+  }
+
+  const version = Date.now();
+  const { data: signedData, error: signedErr } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrl(filePath, PHOTO_SIGNED_URL_TTL_SECONDS);
+
+  if (!signedErr && signedData?.signedUrl) {
+    return {
+      photoUrl: withCacheBuster(signedData.signedUrl, version),
+      photoPath: filePath,
+      error: null,
+    };
+  }
+
+  const { data: publicData } = supabase.storage
+    .from(STORAGE_BUCKET)
+    .getPublicUrl(filePath);
+
+  if (publicData?.publicUrl) {
+    return {
+      photoUrl: withCacheBuster(publicData.publicUrl, version),
+      photoPath: filePath,
+      error: null,
+    };
+  }
+
+  return {
+    photoUrl: null,
+    photoPath: filePath,
+    error: signedErr?.message || 'Failed to generate photo URL after upload.',
+  };
+}
+
+export interface BulkPhotoInputItem {
+  file?: File;
+  fileName: string;
+  dataUrl?: string;
+}
+
+/**
+ * Maps multiple uploaded image files to student profiles by matching filename with Register Number,
+ * uploads matched photos to Supabase Storage in controlled batches, and persists updated profiles.
  */
 export async function bulkMapStudentPhotos(
-  photoFiles: { fileName: string; dataUrl: string }[],
+  photoFiles: BulkPhotoInputItem[],
   profiles: StudentMasterProfile[],
-  scope: string = 'guest'
+  scope: string = 'guest',
+  institutionCode: string = '001',
+  onProgress?: (completed: number, total: number) => void
 ): Promise<{
   updatedProfiles: StudentMasterProfile[];
   result: BulkPhotoMatchResult;
@@ -507,38 +844,117 @@ export async function bulkMapStudentPhotos(
   const updatedProfiles = [...profiles];
   const matchedRegs: string[] = [];
   const unmatchedFiles: string[] = [];
+  const failedFiles: string[] = [];
+  const errors: string[] = [];
 
-  for (const { fileName, dataUrl } of photoFiles) {
-    const extractedReg = extractRegisterNumberFromFileName(fileName);
+  interface MatchedUploadTask {
+    matchIndex: number;
+    item: BulkPhotoInputItem;
+    registerNumber: string;
+  }
 
-    // Look for matching student
-    const matchIndex = updatedProfiles.findIndex((p) => {
-      const reg = p.registerNumber.trim().toUpperCase();
-      const sats = (p.satsNumber || '').trim().toUpperCase();
-      return reg === extractedReg || sats === extractedReg || extractedReg.includes(reg);
-    });
+  const tasks: MatchedUploadTask[] = [];
+
+  for (const item of photoFiles) {
+    const extractedReg = extractRegisterNumberFromFileName(item.fileName);
+    const matchIndex = findMatchingStudentIndex(extractedReg, updatedProfiles);
 
     if (matchIndex !== -1) {
-      updatedProfiles[matchIndex] = {
-        ...updatedProfiles[matchIndex],
-        photoUrl: dataUrl,
-        updatedAt: new Date().toISOString(),
-      };
-      matchedRegs.push(updatedProfiles[matchIndex].registerNumber);
+      tasks.push({
+        matchIndex,
+        item,
+        registerNumber: updatedProfiles[matchIndex].registerNumber,
+      });
     } else {
-      unmatchedFiles.push(fileName);
+      unmatchedFiles.push(item.fileName);
     }
   }
 
-  await saveStudentMasterProfiles(updatedProfiles, scope);
+  const totalTasks = tasks.length;
+  let completedTasks = 0;
+  const BATCH_SIZE = 8;
+  const useCloudStorage = isUUID(scope);
+
+  for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
+    const batch = tasks.slice(i, i + BATCH_SIZE);
+
+    await Promise.all(
+      batch.map(async (task) => {
+        const now = new Date().toISOString();
+        try {
+          if (useCloudStorage) {
+            const source = task.item.file || task.item.dataUrl;
+            if (!source) {
+              failedFiles.push(task.item.fileName);
+              errors.push(`${task.item.fileName}: Missing image data`);
+              return;
+            }
+            const uploaded = await uploadStudentPhotoToStorage(
+              source,
+              task.item.fileName,
+              task.registerNumber,
+              scope
+            );
+            if (uploaded.error || !uploaded.photoUrl) {
+              failedFiles.push(task.item.fileName);
+              errors.push(`${task.item.fileName}: ${uploaded.error || 'Upload failed'}`);
+              return;
+            }
+            updatedProfiles[task.matchIndex] = {
+              ...updatedProfiles[task.matchIndex],
+              photoUrl: uploaded.photoUrl,
+              photoPath: uploaded.photoPath || undefined,
+              photoUpdatedAt: now,
+              updatedAt: now,
+            };
+            matchedRegs.push(task.registerNumber);
+          } else {
+            let localDataUrl = task.item.dataUrl;
+            if ((!localDataUrl || localDataUrl.startsWith('blob:')) && task.item.file) {
+              localDataUrl = await fileToDataUrl(task.item.file);
+            }
+            if (!localDataUrl) {
+              failedFiles.push(task.item.fileName);
+              errors.push(`${task.item.fileName}: Missing local image data`);
+              return;
+            }
+            updatedProfiles[task.matchIndex] = {
+              ...updatedProfiles[task.matchIndex],
+              photoUrl: localDataUrl,
+              photoUpdatedAt: now,
+              updatedAt: now,
+            };
+            matchedRegs.push(task.registerNumber);
+          }
+        } catch (err: any) {
+          failedFiles.push(task.item.fileName);
+          errors.push(`${task.item.fileName}: ${err?.message || 'Unexpected upload error'}`);
+        } finally {
+          completedTasks += 1;
+          onProgress?.(completedTasks, totalTasks);
+        }
+      })
+    );
+  }
+
+  const { cloudSaved } = await saveStudentMasterProfiles(
+    updatedProfiles,
+    scope,
+    institutionCode
+  );
 
   return {
     updatedProfiles,
     result: {
       matchedCount: matchedRegs.length,
+      uploadedCount: matchedRegs.length,
+      failedCount: failedFiles.length,
       unmatchedCount: unmatchedFiles.length,
       matchedRegisterNumbers: matchedRegs,
       unmatchedFileNames: unmatchedFiles,
+      failedFileNames: failedFiles,
+      cloudSaved,
+      errors: errors.length > 0 ? errors : undefined,
     },
   };
 }

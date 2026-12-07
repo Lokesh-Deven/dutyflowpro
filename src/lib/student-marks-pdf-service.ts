@@ -4,6 +4,7 @@ import { ExamResultRecord } from './student-marks-types';
 import { getPdfPalette, DEFAULT_PALETTE_ID, PaletteId } from './pdf-palette';
 import { SignatoryInfo } from './types';
 import { getInvigilatorInitial } from './utils';
+import { resolvePdfImageSource } from './student-master-service';
 
 // Declare jspdf-autotable extension on jsPDF
 declare module 'jspdf' {
@@ -101,10 +102,10 @@ export async function generateDigitalMarksCardPdf({
   doc.setDrawColor(203, 213, 225);
   doc.roundedRect(photoX, photoY, photoWidth, photoHeight, 1.5, 1.5, 'FD');
 
-  if (record.photoUrl && record.photoUrl.startsWith('data:image')) {
+  const resolvedPhoto = await resolvePdfImageSource(record.photoUrl);
+  if (resolvedPhoto) {
     try {
-      const format = record.photoUrl.includes('image/png') ? 'PNG' : 'JPEG';
-      doc.addImage(record.photoUrl, format, photoX + 0.5, photoY + 0.5, photoWidth - 1, photoHeight - 1);
+      doc.addImage(resolvedPhoto.dataUrl, resolvedPhoto.format, photoX + 0.5, photoY + 0.5, photoWidth - 1, photoHeight - 1);
     } catch (_) {
       renderMonogram();
     }

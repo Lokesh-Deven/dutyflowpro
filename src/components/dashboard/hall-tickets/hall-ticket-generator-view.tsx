@@ -2,7 +2,13 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { StudentMasterProfile } from '@/lib/student-master-types';
-import { getStudentMasterProfiles, clearAllStudentProfiles, setHallTicketPublishState } from '@/lib/student-master-service';
+import {
+  getStudentMasterProfiles,
+  clearAllStudentProfiles,
+  setHallTicketPublishState,
+  isValidStudentPhotoUrl,
+  withCacheBuster,
+} from '@/lib/student-master-service';
 import {
   ExaminationTimetable,
 } from '@/lib/examination-timetable-types';
@@ -1036,9 +1042,9 @@ export function HallTicketGeneratorView({
                       {/* Student Info with Avatar */}
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-3">
-                          {student.photoUrl ? (
+                          {isValidStudentPhotoUrl(student.photoUrl) ? (
                             <img
-                              src={student.photoUrl}
+                              src={withCacheBuster(student.photoUrl!, student.photoUpdatedAt || student.updatedAt)}
                               alt={student.name}
                               className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
                             />
@@ -1109,7 +1115,7 @@ export function HallTicketGeneratorView({
 
                       {/* Photo Status */}
                       <td className="py-3 px-3">
-                        {student.photoUrl ? (
+                        {isValidStudentPhotoUrl(student.photoUrl) ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                             Photo Verified
@@ -1386,9 +1392,9 @@ export function HallTicketGeneratorView({
                 <div className="md:col-span-3 flex flex-col justify-between border border-neutral-400 rounded-lg p-3 bg-white text-center">
                   <div className="space-y-6">
                     <div className="flex flex-col items-center justify-center border-2 border-dashed border-neutral-400 rounded p-2 bg-white min-h-[125px]">
-                      {previewStudent.photoUrl ? (
+                      {isValidStudentPhotoUrl(previewStudent.photoUrl) ? (
                         <img
-                          src={previewStudent.photoUrl}
+                          src={withCacheBuster(previewStudent.photoUrl!, previewStudent.photoUpdatedAt || previewStudent.updatedAt)}
                           alt={previewStudent.name}
                           className="w-24 h-28 object-cover rounded grayscale"
                         />
