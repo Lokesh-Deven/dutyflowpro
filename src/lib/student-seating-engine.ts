@@ -32,6 +32,31 @@ export interface RunAllocationResult {
   summary: SeatingAllocationSummary;
 }
 
+export function getStudentRollString(student: StudentRecord): string {
+  const anySt = student as unknown as Record<string, unknown>;
+  const raw =
+    student.rollNo ||
+    anySt.registerNumber ||
+    anySt.rollNumber ||
+    anySt.register_no ||
+    anySt.roll_no ||
+    student.id ||
+    '';
+  return String(raw).trim();
+}
+
+export function normalizeStudentRollKey(student: StudentRecord): string {
+  return getStudentRollString(student).replace(/\s+/g, '').toUpperCase();
+}
+
+export function compareStudentsByRollNumber(a: StudentRecord, b: StudentRecord): number {
+  const rollA = getStudentRollString(a);
+  const rollB = getStudentRollString(b);
+  const cmp = rollA.localeCompare(rollB, undefined, { numeric: true, sensitivity: 'base' });
+  if (cmp !== 0) return cmp;
+  return String(a.id || '').localeCompare(String(b.id || ''));
+}
+
 /**
  * Deterministic, rule-based Student Seating Allocation Engine.
  * Supports:
@@ -72,10 +97,26 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
 
   subjects.forEach((subj) => {
     const list = studentsBySubject[subj.id] || [];
-    // Sequential natural sort by roll number
-    const sorted = [...list].sort((a, b) =>
-      a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true, sensitivity: 'base' })
-    );
+    const seenInSubject = new Set<string>();
+    const deduped: StudentRecord[] = [];
+
+    for (const rawStudent of list) {
+      const cleanRoll = getStudentRollString(rawStudent);
+      const rollKey = normalizeStudentRollKey(rawStudent);
+      const dedupKey = rollKey || (rawStudent.id ? `ID:${rawStudent.id}` : '');
+      if (dedupKey && seenInSubject.has(dedupKey)) {
+        continue;
+      }
+      if (dedupKey) seenInSubject.add(dedupKey);
+      deduped.push(
+        cleanRoll && rawStudent.rollNo !== cleanRoll
+          ? { ...rawStudent, rollNo: cleanRoll }
+          : rawStudent
+      );
+    }
+
+    // Sequential natural alphanumeric sort by register/roll number (e.g. 1D01..1D36..1D100)
+    const sorted = deduped.sort(compareStudentsByRollNumber);
     queues[subj.id] = sorted;
     initialCounts[subj.id] = sorted.length;
   });
@@ -192,8 +233,9 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
     }
   }
 
-  // Tracking structures
+  // Tracking structures (enforces zero duplicate students across benches/rooms)
   const studentSeatMap = new Set<string>(); // studentId
+  const allocatedRollKeys = new Set<string>(); // normalized register/roll number
   let duplicateStudentDetected = false;
   let totalAllocated = 0;
   let benchesAllocatedSoFar = 0;
@@ -212,33 +254,50 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
   const getRemainingSubjects = () =>
     subjects.filter((s) => getRemainingCount(s.id) > 0);
 
-  // Take the next student from a specific subject
+  // Take the next unallocated student from a specific subject, skipping any duplicate roll/id
   const takeStudent = (sId: string): StudentRecord | undefined => {
-    if (!sId || getRemainingCount(sId) <= 0) return undefined;
-    const ptr = subjectPointers[sId];
-    const st = queues[sId][ptr];
-    subjectPointers[sId] = ptr + 1;
-    const sIdentifier = st.id || `${st.rollNo}_${st.subjectId || sId}`;
-    if (studentSeatMap.has(sIdentifier)) {
-      duplicateStudentDetected = true;
-    } else {
+    if (!sId) return undefined;
+    const queue = queues[sId] || [];
+    while ((subjectPointers[sId] || 0) < queue.length) {
+      const ptr = subjectPointers[sId] || 0;
+      const st = queue[ptr];
+      subjectPointers[sId] = ptr + 1;
+
+      const rollKey = normalizeStudentRollKey(st);
+      const sIdentifier = st.id || `${rollKey}_${st.subjectId || sId}`;
+      if (studentSeatMap.has(sIdentifier) || (rollKey && allocatedRollKeys.has(rollKey))) {
+        duplicateStudentDetected = true;
+        continue;
+      }
+
       studentSeatMap.add(sIdentifier);
+      if (rollKey) allocatedRollKeys.add(rollKey);
+      totalAllocated++;
+      return st;
     }
-    totalAllocated++;
-    return st;
+    return undefined;
   };
 
-  // Pick the best available subject from remaining subjects, avoiding excludedSubjectIds if possible
-  const pickBestSubject = (excludedSubjectIds: (string | undefined)[] = []): string | undefined => {
+  // Pick the best available subject from remaining subjects, preserving rankedSubjectIds order
+  const pickBestSubject = (
+    excludedSubjectIds: (string | undefined)[] = [],
+    strictExclude: boolean = false
+  ): string | undefined => {
     const rem = getRemainingSubjects();
     if (rem.length === 0) return undefined;
 
     // Filter out subjects to avoid if possible (e.g. adjacent seat subject)
     const valid = rem.filter((s) => !excludedSubjectIds.includes(s.id));
+    if (strictExclude && valid.length === 0) return undefined;
     const pool = valid.length > 0 ? valid : rem;
 
-    // Prioritize the subject with highest remaining student count
-    pool.sort((a, b) => getRemainingCount(b.id) - getRemainingCount(a.id));
+    // Preserve deterministic rankedSubjectIds order so subjects don't ping-pong mid-allocation
+    pool.sort((a, b) => {
+      const idxA = rankedSubjectIds.indexOf(a.id);
+      const idxB = rankedSubjectIds.indexOf(b.id);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      return getRemainingCount(b.id) - getRemainingCount(a.id);
+    });
     return pool[0]?.id;
   };
 
@@ -431,7 +490,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
 
         // STRICT CONSTRAINT: Once previous subjects finish, the remaining subject takes
         // Side A and Side B, leaving Center strictly VACANT rather than filling it with the same subject.
-        seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? soleSubj.id : undefined, subjectName: stA ? soleSubj.name : undefined });
+        seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? soleSubj.id : undefined, subjectName: stA ? soleSubj.name : undefined, isVacant: !stA });
         seats.push({
           position: 'CENTER',
           student: undefined,
@@ -439,7 +498,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
           subjectName: undefined,
           isVacant: true,
         });
-        seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? soleSubj.id : undefined, subjectName: stB ? soleSubj.name : undefined });
+        seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? soleSubj.id : undefined, subjectName: stB ? soleSubj.name : undefined, isVacant: !stB });
 
         return {
           benchNumber,
@@ -504,7 +563,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
       const stB = subjIdB ? takeStudent(subjIdB) : undefined;
       const subjNameB = subjIdB ? subjects.find((s) => s.id === subjIdB)?.name : undefined;
 
-      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? subjIdA : undefined, subjectName: stA ? subjNameA : undefined });
+      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? subjIdA : undefined, subjectName: stA ? subjNameA : undefined, isVacant: !stA });
       seats.push({
         position: 'CENTER',
         student: stCenter,
@@ -512,7 +571,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         subjectName: stCenter ? subjNameCenter : undefined,
         isVacant: !stCenter,
       });
-      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? subjIdB : undefined, subjectName: stB ? subjNameB : undefined });
+      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? subjIdB : undefined, subjectName: stB ? subjNameB : undefined, isVacant: !stB });
 
       // Trigger Check: move to next row if either subject finished
       const rowSubjs = [activeRow.sideA, activeRow.center, activeRow.sideB].filter(
@@ -621,9 +680,9 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         }
       }
 
-      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? activeSubjId : undefined, subjectName: stA ? subjName : undefined });
+      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? activeSubjId : undefined, subjectName: stA ? subjName : undefined, isVacant: !stA });
       seats.push({ position: 'CENTER', student: undefined, isVacant: true }); // Centre is strictly vacant throughout
-      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? subjIdB : undefined, subjectName: stB ? subjNameB : undefined });
+      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? subjIdB : undefined, subjectName: stB ? subjNameB : undefined, isVacant: !stB });
 
       return { benchNumber, side, seats };
     }
@@ -690,7 +749,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         }
       }
 
-      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? s1Id : undefined, subjectName: stA ? s1Name : undefined });
+      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? s1Id : undefined, subjectName: stA ? s1Name : undefined, isVacant: !stA });
       seats.push({
         position: 'CENTER',
         student: stCenter,
@@ -698,7 +757,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         subjectName: stCenter ? centerSubjName : undefined,
         isVacant: !stCenter,
       });
-      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? subjIdB : undefined, subjectName: stB ? subjNameB : undefined });
+      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? subjIdB : undefined, subjectName: stB ? subjNameB : undefined, isVacant: !stB });
 
       return { benchNumber, side, seats };
     } else {
@@ -755,14 +814,14 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
       // Center can ONLY be filled if there is an available distinct 3rd subject (S3)
       // that is NOT activeSubjId and NOT sideBSubjId:
       const excludedForCenter = [activeSubjId, sideBSubjId].filter((x): x is string => !!x);
-      const otherSubjId = pickBestSubject(excludedForCenter);
+      const otherSubjId = pickBestSubject(excludedForCenter, true);
       if (otherSubjId && getRemainingCount(otherSubjId) > 0) {
         centerSubjId = otherSubjId;
         stCenter = takeStudent(otherSubjId);
         centerSubjName = subjects.find((s) => s.id === otherSubjId)?.name;
       }
 
-      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? activeSubjId : undefined, subjectName: stA ? subjName : undefined });
+      seats.push({ position: 'SIDE_A', student: stA, subjectId: stA ? activeSubjId : undefined, subjectName: stA ? subjName : undefined, isVacant: !stA });
       seats.push({
         position: 'CENTER',
         student: stCenter,
@@ -770,7 +829,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         subjectName: stCenter ? centerSubjName : undefined,
         isVacant: !stCenter,
       });
-      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? sideBSubjId : undefined, subjectName: stB ? sideBSubjName : undefined });
+      seats.push({ position: 'SIDE_B', student: stB, subjectId: stB ? sideBSubjId : undefined, subjectName: stB ? sideBSubjName : undefined, isVacant: !stB });
 
       return { benchNumber, side, seats };
     }
@@ -897,7 +956,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
             }
           }
 
-          const nextSubjId = pickBestSubject(excludedSubjIds);
+          const nextSubjId = pickBestSubject(excludedSubjIds, true);
           if (nextSubjId) {
             const st = takeStudent(nextSubjId);
             if (st) {
@@ -921,20 +980,15 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
     }
   };
 
-  // Pass 1: Allocate into normal open seats
+  // Pass 1: Allocate into normal open non-vacant seats if any remain
   if (getTotalRemainingStudents() > 0) {
     executeSafetyNetSweep(false);
   }
 
-  // Pass 2: Allocate into any remaining non-disabled seats as overflow guarantee
-  if (getTotalRemainingStudents() > 0) {
-    executeSafetyNetSweep(true);
-  }
-
   // -------------------------------------------------------------
-  // TIER 3 AUTO-EXPAND ROOMS: Guarantee 100% Allocation across all eligible rooms
-  // If physical capacity in the selected rooms is exhausted and unallocated students remain,
-  // automatically draw from eligible master rooms.
+  // TIER 3 AUTO-EXPAND ROOMS: Guarantee 100% Allocation sequentially into next rooms
+  // Run BEFORE any vacant/center-seat overflow sweep so students continue sequentially
+  // into the next room rather than wrapping back into earlier rooms' center seats.
   // -------------------------------------------------------------
   if (allowAutoExpandRooms && getTotalRemainingStudents() > 0 && eligibleExtraRooms.length > 0) {
     for (const extraRoom of eligibleExtraRooms) {
@@ -987,13 +1041,15 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
       roomPlans.push(newPlan);
     }
 
-    // Re-run safety net sweep on newly added rooms if needed
     if (getTotalRemainingStudents() > 0) {
       executeSafetyNetSweep(false);
     }
-    if (getTotalRemainingStudents() > 0) {
-      executeSafetyNetSweep(true);
-    }
+  }
+
+  // Pass 2: Only if students STILL remain after all rooms are exhausted (and not 2_PER_BENCH where Center must stay vacant),
+  // sweep remaining non-disabled seats as overflow guarantee.
+  if (getTotalRemainingStudents() > 0 && pattern !== '2_PER_BENCH') {
+    executeSafetyNetSweep(true);
   }
 
   // -------------------------------------------------------------
@@ -1003,8 +1059,10 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
   // in the Center onto Side A and Side B, leaving the Center vacant rather than continuing
   // to fill the Center with that same subject."
   // -------------------------------------------------------------
-  for (const rp of roomPlans) {
-    for (const bench of rp.benches) {
+  for (let rpIdx = 0; rpIdx < roomPlans.length; rpIdx++) {
+    const rp = roomPlans[rpIdx];
+    for (let bIdx = 0; bIdx < rp.benches.length; bIdx++) {
+      const bench = rp.benches[bIdx];
       const seatA = bench.seats.find((s) => s.position === 'SIDE_A');
       const seatC = bench.seats.find((s) => s.position === 'CENTER');
       const seatB = bench.seats.find((s) => s.position === 'SIDE_B');
@@ -1032,12 +1090,15 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
         rp.allocatedCount--;
         rp.vacantCount = Math.max(0, rp.capacity - rp.allocatedCount);
 
-        // Find an open Side A or Side B on a subsequent bench to reallocate this student
+        // Find an open Side A or Side B on a subsequent bench (never backward) to reallocate this student
         let reallocated = false;
-        for (const targetRp of roomPlans) {
+        for (let tRpIdx = rpIdx; tRpIdx < roomPlans.length; tRpIdx++) {
           if (reallocated) break;
-          for (const targetBench of targetRp.benches) {
+          const targetRp = roomPlans[tRpIdx];
+          const startBenchIdx = tRpIdx === rpIdx ? bIdx + 1 : 0;
+          for (let tBIdx = startBenchIdx; tBIdx < targetRp.benches.length; tBIdx++) {
             if (reallocated) break;
+            const targetBench = targetRp.benches[tBIdx];
             for (const targetSeat of targetBench.seats) {
               if (
                 targetSeat.position !== 'CENTER' &&
@@ -1106,7 +1167,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
   // 4b. Subject stats based on verified counts
   const subjectStats: SubjectAllocationStat[] = subjects.map((subj) => {
     const total = initialCounts[subj.id] || 0;
-    const allocated = Math.max(verifiedAllocatedBySubject[subj.id] || 0, subjectPointers[subj.id] || 0);
+    const allocated = verifiedAllocatedBySubject[subj.id] || 0;
     const status: 'Complete' | 'Partial' | 'Unallocated' =
       allocated >= total ? 'Complete' : allocated > 0 ? 'Partial' : 'Unallocated';
 
@@ -1119,10 +1180,7 @@ export function runDeterministicSeatingAllocation(input: RunAllocationInput): Ru
     };
   });
 
-  const totalAllocatedStudents = Math.max(
-    verifiedAllocatedCount,
-    Object.values(subjectPointers).reduce((sum, n) => sum + n, 0)
-  );
+  const totalAllocatedStudents = verifiedAllocatedCount;
   const unallocatedStudents = Math.max(0, totalStudents - totalAllocatedStudents);
   const totalUsableCapacity = roomPlans.reduce((sum, rp) => sum + rp.capacity, 0);
   const vacantSeats = Math.max(0, totalUsableCapacity - totalAllocatedStudents);
