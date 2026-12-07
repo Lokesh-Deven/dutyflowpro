@@ -347,6 +347,22 @@ export function getStudentTimetableSchedule(
   const rawItems: RawItem[] = [];
   const allClassItems: RawItem[] = [];
   const seenKeys = new Set<string>();
+  const seenFallbackKeys = new Set<string>();
+
+  // Check if the timetable already defines an explicit Basic Mathematics subject for this class.
+  // When it does, Science "Mathematics" in another slot (e.g. alongside Accountancy) must NOT be
+  // rewritten into "Basic Mathematics" for Commerce (MEBA/MSBA) students.
+  const hasExplicitBasicMathForClass = timetable.rows.some((row) => {
+    const slots =
+      row.slots && row.slots.length > 0
+        ? row.slots
+        : [{ id: `slot-${row.id}`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
+    return slots.some(
+      (slot) =>
+        doesSlotMatchStudentClass(slot.course, student.className) &&
+        (slot.subjects || []).some((subj) => isBasicMathSubject((subj || '').trim().toLowerCase()))
+    );
+  });
 
   timetable.rows.forEach((row) => {
     const slots =
@@ -386,7 +402,9 @@ export function getStudentTimetableSchedule(
         if (!cleanSubj) return;
 
         // Ensure stream-aware display name for M (Commerce -> Basic Mathematics)
+        // ONLY when the timetable does not already have an explicit Basic Mathematics entry for this class.
         if (
+          !hasExplicitBasicMathForClass &&
           isScienceMathSubject(cleanSubj.toLowerCase()) &&
           isCommerceContext(student.stream, student.combination) &&
           !isScienceContext(student.stream, student.combination)
@@ -403,7 +421,15 @@ export function getStudentTimetableSchedule(
           _sortTs: sortTs,
         };
 
-        allClassItems.push(item);
+        const normDate = (item.date || '').trim();
+        const normTiming = (item.timing || '').trim().toUpperCase();
+        const normSubjKey = (item.subjectCode || cleanSubj.toLowerCase()).trim().toUpperCase();
+        const dedupeKey = `${normDate}|${normTiming}|${normSubjKey}`;
+
+        if (!seenFallbackKeys.has(dedupeKey)) {
+          seenFallbackKeys.add(dedupeKey);
+          allClassItems.push(item);
+        }
 
         const lowerSubj = cleanSubj.toLowerCase();
         const isEnglish = lowerSubj.includes('english') || lowerSubj.includes('language i') || lowerSubj.includes('first language');
@@ -426,7 +452,6 @@ export function getStudentTimetableSchedule(
             }));
 
         if (matchesLanguage || matchesCombination) {
-          const dedupeKey = `${item.date}|${lowerSubj}|${item.timing}`;
           if (!seenKeys.has(dedupeKey)) {
             seenKeys.add(dedupeKey);
             rawItems.push(item);
