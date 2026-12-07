@@ -1185,9 +1185,10 @@ export async function generateSingleStudentHallTicketBase64(
 export async function downloadHallTicketsZip(
   options: GenerateHallTicketOptions & {
     onProgress?: (done: number, total: number) => void;
+    onStatus?: (status: string) => void;
   }
 ): Promise<{ total: number; fileName: string }> {
-  const { students, onProgress, ...rest } = options;
+  const { students, onProgress, onStatus, ...rest } = options;
   if (rest.institutionId) {
     await fetchHallTicketRoomSyncFromCloud(rest.institutionId);
   }
@@ -1222,6 +1223,7 @@ export async function downloadHallTicketsZip(
     }
   }
 
+  onStatus?.(`Building ZIP archive (${students.length} PDFs)...`);
   const blob = await zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',

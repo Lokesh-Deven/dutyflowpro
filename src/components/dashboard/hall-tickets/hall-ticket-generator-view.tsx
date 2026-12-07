@@ -19,7 +19,6 @@ import {
 } from '@/lib/examination-timetable-service';
 import {
   getStudentTimetableSchedule,
-  downloadHallTicketsPdf,
   downloadIndividualFullPageHallTicketPdf,
   downloadHallTicketsZip,
   generateSingleStudentHallTicketBase64,
@@ -75,7 +74,6 @@ import {
   AlertCircle,
   Users,
   Filter,
-  ChevronRight,
   ShieldCheck,
   RefreshCw,
   CalendarCheck,
@@ -87,7 +85,6 @@ import {
   EyeOff,
   FileArchive,
 } from 'lucide-react';
-import Link from 'next/link';
 
 interface HallTicketGeneratorViewProps {
   selectedStudentFromDirectory?: StudentMasterProfile | null;
@@ -592,7 +589,7 @@ export function HallTicketGeneratorView({
     }
   };
 
-  // PDF Generation for Batch Selected Students
+  // PDF Generation for Batch Selected Students (ZIP of individual Roll-Number PDFs)
   const handleDownloadBatchPdf = async () => {
     const selectedList = students.filter((s) => selectedStudentIds.has(s.id));
     if (selectedList.length === 0) {
@@ -606,9 +603,9 @@ export function HallTicketGeneratorView({
 
     try {
       setIsDownloading(true);
-      setDownloadProgress(`Compiling Hall Tickets for ${selectedList.length} students...`);
+      setDownloadProgress(`Generating 0 / ${selectedList.length}...`);
 
-      await downloadHallTicketsPdf({
+      const { total, fileName } = await downloadHallTicketsZip({
         institutionId: user?.id,
         institutionName,
         examName: examDisplayName,
@@ -617,11 +614,17 @@ export function HallTicketGeneratorView({
         allocations,
         signatory: signatory || undefined,
         paletteId: pdfPaletteId,
+        onProgress: (done, all) => {
+          setDownloadProgress(`Generating ${done} / ${all}...`);
+        },
+        onStatus: (status) => {
+          setDownloadProgress(status);
+        },
       });
 
       toast({
-        title: 'Batch Hall Tickets Ready',
-        description: `Successfully exported ${selectedList.length} Hall Tickets into a combined print-ready PDF document.`,
+        title: 'Batch Hall Tickets ZIP Ready',
+        description: `Bundled ${total} individual Hall Ticket PDF(s) named by roll number into ${fileName}.`,
       });
     } catch (err: any) {
       console.error('Error generating batch Hall Tickets:', err);
@@ -658,11 +661,8 @@ export function HallTicketGeneratorView({
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white font-headline">
-              Generate Hall Tickets & Admit Cards
+              Hall Tickets & Admit Cards
             </h2>
-            <p className="text-xs sm:text-sm text-indigo-100/90 leading-relaxed">
-              Auto-map students with real-time examination timetable slots, preview authentic board-standard admit cards, and export single or multi-page batch PDFs with candidate photos and official institution signatories.
-            </p>
           </div>
 
           {/* Quick Action Stats Box */}
@@ -689,7 +689,7 @@ export function HallTicketGeneratorView({
 
         {/* Timetable Selector Bar inside Banner */}
         <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <div className="md:col-span-5 flex flex-col gap-1">
+          <div className="md:col-span-6 flex flex-col gap-1">
             <Label className="text-[11px] font-bold uppercase tracking-wider text-indigo-200 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-300" />
               Source Examination Timetable:
@@ -727,7 +727,7 @@ export function HallTicketGeneratorView({
             </Select>
           </div>
 
-          <div className="md:col-span-5 flex flex-col gap-1">
+          <div className="md:col-span-6 flex flex-col gap-1">
             <Label className="text-[11px] font-bold uppercase tracking-wider text-indigo-200 flex items-center gap-1.5">
               <BookOpen className="w-3.5 h-3.5 text-amber-300" />
               Examination Title on Hall Ticket:
@@ -738,21 +738,6 @@ export function HallTicketGeneratorView({
               placeholder="e.g. II PUC PREPARATORY EXAMINATION 2026"
               className="h-9 bg-white/15 border-white/25 text-white placeholder:text-indigo-200 text-xs font-semibold focus-visible:ring-amber-300"
             />
-          </div>
-
-          <div className="md:col-span-2 flex items-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              asChild
-              className="w-full h-9 bg-white/10 hover:bg-white/20 border-white/30 text-white font-bold text-xs"
-            >
-              <Link href="/dashboard/examination-timetable">
-                Edit Timetable
-                <ChevronRight className="w-3.5 h-3.5 ml-1" />
-              </Link>
-            </Button>
           </div>
         </div>
       </div>
