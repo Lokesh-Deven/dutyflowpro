@@ -47,6 +47,21 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -124,6 +139,16 @@ export default function ExaminationTimetablePage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  // Create New Timetable Modal State
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [newExamName, setNewExamName] = useState('');
+  const [newAcademicYear, setNewAcademicYear] = useState('2026-2027');
+  const [newCourse, setNewCourse] = useState('1&2 PUC');
+  const [newStartDate, setNewStartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [newEndDate, setNewEndDate] = useState('');
+  const [newStartTime, setNewStartTime] = useState('10:00 AM');
+  const [newEndTime, setNewEndTime] = useState('01:00 PM');
 
   // Custom subjects pool added by user
   const [customSubjects, setCustomSubjects] = useState<string[]>([]);
@@ -823,14 +848,58 @@ export default function ExaminationTimetablePage() {
     });
   };
 
-  // Start fresh timetable
-  const handleNewTimetable = () => {
-    const fresh = createNewTimetable(defaultInstitutionName);
+  // Open Create New Timetable modal with clean defaults
+  const handleOpenCreateModal = () => {
+    setNewExamName('');
+    setNewAcademicYear('2026-2027');
+    setNewCourse('1&2 PUC');
+    setNewStartDate(new Date().toISOString().split('T')[0]);
+    setNewEndDate('');
+    setNewStartTime('10:00 AM');
+    setNewEndTime('01:00 PM');
+    setIsCreateModalOpen(true);
+  };
+
+  // Start fresh timetable and persist as a distinct Draft record without mutating existing timetables
+  const handleConfirmCreateNewTimetable = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = newExamName.trim();
+    if (!cleanName) {
+      toast({
+        variant: 'destructive',
+        title: 'Exam Name Required',
+        description: 'Please enter a name for the new examination timetable.',
+      });
+      return;
+    }
+    if (!isEndTimeValid(newStartTime, newEndTime)) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid Session Timing',
+        description: 'End Time must be strictly later than Start Time.',
+      });
+      return;
+    }
+
+    const fresh = createNewTimetable(defaultInstitutionName, cleanName, {
+      course: newCourse,
+      startDate: newStartDate,
+      endDate: newEndDate || undefined,
+      startTime: newStartTime,
+      endTime: newEndTime,
+      academicYear: newAcademicYear,
+    });
+
+    saveTimetable(fresh, userId);
     setTimetable(fresh);
+    setSavedTimetables(getSavedTimetables(userId));
     setHasUnsavedChanges(false);
+    setIsCreateModalOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
     toast({
-      title: "New Timetable",
-      description: "Started a fresh examination timetable.",
+      title: 'New Timetable Created',
+      description: `Created "${fresh.examinationName}". Previous saved timetables remain preserved.`,
     });
   };
 
@@ -1059,6 +1128,17 @@ export default function ExaminationTimetablePage() {
               </h1>
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <Button
+            type="button"
+            onClick={handleOpenCreateModal}
+            className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white font-bold text-xs h-10 px-4 rounded-xl shadow-sm gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Create New Timetable
+          </Button>
         </div>
       </div>
 
@@ -1685,6 +1765,137 @@ export default function ExaminationTimetablePage() {
           signatory={signatory}
         />
       </div>
+
+      {/* Create New Timetable Modal */}
+      <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
+        <DialogContent className="sm:max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white">
+          <DialogHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-lg">
+                <CalendarClock className="w-5 h-5" />
+              </div>
+              <div>
+                <DialogTitle className="font-headline text-lg font-bold text-slate-900 dark:text-white">
+                  Create New Timetable
+                </DialogTitle>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <form onSubmit={handleConfirmCreateNewTimetable} className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="new-exam-name" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Exam Name / Title <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="new-exam-name"
+                required
+                value={newExamName}
+                onChange={(e) => setNewExamName(e.target.value)}
+                placeholder="e.g. II PUC Preparatory Examination"
+                className="h-9 text-xs bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-academic-year" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Academic Year
+                </Label>
+                <Input
+                  id="new-academic-year"
+                  value={newAcademicYear}
+                  onChange={(e) => setNewAcademicYear(e.target.value)}
+                  placeholder="e.g. 2026-2027"
+                  className="h-9 text-xs bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Class &amp; Stream
+                </Label>
+                <Select value={newCourse} onValueChange={setNewCourse}>
+                  <SelectTrigger className="h-9 text-xs bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+                    {DEFAULT_COURSE_OPTIONS.map((c) => (
+                      <SelectItem key={c} value={c} className="text-xs">
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-start-date" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Start Date {newStartDate ? `(${formatDateToDDMMYYYY(newStartDate)})` : ''}
+                </Label>
+                <Input
+                  id="new-start-date"
+                  type="date"
+                  value={newStartDate}
+                  onChange={(e) => setNewStartDate(e.target.value)}
+                  className="h-9 text-xs bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="new-end-date" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  End Date {newEndDate ? `(${formatDateToDDMMYYYY(newEndDate)})` : '(Optional)'}
+                </Label>
+                <Input
+                  id="new-end-date"
+                  type="date"
+                  value={newEndDate}
+                  onChange={(e) => setNewEndDate(e.target.value)}
+                  className="h-9 text-xs bg-slate-50/70 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Default Session Start
+                </Label>
+                <TimePickerInput value={newStartTime} onChange={setNewStartTime} />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Default Session End
+                </Label>
+                <TimePickerInput value={newEndTime} onChange={setNewEndTime} />
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsCreateModalOpen(false)}
+                className="text-xs h-9 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white font-bold text-xs h-9 px-5 gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Create Timetable
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Activation / Deactivation Confirmation Alert Dialog (Requirement 6) */}
       <AlertDialog

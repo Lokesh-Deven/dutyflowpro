@@ -25,17 +25,13 @@ export function buildExaminationTimetablePdfDoc({
   const pageWidth = 297;
   const pageHeight = 210;
 
-  // Strict User Specified Margins
-  // Top: 3 cm (30 mm)
-  // Left: 3 cm (30 mm)
-  // Right: 3 cm (30 mm)
-  // Bottom: 5 cm (50 mm)
-  const leftMargin = 30;
-  const rightMargin = 30;
-  const topMargin = 30;
-  const bottomMargin = 50;
-  const contentWidth = pageWidth - leftMargin - rightMargin; // 237 mm
-  const maxTableBottomY = pageHeight - bottomMargin; // 160 mm
+  // A4 Landscape Margins
+  const leftMargin = 20;
+  const rightMargin = 20;
+  const topMargin = 16;
+  const bottomMargin = 28;
+  const contentWidth = pageWidth - leftMargin - rightMargin; // 257 mm
+  const maxTableBottomY = pageHeight - bottomMargin; // 182 mm
 
   // Exact Color Tokens matching the Timetable Preview Sheet
   const COLOR_NAVY_PRIMARY: [number, number, number] = [30, 42, 94];     // #1E2A5E (Institution Name & Table Super-Header)
@@ -52,42 +48,42 @@ export function buildExaminationTimetablePdfDoc({
   const COLOR_WHITE: [number, number, number] = [255, 255, 255];
   const COLOR_HEADER_DIVIDER: [number, number, number] = [30, 41, 59];   // #1E293B (Solid border-b-2 border-slate-800)
 
-  // 1. Institution Name (Prominent & Uppercase) — Matching Preview <h1 className="font-headline text-xl font-black uppercase tracking-wide text-[#1E2A5E]">
-  let currentY = topMargin + 4;
+  // 1. Institution Name (Prominent & Uppercase)
+  let currentY = topMargin + 3;
   const institution = (timetable.institutionName || 'NAME OF THE INSTITUTION').toUpperCase();
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
+  doc.setFontSize(17);
   doc.setTextColor(COLOR_NAVY_PRIMARY[0], COLOR_NAVY_PRIMARY[1], COLOR_NAVY_PRIMARY[2]);
   doc.text(institution, pageWidth / 2, currentY, { align: 'center' });
 
-  // 2. Examination Name — Matching Preview <h2 className="font-bold text-sm text-slate-700">
-  currentY += 6.0;
+  // 2. Examination Name
+  currentY += 6.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(12);
   doc.setTextColor(COLOR_SLATE_700[0], COLOR_SLATE_700[1], COLOR_SLATE_700[2]);
   doc.text(timetable.examinationName || 'NAME OF THE EXAMINATION', pageWidth / 2, currentY, { align: 'center' });
 
-  // 3. Permanent Title: TIMETABLE Badge — Matching Preview <span className="bg-slate-100 text-[#1E2A5E] border border-slate-300 font-black text-xs px-3 py-1 rounded tracking-wider uppercase font-headline">TIMETABLE</span>
+  // 3. Permanent Title: TIMETABLE Badge
   currentY += 6.5;
   const titleText = 'TIMETABLE';
-  const badgeWidth = 36;
-  const badgeHeight = 5.6;
+  const badgeWidth = 40;
+  const badgeHeight = 6.2;
 
   doc.setFillColor(COLOR_SLATE_100[0], COLOR_SLATE_100[1], COLOR_SLATE_100[2]);
   doc.setDrawColor(COLOR_SLATE_300[0], COLOR_SLATE_300[1], COLOR_SLATE_300[2]);
   doc.setLineWidth(0.3);
-  doc.roundedRect((pageWidth - badgeWidth) / 2, currentY - 3.8, badgeWidth, badgeHeight, 1, 1, 'FD');
+  doc.roundedRect((pageWidth - badgeWidth) / 2, currentY - 4.3, badgeWidth, badgeHeight, 1.2, 1.2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.0);
+  doc.setFontSize(10);
   doc.setTextColor(COLOR_NAVY_PRIMARY[0], COLOR_NAVY_PRIMARY[1], COLOR_NAVY_PRIMARY[2]);
   doc.text(titleText, pageWidth / 2, currentY, { align: 'center' });
 
-  // 4. Solid Header Divider Line — Matching Preview <div className="text-center space-y-1.5 pb-4 border-b-2 border-slate-800">
-  currentY += 5.5;
+  // 4. Solid Header Divider Line
+  currentY += 5.0;
   doc.setDrawColor(COLOR_HEADER_DIVIDER[0], COLOR_HEADER_DIVIDER[1], COLOR_HEADER_DIVIDER[2]);
-  doc.setLineWidth(0.55); // border-b-2
+  doc.setLineWidth(0.55);
   doc.line(leftMargin, currentY, pageWidth - rightMargin, currentY);
 
   currentY += 4.5; // Gap before table starts
@@ -217,9 +213,60 @@ export function buildExaminationTimetablePdfDoc({
   // Normalize rows to group multiple schedule slots under their unique Date & Day
   const normalizedRows = normalizeTimetableRows(timetable.rows || []);
 
-  const bodyData: any[] = [];
-  const dateColorByIndex: boolean[] = []; // true if even date, false if odd date
+  const totalSlotRows = Math.max(
+    1,
+    normalizedRows.reduce((sum, r) => sum + Math.max(1, r.slots?.length || 1), 0)
+  );
+  const dynamicFontSize = totalSlotRows > 14 ? 9.5 : totalSlotRows > 9 ? 10 : 10.5;
+  const dynamicCellPadding = totalSlotRows > 14 ? 1.9 : totalSlotRows > 9 ? 2.3 : 2.7;
+  const estimatedRowHeight = totalSlotRows > 14 ? 7.5 : 8.5;
 
+  // Specific column width allocations
+  const slNoWidth = 14;
+  const dateWidth = 28;
+  const dayWidth = 28;
+  const courseWidth = 26;
+  const classTimingPairWidth = Math.min(52, Math.max(40, (contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - 50) / Math.max(1, classes.length)));
+  const totalClassesWidth = classTimingPairWidth * classes.length;
+  const subjectWidth = Math.max(45, contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - totalClassesWidth);
+
+  const columnStyles: Record<number, any> = {
+    0: { cellWidth: slNoWidth, halign: 'center' },
+    1: { cellWidth: dateWidth, halign: 'center' },
+    2: { cellWidth: dayWidth, halign: 'center' },
+    3: { cellWidth: courseWidth, halign: 'center' },
+  };
+
+  let colIdx = 4;
+  classes.forEach(() => {
+    columnStyles[colIdx] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
+    columnStyles[colIdx + 1] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
+    colIdx += 2;
+  });
+
+  columnStyles[colIdx] = { cellWidth: subjectWidth, halign: 'left' };
+
+  const renderHeaderBar = (startY: number): number => {
+    (doc as any).autoTable({
+      startY,
+      margin: { left: leftMargin, right: rightMargin },
+      head: [headRow0, headRow1],
+      body: [],
+      theme: 'grid',
+      headStyles: {
+        font: 'helvetica',
+        fontSize: 9.5,
+        cellPadding: 2.2,
+      },
+      columnStyles,
+      tableWidth: contentWidth,
+    });
+    return ((doc as any).lastAutoTable?.finalY ?? startY + 14) + 2.5;
+  };
+
+  currentY = renderHeaderBar(currentY);
+
+  // Render each date's sessions inside its own distinct rounded-corner box without page-break slicing
   normalizedRows.forEach((row, dateIndex) => {
     const slots = row.slots && row.slots.length > 0
       ? row.slots
@@ -228,7 +275,7 @@ export function buildExaminationTimetablePdfDoc({
     const displayDate = row.displayDate || formatDateToDDMMYYYY(row.date) || '—';
     const day = row.day || '—';
 
-    // First slot has the rowSpanned Sl. No., Date, and Day
+    const dateBody: any[] = [];
     const slot0 = slots[0];
     const course0Str = slot0.course ? slot0.course : '—';
     const subjects0Str = (slot0.subjects && slot0.subjects.length > 0)
@@ -262,13 +309,9 @@ export function buildExaminationTimetablePdfDoc({
       firstRowCells.push(startVal);
       firstRowCells.push(endVal);
     });
-
     firstRowCells.push(subjects0Str);
+    dateBody.push(firstRowCells);
 
-    bodyData.push(firstRowCells);
-    dateColorByIndex.push(dateIndex % 2 === 0);
-
-    // Subsequent slots for the same date (columns 0, 1, 2 are spanned)
     for (let sIdx = 1; sIdx < slotCount; sIdx++) {
       const slot = slots[sIdx];
       const courseStr = slot.course ? slot.course : '—';
@@ -276,10 +319,7 @@ export function buildExaminationTimetablePdfDoc({
         ? slot.subjects.join(' / ')
         : '—';
 
-      const subRowCells: any[] = [
-        courseStr,
-      ];
-
+      const subRowCells: any[] = [courseStr];
       const hasExam = Boolean(slot.subjects && slot.subjects.length > 0);
       classes.forEach((c) => {
         const timing = slot.timings ? slot.timings[c.id] : undefined;
@@ -288,165 +328,118 @@ export function buildExaminationTimetablePdfDoc({
         subRowCells.push(startVal);
         subRowCells.push(endVal);
       });
-
       subRowCells.push(subjectsStr);
-
-      bodyData.push(subRowCells);
-      dateColorByIndex.push(dateIndex % 2 === 0);
+      dateBody.push(subRowCells);
     }
-  });
 
-  // Intelligent scaling calculation so that table fits strictly between currentY and maxTableBottomY (160 mm)
-  const rowCount = Math.max(1, bodyData.length);
-  const availableTableHeight = maxTableBottomY - currentY; // around 100mm to 105mm
-  const estimatedRowHeight = Math.min(8.5, Math.max(4.5, (availableTableHeight - 14) / rowCount));
-  const dynamicFontSize = rowCount > 12 ? 7.5 : rowCount > 8 ? 8.5 : 9;
-  const dynamicCellPadding = rowCount > 12 ? 1.4 : rowCount > 8 ? 2.0 : 2.8;
+    const estimatedBoxHeight = slotCount * (estimatedRowHeight + dynamicCellPadding * 1.2);
+    if (dateIndex > 0 && currentY + estimatedBoxHeight > maxTableBottomY) {
+      doc.addPage();
+      currentY = renderHeaderBar(topMargin);
+    }
 
-  // Specific column width allocations
-  const slNoWidth = 14;
-  const dateWidth = 25;
-  const dayWidth = 25;
-  const courseWidth = 24;
-  const classTimingPairWidth = Math.min(46, Math.max(36, (contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - 45) / Math.max(1, classes.length)));
-  const totalClassesWidth = classTimingPairWidth * classes.length;
-  const subjectWidth = Math.max(40, contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - totalClassesWidth);
+    const boxTopY = currentY;
+    const subjectColIndex = 4 + classes.length * 2;
 
-  const columnStyles: Record<number, any> = {
-    0: { cellWidth: slNoWidth, halign: 'center' },
-    1: { cellWidth: dateWidth, halign: 'center' },
-    2: { cellWidth: dayWidth, halign: 'center' },
-    3: { cellWidth: courseWidth, halign: 'center' },
-  };
+    (doc as any).autoTable({
+      startY: boxTopY,
+      margin: { left: leftMargin, right: rightMargin },
+      body: dateBody,
+      theme: 'grid',
+      pageBreak: 'avoid',
+      columnStyles,
+      styles: {
+        font: 'helvetica',
+        fontSize: dynamicFontSize,
+        cellPadding: dynamicCellPadding,
+        minCellHeight: estimatedRowHeight,
+        fillColor: COLOR_WHITE,
+        lineColor: COLOR_SLATE_200,
+        lineWidth: 0.25,
+        textColor: COLOR_SLATE_700,
+        valign: 'middle',
+      },
+      didParseCell: (data: any) => {
+        if (data.section === 'body') {
+          data.cell.styles.fillColor = COLOR_WHITE;
+          data.cell.styles.lineColor = COLOR_SLATE_200;
+          data.cell.styles.lineWidth = 0.25;
 
-  let colIdx = 4;
-  classes.forEach(() => {
-    columnStyles[colIdx] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
-    columnStyles[colIdx + 1] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
-    colIdx += 2;
-  });
-
-  columnStyles[colIdx] = { cellWidth: subjectWidth, halign: 'left' };
-
-  (doc as any).autoTable({
-    startY: currentY,
-    margin: { left: leftMargin, right: rightMargin },
-    head: [headRow0, headRow1],
-    body: bodyData,
-    theme: 'grid',
-    styles: {
-      font: 'helvetica',
-      fontSize: dynamicFontSize,
-      cellPadding: dynamicCellPadding,
-      minCellHeight: estimatedRowHeight,
-      lineColor: COLOR_SLATE_200, // exact border-slate-200 cell grid borders
-      lineWidth: 0.25,
-      textColor: COLOR_SLATE_700,
-      valign: 'middle',
-    },
-    didParseCell: (data: any) => {
-      if (data.section === 'body') {
-        // Date block background: all slots of the same date share the same shade
-        const isEvenDate = dateColorByIndex[data.row.index] ?? (data.row.index % 2 === 0);
-        data.cell.styles.fillColor = isEvenDate ? COLOR_WHITE : COLOR_SLATE_50;
-
-        // Cell border styling
-        data.cell.styles.lineColor = COLOR_SLATE_200;
-        data.cell.styles.lineWidth = 0.25;
-
-        const subjectColIndex = 4 + classes.length * 2;
-
-        // Typography per column matching preview exactly
-        if (data.column.index === 0) {
-          // Sl. No. (text-slate-500 font-mono)
-          data.cell.styles.textColor = COLOR_SLATE_500;
-          data.cell.styles.halign = 'center';
-          data.cell.styles.valign = 'middle';
-        } else if (data.column.index === 1) {
-          // Date (font-bold text-slate-900 font-mono)
-          data.cell.styles.textColor = COLOR_SLATE_900;
-          data.cell.styles.fontStyle = 'bold';
-          data.cell.styles.halign = 'center';
-          data.cell.styles.valign = 'middle';
-        } else if (data.column.index === 2) {
-          // Day (text-slate-700)
-          data.cell.styles.textColor = COLOR_SLATE_700;
-          data.cell.styles.halign = 'center';
-          data.cell.styles.valign = 'middle';
-        } else if (data.column.index === 3) {
-          // Course (font-bold text-slate-900)
-          data.cell.styles.textColor = COLOR_SLATE_900;
-          data.cell.styles.fontStyle = 'bold';
-          data.cell.styles.halign = 'center';
-          data.cell.styles.valign = 'middle';
-        } else if (data.column.index === subjectColIndex) {
-          // Subject (text-left font-bold text-slate-900 px-3)
-          data.cell.styles.textColor = COLOR_SLATE_900;
-          data.cell.styles.fontStyle = 'bold';
-          data.cell.styles.halign = 'left';
-          data.cell.styles.valign = 'middle';
-        } else {
-          // Timings (font-mono text-slate-700)
-          data.cell.styles.textColor = COLOR_SLATE_700;
-          data.cell.styles.halign = 'center';
-          data.cell.styles.valign = 'middle';
+          if (data.column.index === 0) {
+            data.cell.styles.textColor = COLOR_SLATE_500;
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.halign = 'center';
+          } else if (data.column.index === 1) {
+            data.cell.styles.textColor = COLOR_SLATE_900;
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.halign = 'center';
+          } else if (data.column.index === 2) {
+            data.cell.styles.textColor = COLOR_SLATE_700;
+            data.cell.styles.halign = 'center';
+          } else if (data.column.index === 3) {
+            data.cell.styles.textColor = COLOR_SLATE_900;
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.halign = 'center';
+          } else if (data.column.index === subjectColIndex) {
+            data.cell.styles.textColor = COLOR_SLATE_900;
+            data.cell.styles.fontStyle = 'bold';
+            data.cell.styles.halign = 'left';
+          } else {
+            data.cell.styles.textColor = COLOR_SLATE_700;
+            data.cell.styles.halign = 'center';
+          }
         }
-      }
-    },
-    tableWidth: contentWidth,
+      },
+      tableWidth: contentWidth,
+    });
+
+    const boxBottomY = (doc as any).lastAutoTable?.finalY ?? (boxTopY + estimatedBoxHeight);
+    const boxHeight = Math.max(4, boxBottomY - boxTopY);
+
+    // Distinct rounded-corner border enclosing all sessions of this date
+    doc.setDrawColor(100, 116, 139);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(leftMargin, boxTopY, contentWidth, boxHeight, 2.2, 2.2, 'S');
+
+    currentY = boxBottomY + 2.5;
   });
 
   // 6. Authorised Signatory Section
-  // Positioned strictly in the reserved 5 cm (50 mm) bottom area (Y: 160mm to 210mm)
-  // At the bottom-right corner aligned with the right content margin (267 mm)
-  const signatoryX = pageWidth - rightMargin; // 267 mm
-  const signatoryStartY = 175; // comfortably within the 160-210mm bottom margin
+  const signatoryX = pageWidth - rightMargin;
+  let signatoryStartY = Math.max(currentY + 6, pageHeight - 22);
+  if (signatoryStartY + 12 > pageHeight - 6) {
+    doc.addPage();
+    signatoryStartY = topMargin + 10;
+  }
 
-  // Left side reference note matching preview
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(COLOR_SLATE_400[0], COLOR_SLATE_400[1], COLOR_SLATE_400[2]);
-  doc.text('DutyFlow Academic Timetable System', leftMargin, signatoryStartY + 9.5, { align: 'left' });
-
-  // Right side Signatory Name / Title matching preview
+  // Right side Signatory Name / Title
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.setFontSize(11);
   doc.setTextColor(COLOR_SLATE_900[0], COLOR_SLATE_900[1], COLOR_SLATE_900[2]);
 
   if (signatory?.name && signatory.name.trim().length > 0) {
     doc.text(signatory.name.trim(), signatoryX, signatoryStartY, { align: 'right' });
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(9.5);
     doc.setTextColor(COLOR_SLATE_700[0], COLOR_SLATE_700[1], COLOR_SLATE_700[2]);
     doc.text(
       signatory.designation ? signatory.designation.trim() : 'Authorised Signatory',
       signatoryX,
-      signatoryStartY + 4.5,
+      signatoryStartY + 4.8,
       { align: 'right' }
     );
   } else {
     doc.text('Authorised Signatory', signatoryX, signatoryStartY, { align: 'right' });
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(9.5);
     doc.setTextColor(COLOR_SLATE_700[0], COLOR_SLATE_700[1], COLOR_SLATE_700[2]);
     doc.text(
       signatory?.designation ? `[${signatory.designation.trim()}]` : '[Principal / Controller of Examinations]',
       signatoryX,
-      signatoryStartY + 4.5,
+      signatoryStartY + 4.8,
       { align: 'right' }
     );
   }
-
-  // Exact Subtext matching preview: "Digitally Generated Document. Signature Not Required."
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7.5);
-  doc.setTextColor(COLOR_SLATE_400[0], COLOR_SLATE_400[1], COLOR_SLATE_400[2]);
-  doc.text(
-    'Digitally Generated Document. Signature Not Required.',
-    signatoryX,
-    signatoryStartY + 9.5,
-    { align: 'right' }
-  );
 
   // Return completed jsPDF instance
   return doc;

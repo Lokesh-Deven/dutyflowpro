@@ -166,6 +166,14 @@ export function RoomAttendanceSheet({
     };
   }, [students, attendanceMap]);
 
+  const absentStudentsList = useMemo(
+    () =>
+      students.filter(
+        (s) => (attendanceMap[s.registerNumber] || 'Not Marked') === 'Absent'
+      ),
+    [students, attendanceMap]
+  );
+
   // Filter students by search
   const filteredStudents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -555,25 +563,22 @@ export function RoomAttendanceSheet({
         </div>
       )}
 
-      {/* Confirmation Modal (Requirement 10) */}
+      {/* Confirmation & Absent Students Review Modal */}
       <Dialog open={isConfirmSubmitOpen} onOpenChange={setIsConfirmSubmitOpen}>
-        <DialogContent className="max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl">
+        <DialogContent className="w-[95vw] sm:max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl p-4 sm:p-6">
           <DialogHeader>
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-400 flex items-center justify-center mx-auto mb-2">
-              <DoorOpen className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-400 flex items-center justify-center mx-auto mb-1">
+              <DoorOpen className="w-5 h-5" />
             </div>
-            <DialogTitle className="text-xl font-headline font-bold text-center text-slate-800 dark:text-white">
-              Submit Room Attendance?
+            <DialogTitle className="text-lg sm:text-xl font-headline font-bold text-center text-slate-800 dark:text-white">
+              Review Absent Students &amp; Submit
             </DialogTitle>
             <DialogDescription className="text-center text-slate-500 dark:text-slate-400 text-xs">
-              Are you sure you want to submit attendance for <strong>Room {duty.roomNo}</strong> ({duty.subjectName})?
+              <strong>Room {duty.roomNo}</strong> ({duty.subjectName})
             </DialogDescription>
           </DialogHeader>
 
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 my-2">
-            <div className="text-center font-bold text-sm text-slate-800 dark:text-white mb-1">
-              Final Attendance Count
-            </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
             <div className="flex items-center justify-center gap-4 text-xs font-semibold">
               <span className="text-slate-600 dark:text-slate-400">{summary.total} Total</span>
               <span>•</span>
@@ -581,15 +586,65 @@ export function RoomAttendanceSheet({
               <span>•</span>
               <span className="text-rose-700 dark:text-rose-400 font-bold">{summary.absent} Absent</span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center mt-2">
-              Once submitted, attendance is locked to maintain examination integrity.
-            </p>
           </div>
 
-          <DialogFooter className="flex sm:flex-row gap-2 pt-2">
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-[110px]">
+            {absentStudentsList.length === 0 ? (
+              <div className="py-6 px-4 text-center rounded-xl border border-dashed border-emerald-300 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-1">
+                <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400 mx-auto" />
+                <div className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                  No students marked absent
+                </div>
+                <p className="text-xs text-emerald-700/80 dark:text-emerald-400/80">
+                  All {summary.total} student(s) are marked Present. Press Submit to finalize.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                  Absent Students ({absentStudentsList.length}) — Tap to mark Present
+                </div>
+                {absentStudentsList.map((st) => (
+                  <div
+                    key={st.registerNumber}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                          {st.registerNumber}
+                        </span>
+                        <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                          {st.studentName}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                        {st.section ? `Sec: ${st.section} • ` : ''}
+                        Bench {st.benchNumber} ({st.position})
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleMarkStatus(st.registerNumber, 'Present')}
+                      className="h-8 px-3 text-xs font-bold border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 gap-1.5 shrink-0 w-full sm:w-auto touch-manipulation cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Mark Present
+                    </Button>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+
+          <DialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <Button
               type="button"
               variant="outline"
+              disabled={isSubmitting}
               onClick={() => setIsConfirmSubmitOpen(false)}
               className="flex-1 h-10 rounded-xl font-bold text-xs border-slate-200 dark:border-slate-700"
             >
@@ -599,9 +654,9 @@ export function RoomAttendanceSheet({
               type="button"
               disabled={isSubmitting}
               onClick={handleConfirmSubmit}
-              className="flex-1 h-10 rounded-xl bg-[#1E2A5E] hover:bg-[#151D42] text-white font-bold text-xs shadow-xs"
+              className="flex-1 h-10 rounded-xl bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs shadow-xs touch-manipulation"
             >
-              {isSubmitting ? 'Submitting...' : 'Confirm & Submit'}
+              {isSubmitting ? 'Submitting...' : 'Submit'}
             </Button>
           </DialogFooter>
         </DialogContent>

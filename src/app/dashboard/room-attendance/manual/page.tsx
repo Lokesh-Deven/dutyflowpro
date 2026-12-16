@@ -13,6 +13,7 @@ import {
 } from '@/lib/student-seating-types';
 import {
   saveAttendanceSubmission,
+  persistAttendanceSubmissionToCloud,
   getAllAttendanceSubmissions,
 } from '@/lib/invigilator-portal-service';
 import { RoomAttendanceSubmission, StudentAttendanceRecord } from '@/lib/invigilator-portal-types';
@@ -204,6 +205,18 @@ export default function RoomAttendanceManualPage() {
   const [reportRoomScope, setReportRoomScope] = useState<string>('ALL');
   const [copiedSuccess, setCopiedSuccess] = useState(false);
 
+  // Submit Attendance Review Modal
+  const [isSubmitReviewOpen, setIsSubmitReviewOpen] = useState(false);
+  const [submitTargetRoomNo, setSubmitTargetRoomNo] = useState<string | undefined>(undefined);
+  const [isSubmittingAttendance, setIsSubmittingAttendance] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedBanner, setSubmittedBanner] = useState<{
+    roomsLabel: string;
+    presentCount: number;
+    absentCount: number;
+    submittedAt: string;
+  } | null>(null);
+
   // Print scope state for Mode 1
   const [printScope, setPrintScope] = useState<'current' | 'all'>('all');
 
@@ -385,7 +398,32 @@ export default function RoomAttendanceManualPage() {
     return { total, present, absent };
   }, [attendanceState, selectedRoomFilter]);
 
-  // Submit attendance for the selected room(s) — Ans. Script No. is strictly optional
+  // Target rooms for the Submit Attendance Review modal
+  const reviewTargetRooms = useMemo(() => {
+    if (!currentAllocation) return [];
+    if (submitTargetRoomNo) return [String(submitTargetRoomNo)];
+    if (selectedRoomFilter !== 'ALL') return [String(selectedRoomFilter)];
+    return displayedRooms.map((r) => String(r.roomNo));
+  }, [currentAllocation, submitTargetRoomNo, selectedRoomFilter, displayedRooms]);
+
+  const reviewStudents = useMemo(() => {
+    const roomSet = new Set(reviewTargetRooms);
+    return Object.values(attendanceState)
+      .filter((s) => roomSet.has(s.roomNo))
+      .sort((a, b) => {
+        if (a.roomNo !== b.roomNo) return a.roomNo.localeCompare(b.roomNo, undefined, { numeric: true });
+        return a.rollNo.localeCompare(b.rollNo, undefined, { numeric: true, sensitivity: 'base' });
+      });
+  }, [attendanceState, reviewTargetRooms]);
+
+  const reviewAbsentStudents = useMemo(
+    () => reviewStudents.filter((s) => s.status === 'Absent'),
+    [reviewStudents]
+  );
+
+  const reviewPresentCount = reviewStudents.length - reviewAbsentStudents.length;
+
+  // Open Absent Students Review Popup when clicking Submit Attendance
   const handleSubmitAttendance = (roomNo?: string) => {
     if (!currentAllocation || !selectedSession) return;
 
@@ -404,73 +442,9 @@ export default function RoomAttendanceManualPage() {
       return;
     }
 
-    let submittedRoomsCount = 0;
-    let totalPresent = 0;
-    let totalAbsent = 0;
-    const now = new Date();
-
-    for (const targetRoom of targetRooms) {
-      const studentsInRoom = Object.values(attendanceState).filter(
-        (s) => s.roomNo === String(targetRoom)
-      );
-      if (studentsInRoom.length === 0) continue;
-
-      const presentCount = studentsInRoom.filter((s) => s.status === 'Present').length;
-      const absentCount = studentsInRoom.filter((s) => s.status === 'Absent').length;
-      totalPresent += presentCount;
-      totalAbsent += absentCount;
-
-      const formattedRecords: StudentAttendanceRecord[] = studentsInRoom.map((s) => ({
-        registerNumber: s.rollNo,
-        studentName: s.name,
-        section: s.section,
-        benchNumber: s.benchLabel,
-        position: s.position === 'Side A' ? 'Left' : s.position === 'Side B' ? 'Right' : 'Center',
-        status: s.status,
-        ansScriptNo: s.ansScriptNo?.trim() || '',
-        subject: s.subject,
-        markedAt: now.toISOString(),
-      }));
-
-      const roomInfo = roomInfoByRoomNo.get(String(targetRoom).trim());
-      const invigilatorName =
-        (roomInfo?.isInvigilatorAssigned ? roomInfo.invigilator : null) ||
-        profile?.signatory_name ||
-        'Chief Superintendent';
-
-      const submission: RoomAttendanceSubmission = {
-        id: `sub-room-${selectedSession.id}-${targetRoom}-${Date.now()}`,
-        dutyId: `duty-${selectedSession.id}-${targetRoom}`,
-        examinationId: selectedSession.id,
-        examName: examTitle,
-        subjectName:
-          roomInfo?.subject ||
-          currentAllocation.subjectStats?.map((s) => s.subjectName).join(', ') ||
-          'Examinations',
-        date: examDate,
-        sessionTime: examTimings,
-        roomNo: String(targetRoom),
-        invigilatorId: roomInfo?.invigilatorId || user?.id || 'admin-user',
-        invigilatorName,
-        totalStudents: studentsInRoom.length,
-        presentCount,
-        absentCount,
-        submittedAt: now.toLocaleTimeString('en-US', {
-          hour: 'numeric',
-          minute: '2-digit',
-          hour12: true,
-        }),
-        submittedTimestamp: now.toISOString(),
-        isLocked: true,
-        source: 'Manual',
-        records: formattedRecords,
-      };
-
-      saveAttendanceSubmission(submission, user?.id);
-      submittedRoomsCount++;
-    }
-
-    if (submittedRoomsCount === 0) {
+    const roomSet = new Set(targetRooms);
+    const hasStudents = Object.values(attendanceState).some((s) => roomSet.has(s.roomNo));
+    if (!hasStudents) {
       toast({
         title: "No Students Allocated",
         description: "The selected room(s) have no student records allocated.",
@@ -479,13 +453,127 @@ export default function RoomAttendanceManualPage() {
       return;
     }
 
-    toast({
-      title:
-        submittedRoomsCount === 1
-          ? `Room ${targetRooms[0]} Attendance Submitted!`
-          : `${submittedRoomsCount} Rooms Attendance Submitted!`,
-      description: `Saved: ${totalPresent} Present, ${totalAbsent} Absent. Live monitors updated.`,
+    setSubmitTargetRoomNo(roomNo);
+    setSubmitError(null);
+    setIsSubmitReviewOpen(true);
+  };
+
+  // Finalize and persist attendance to Supabase from the Review Popup
+  const handleConfirmSubmitAttendance = async () => {
+    if (!currentAllocation || !selectedSession || reviewTargetRooms.length === 0) return;
+
+    setIsSubmittingAttendance(true);
+    setSubmitError(null);
+
+    let submittedRoomsCount = 0;
+    let totalPresent = 0;
+    let totalAbsent = 0;
+    const now = new Date();
+    const submittedAtStr = now.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
     });
+
+    try {
+      for (const targetRoom of reviewTargetRooms) {
+        const studentsInRoom = Object.values(attendanceState).filter(
+          (s) => s.roomNo === String(targetRoom)
+        );
+        if (studentsInRoom.length === 0) continue;
+
+        const presentCount = studentsInRoom.filter((s) => s.status === 'Present').length;
+        const absentCount = studentsInRoom.filter((s) => s.status === 'Absent').length;
+        totalPresent += presentCount;
+        totalAbsent += absentCount;
+
+        const formattedRecords: StudentAttendanceRecord[] = studentsInRoom.map((s) => ({
+          registerNumber: s.rollNo,
+          studentName: s.name,
+          section: s.section,
+          benchNumber: s.benchLabel,
+          position: s.position === 'Side A' ? 'Left' : s.position === 'Side B' ? 'Right' : 'Center',
+          status: s.status,
+          ansScriptNo: s.ansScriptNo?.trim() || '',
+          subject: s.subject,
+          markedAt: now.toISOString(),
+        }));
+
+        const roomInfo = roomInfoByRoomNo.get(String(targetRoom).trim());
+        const invigilatorName =
+          (roomInfo?.isInvigilatorAssigned ? roomInfo.invigilator : null) ||
+          profile?.signatory_name ||
+          'Chief Superintendent';
+
+        const submission: RoomAttendanceSubmission = {
+          id: `sub-room-${selectedSession.id}-${targetRoom}-${Date.now()}`,
+          dutyId: `duty-${selectedSession.id}-${targetRoom}`,
+          examinationId: selectedSession.id,
+          examName: examTitle,
+          subjectName:
+            roomInfo?.subject ||
+            currentAllocation.subjectStats?.map((s) => s.subjectName).join(', ') ||
+            'Examinations',
+          date: examDate,
+          sessionTime: examTimings,
+          roomNo: String(targetRoom),
+          invigilatorId: roomInfo?.invigilatorId || user?.id || 'admin-user',
+          invigilatorName,
+          totalStudents: studentsInRoom.length,
+          presentCount,
+          absentCount,
+          submittedAt: submittedAtStr,
+          submittedTimestamp: now.toISOString(),
+          isLocked: true,
+          source: 'Manual',
+          records: formattedRecords,
+        };
+
+        saveAttendanceSubmission(submission, user?.id, profile?.institution_code);
+        const cloudRes = await persistAttendanceSubmissionToCloud(
+          submission,
+          user?.id,
+          profile?.institution_code
+        );
+        if (cloudRes && cloudRes.success === false && cloudRes.error) {
+          throw new Error(cloudRes.error);
+        }
+        submittedRoomsCount++;
+      }
+
+      if (submittedRoomsCount === 0) {
+        setSubmitError("The selected room(s) have no student records allocated.");
+        return;
+      }
+
+      const roomsLabel =
+        submittedRoomsCount === 1
+          ? `Room ${reviewTargetRooms[0]}`
+          : `${submittedRoomsCount} Rooms`;
+
+      setSubmittedBanner({
+        roomsLabel,
+        presentCount: totalPresent,
+        absentCount: totalAbsent,
+        submittedAt: submittedAtStr,
+      });
+      setIsSubmitReviewOpen(false);
+
+      toast({
+        title: `${roomsLabel} Attendance Submitted!`,
+        description: `Saved: ${totalPresent} Present, ${totalAbsent} Absent. Live monitors updated.`,
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Could not persist attendance to Supabase. Please try again.';
+      setSubmitError(msg);
+      toast({
+        variant: 'destructive',
+        title: 'Submission Failed',
+        description: msg,
+      });
+    } finally {
+      setIsSubmittingAttendance(false);
+    }
   };
 
   // Compile list of absentees based on selected scope
@@ -1415,7 +1503,7 @@ export default function RoomAttendanceManualPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
               <Button
                 type="button"
                 variant="outline"
@@ -1424,7 +1512,7 @@ export default function RoomAttendanceManualPage() {
                   setReportRoomScope(selectedRoomFilter);
                   setIsReportOpen(true);
                 }}
-                className="text-xs h-9 px-3 gap-1.5 font-bold text-rose-700 border-rose-300 hover:bg-rose-50"
+                className="text-xs h-9 px-3 gap-1.5 font-bold text-rose-700 dark:text-rose-400 border-rose-300 dark:border-rose-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 touch-manipulation"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Absentees</span>
@@ -1433,16 +1521,160 @@ export default function RoomAttendanceManualPage() {
               <Button
                 type="button"
                 size="sm"
+                disabled={isSubmittingAttendance}
                 onClick={() => handleSubmitAttendance()}
-                className="bg-[#1E2A5E] hover:bg-[#151D42] text-white font-bold text-xs h-9 px-4 gap-1.5 shadow-sm transition-all"
+                className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 gap-1.5 shadow-sm transition-all touch-manipulation flex-1 sm:flex-initial"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>Submit Attendance</span>
+                <span>{isSubmittingAttendance ? 'Submitting...' : 'Submit Attendance'}</span>
               </Button>
             </div>
           </div>
+
+          {submittedBanner && (
+            <div className="max-w-7xl mx-auto mt-2.5 px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>
+                  Attendance submitted for <strong>{submittedBanner.roomsLabel}</strong> at {submittedBanner.submittedAt} —{' '}
+                  <strong>{submittedBanner.presentCount} Present</strong>, <strong>{submittedBanner.absentCount} Absent</strong>.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubmittedBanner(null)}
+                className="text-[11px] font-bold underline opacity-80 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
       )}
+
+      {/* ========================================================================= */}
+      {/* ABSENT STUDENTS REVIEW & FINAL SUBMIT MODAL                               */}
+      {/* ========================================================================= */}
+      <Dialog open={isSubmitReviewOpen} onOpenChange={setIsSubmitReviewOpen}>
+        <DialogContent className="w-[95vw] sm:max-w-2xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl p-4 sm:p-6">
+          <DialogHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-xl shrink-0">
+                <Save className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <DialogTitle className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                  Review Absent Students Before Submitting
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {reviewTargetRooms.length === 1
+                    ? `Room ${reviewTargetRooms[0]}`
+                    : `${reviewTargetRooms.length} Rooms`}{' '}
+                  • {examTitle}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {/* Summary Strip */}
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-200 dark:border-slate-700 text-center">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total</div>
+              <div className="text-base sm:text-lg font-black text-slate-900 dark:text-white">{reviewStudents.length}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Present</div>
+              <div className="text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">{reviewPresentCount}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Absent</div>
+              <div className="text-base sm:text-lg font-black text-rose-600 dark:text-rose-400">{reviewAbsentStudents.length}</div>
+            </div>
+          </div>
+
+          {/* Interactive Absent Students List */}
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-[120px]">
+            {reviewAbsentStudents.length === 0 ? (
+              <div className="py-8 px-4 text-center rounded-xl border border-dashed border-emerald-300 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-1.5">
+                <CheckCircle2 className="w-7 h-7 text-emerald-600 dark:text-emerald-400 mx-auto" />
+                <div className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                  No students marked absent
+                </div>
+                <p className="text-xs text-emerald-700/80 dark:text-emerald-400/80">
+                  All {reviewStudents.length} student(s) are marked Present. Press Submit to confirm.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                  Absent Students ({reviewAbsentStudents.length}) — Tap &ldquo;Mark Present&rdquo; to toggle
+                </div>
+                {reviewAbsentStudents.map((st) => (
+                  <div
+                    key={`${st.roomNo}-${st.rollNo}`}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                          {st.rollNo}
+                        </span>
+                        <span className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                          {st.name}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {st.section && <span>Sec: {st.section}</span>}
+                        {st.subject && <span>• {st.subject}</span>}
+                        <span>• Room {st.roomNo} ({st.benchLabel} {st.position})</span>
+                      </div>
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => toggleAttendanceStatus(st.rollNo)}
+                      className="h-8 px-3 text-xs font-bold border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 gap-1.5 shrink-0 w-full sm:w-auto touch-manipulation cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Mark Present
+                    </Button>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+
+          {submitError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+              {submitError}
+            </div>
+          )}
+
+          {/* Submit Button Placed Below Absent List */}
+          <DialogFooter className="flex-col-reverse sm:flex-row gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmittingAttendance}
+              onClick={() => setIsSubmitReviewOpen(false)}
+              className="h-10 text-xs font-bold border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isSubmittingAttendance}
+              onClick={handleConfirmSubmitAttendance}
+              className="h-10 px-6 text-xs font-bold bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white gap-1.5 w-full sm:w-auto touch-manipulation"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isSubmittingAttendance ? 'Submitting...' : 'Submit'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ========================================================================= */}
       {/* ABSENTEES REPORT MODAL / DIALOG                                           */}

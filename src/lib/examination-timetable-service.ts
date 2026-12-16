@@ -856,51 +856,79 @@ export async function fetchTimetablesFromCloud(userId?: string): Promise<Examina
   }
 }
 
+export interface CreateNewTimetableOptions {
+  course?: string;
+  startDate?: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  academicYear?: string;
+}
+
 /**
  * Create a new empty timetable scaffold
  */
 export function createNewTimetable(
   institutionName: string = '',
-  examinationName: string = 'First PUC Midterm Examination – September 2026'
+  examinationName: string = 'First PUC Midterm Examination – September 2026',
+  options?: CreateNewTimetableOptions
 ): ExaminationTimetable {
   const initialClassId = 'class-1';
   const initialClass: TimetableClassColumn = {
     id: initialClassId,
-    name: 'Class 1',
+    name: options?.course || 'Class 1',
   };
 
   const todayIso = new Date().toISOString().split('T')[0];
-  const initialSlot: TimetableSlot = {
-    id: 'slot-1',
-    course: '1&2 PUC',
-    subjects: ['English'],
-    timings: {
-      [initialClassId]: {
-        startTime: '10:00 AM',
-        endTime: '01:00 PM',
+  const startIso = options?.startDate || todayIso;
+  const courseLabel = options?.course || '1&2 PUC';
+  const startTime = options?.startTime || '10:00 AM';
+  const endTime = options?.endTime || '01:00 PM';
+
+  const makeRow = (rowNum: number, isoDate: string): TimetableRow => {
+    const slotId = `slot-${rowNum}-${Date.now()}`;
+    const slot: TimetableSlot = {
+      id: slotId,
+      course: courseLabel,
+      subjects: [],
+      timings: {
+        [initialClassId]: {
+          startTime,
+          endTime,
+        },
       },
-    },
+    };
+    return {
+      id: `row-${rowNum}-${Date.now()}`,
+      date: isoDate,
+      displayDate: formatDateToDDMMYYYY(isoDate),
+      day: getDayFromDate(isoDate),
+      course: slot.course,
+      subjects: slot.subjects,
+      timings: slot.timings,
+      slots: [slot],
+    };
   };
 
-  const initialRow: TimetableRow = {
-    id: 'row-1',
-    date: todayIso,
-    displayDate: formatDateToDDMMYYYY(todayIso),
-    day: getDayFromDate(todayIso),
-    course: initialSlot.course,
-    subjects: initialSlot.subjects,
-    timings: initialSlot.timings,
-    slots: [initialSlot],
-  };
+  const rows: TimetableRow[] = [makeRow(1, startIso)];
+  if (options?.endDate && options.endDate !== startIso && options.endDate > startIso) {
+    rows.push(makeRow(2, options.endDate));
+  }
+
+  const formattedExamName = options?.academicYear?.trim()
+    ? `${examinationName.trim()} (${options.academicYear.trim()})`
+    : examinationName.trim();
 
   return {
-    id: `tt-${Date.now()}`,
+    id: `tt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     institutionName,
-    examinationName,
+    examinationName: formattedExamName,
     title: 'TIMETABLE',
     classes: [initialClass],
-    rows: [initialRow],
+    rows,
     isLocked: false,
+    isActive: false,
+    status: 'Draft',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

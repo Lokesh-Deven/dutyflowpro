@@ -118,144 +118,167 @@ export function TimetablePreviewDialog({
         <div className="p-6 overflow-x-auto max-h-[78vh]">
           <div className="bg-white mx-auto shadow-lg border border-slate-300 rounded-sm p-10 min-w-[840px] text-slate-800 flex flex-col justify-between" style={{ minHeight: '520px' }}>
             {/* Header Block */}
-            <div className="text-center space-y-1.5 pb-4 border-b-2 border-slate-800">
-              <h1 className="font-headline text-xl font-black uppercase tracking-wide text-[#1E2A5E]">
+            <div className="text-center space-y-2 pb-4 border-b-2 border-slate-800">
+              <h1 className="font-headline text-2xl font-black uppercase tracking-wide text-[#1E2A5E]">
                 {timetable.institutionName || 'NAME OF THE INSTITUTION'}
               </h1>
-              <h2 className="font-bold text-sm text-slate-700">
+              <h2 className="font-bold text-base text-slate-700">
                 {timetable.examinationName || 'NAME OF THE EXAMINATION'}
               </h2>
               <div className="inline-block mt-1">
-                <span className="bg-slate-100 text-[#1E2A5E] border border-slate-300 font-black text-xs px-3 py-1 rounded tracking-wider uppercase font-headline">
+                <span className="bg-slate-100 text-[#1E2A5E] border border-slate-300 font-black text-sm px-3.5 py-1 rounded tracking-wider uppercase font-headline">
                   TIMETABLE
                 </span>
               </div>
             </div>
 
-            {/* Timetable Table */}
-            <div className="my-5 overflow-hidden border border-slate-300 rounded-sm">
-              <table className="w-full text-center text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#1E2A5E] text-white font-bold uppercase text-[11px]">
-                    <th rowSpan={2} className="border border-slate-400/40 p-2 w-12">Sl. No.</th>
-                    <th rowSpan={2} className="border border-slate-400/40 p-2 w-28">Date</th>
-                    <th rowSpan={2} className="border border-slate-400/40 p-2 w-28">Day</th>
-                    <th rowSpan={2} className="border border-slate-400/40 p-2 w-24 text-center">Course</th>
+            {/* Timetable Column Header + Distinct Date-Grouped Rounded Boxes */}
+            <div className="my-5 space-y-2.5">
+              {/* Column Header Bar */}
+              <div className="overflow-hidden rounded-lg border border-[#18234D] shadow-2xs">
+                <table className="w-full table-fixed text-center text-xs border-collapse">
+                  <colgroup>
+                    <col className="w-12" />
+                    <col className="w-28" />
+                    <col className="w-28" />
+                    <col className="w-24" />
                     {classes.map((c) => (
-                      <th key={c.id} colSpan={2} className="border border-slate-400/40 p-2 text-center bg-[#18234D]">
-                        {c.name}
-                      </th>
-                    ))}
-                    <th rowSpan={2} className="border border-slate-400/40 p-2 text-left px-3">Subject</th>
-                  </tr>
-                  <tr className="bg-[#243370] text-slate-200 font-semibold text-[10px]">
-                    {classes.map((c) => (
-                      <React.Fragment key={`${c.id}-sub`}>
-                        <th className="border border-slate-400/30 p-1.5 w-24">Start Time</th>
-                        <th className="border border-slate-400/30 p-1.5 w-24">End Time</th>
+                      <React.Fragment key={`col-head-${c.id}`}>
+                        <col className="w-24" />
+                        <col className="w-24" />
                       </React.Fragment>
                     ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 font-medium">
-                  {normalizedRows.length > 0 ? (
-                    normalizedRows.map((row, dateIdx) => {
-                      const slots = row.slots && row.slots.length > 0
-                        ? row.slots
-                        : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
-                      const slotCount = slots.length;
-                      const isEvenDate = dateIdx % 2 === 0;
-
-                      return slots.map((slot, sIdx) => {
-                        const isFirstSlot = sIdx === 0;
-                        const isLastSlot = sIdx === slotCount - 1;
-                        const hasSubjects = Boolean(slot.subjects && slot.subjects.length > 0);
-
-                        return (
-                          <tr
-                            key={`${row.id}-${slot.id || sIdx}`}
-                            className={cn(
-                              isEvenDate ? "bg-white" : "bg-slate-50/70",
-                              isLastSlot && dateIdx !== normalizedRows.length - 1 && "border-b-2 border-slate-300"
-                            )}
-                          >
-                            {isFirstSlot && (
-                              <>
-                                <td
-                                  rowSpan={slotCount}
-                                  className="border border-slate-200 p-2 text-slate-500 font-mono text-[11px] align-middle text-center bg-inherit"
-                                >
-                                  {dateIdx + 1}
-                                </td>
-                                <td
-                                  rowSpan={slotCount}
-                                  className="border border-slate-200 p-2 font-bold text-slate-900 font-mono align-middle text-center bg-inherit"
-                                >
-                                  {row.displayDate || formatDateToDDMMYYYY(row.date) || '—'}
-                                </td>
-                                <td
-                                  rowSpan={slotCount}
-                                  className="border border-slate-200 p-2 text-slate-700 align-middle text-center bg-inherit"
-                                >
-                                  {row.day || '—'}
-                                </td>
-                              </>
-                            )}
-                            <td className="border border-slate-200 p-2 text-center font-bold text-slate-800">
-                              {slot.course || '—'}
-                            </td>
-                            {classes.map((c) => {
-                              const timing = slot.timings ? slot.timings[c.id] : undefined;
-                              const startVal = (!hasSubjects || !timing?.startTime || timing.startTime === '-' || timing.startTime === '—') ? '-' : timing.startTime;
-                              const endVal = (!hasSubjects || !timing?.endTime || timing.endTime === '-' || timing.endTime === '—') ? '-' : timing.endTime;
-                              return (
-                                <React.Fragment key={`${row.id}-${slot.id || sIdx}-${c.id}`}>
-                                  <td className="border border-slate-200 p-2 font-mono text-slate-700">
-                                    {startVal}
-                                  </td>
-                                  <td className="border border-slate-200 p-2 font-mono text-slate-700">
-                                    {endVal}
-                                  </td>
-                                </React.Fragment>
-                              );
-                            })}
-                            <td className="border border-slate-200 p-2 text-left font-bold text-slate-900 px-3">
-                              {slot.subjects && slot.subjects.length > 0 ? slot.subjects.map((s) => formatSubjectWithCode(s)).join(' / ') : '—'}
-                            </td>
-                          </tr>
-                        );
-                      });
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={5 + classes.length * 2} className="p-6 text-center text-slate-400 italic">
-                        No examination dates added yet. Click &ldquo;+ Add Examination&rdquo; to add rows.
-                      </td>
+                    <col />
+                  </colgroup>
+                  <thead>
+                    <tr className="bg-[#1E2A5E] text-white font-bold uppercase text-xs">
+                      <th rowSpan={2} className="border-r border-slate-400/40 p-2.5">Sl. No.</th>
+                      <th rowSpan={2} className="border-r border-slate-400/40 p-2.5">Date</th>
+                      <th rowSpan={2} className="border-r border-slate-400/40 p-2.5">Day</th>
+                      <th rowSpan={2} className="border-r border-slate-400/40 p-2.5 text-center">Course</th>
+                      {classes.map((c) => (
+                        <th key={c.id} colSpan={2} className="border-r border-slate-400/40 p-2 text-center bg-[#18234D]">
+                          {c.name}
+                        </th>
+                      ))}
+                      <th rowSpan={2} className="p-2.5 text-left px-3.5">Subject</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                    <tr className="bg-[#243370] text-slate-100 font-semibold text-[11px]">
+                      {classes.map((c) => (
+                        <React.Fragment key={`${c.id}-sub`}>
+                          <th className="border-t border-r border-slate-400/30 p-2">Start Time</th>
+                          <th className="border-t border-r border-slate-400/30 p-2">End Time</th>
+                        </React.Fragment>
+                      ))}
+                    </tr>
+                  </thead>
+                </table>
+              </div>
+
+              {/* Each Exam Date Enclosed in Its Own Rounded Box */}
+              {normalizedRows.length > 0 ? (
+                normalizedRows.map((row, dateIdx) => {
+                  const slots = row.slots && row.slots.length > 0
+                    ? row.slots
+                    : [{ id: `${row.id}-s1`, course: row.course, subjects: row.subjects || [], timings: row.timings || {} }];
+                  const slotCount = slots.length;
+
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-lg border-[1.5px] border-slate-400/80 bg-white overflow-hidden shadow-2xs break-inside-avoid"
+                    >
+                      <table className="w-full table-fixed text-center text-[13px] border-collapse">
+                        <colgroup>
+                          <col className="w-12" />
+                          <col className="w-28" />
+                          <col className="w-28" />
+                          <col className="w-24" />
+                          {classes.map((c) => (
+                            <React.Fragment key={`col-body-${row.id}-${c.id}`}>
+                              <col className="w-24" />
+                              <col className="w-24" />
+                            </React.Fragment>
+                          ))}
+                          <col />
+                        </colgroup>
+                        <tbody className="divide-y divide-slate-200 font-medium">
+                          {slots.map((slot, sIdx) => {
+                            const isFirstSlot = sIdx === 0;
+                            const hasSubjects = Boolean(slot.subjects && slot.subjects.length > 0);
+
+                            return (
+                              <tr key={`${row.id}-${slot.id || sIdx}`} className="bg-white">
+                                {isFirstSlot && (
+                                  <>
+                                    <td
+                                      rowSpan={slotCount}
+                                      className="border-r border-slate-200 p-2.5 text-slate-600 font-mono text-xs font-bold align-middle text-center"
+                                    >
+                                      {dateIdx + 1}
+                                    </td>
+                                    <td
+                                      rowSpan={slotCount}
+                                      className="border-r border-slate-200 p-2.5 font-extrabold text-slate-900 font-mono text-sm align-middle text-center"
+                                    >
+                                      {row.displayDate || formatDateToDDMMYYYY(row.date) || '—'}
+                                    </td>
+                                    <td
+                                      rowSpan={slotCount}
+                                      className="border-r border-slate-200 p-2.5 text-slate-800 font-semibold text-[13px] align-middle text-center"
+                                    >
+                                      {row.day || '—'}
+                                    </td>
+                                  </>
+                                )}
+                                <td className="border-r border-slate-200 p-2.5 text-center font-bold text-slate-900 text-[13px]">
+                                  {slot.course || '—'}
+                                </td>
+                                {classes.map((c) => {
+                                  const timing = slot.timings ? slot.timings[c.id] : undefined;
+                                  const startVal = (!hasSubjects || !timing?.startTime || timing.startTime === '-' || timing.startTime === '—') ? '-' : timing.startTime;
+                                  const endVal = (!hasSubjects || !timing?.endTime || timing.endTime === '-' || timing.endTime === '—') ? '-' : timing.endTime;
+                                  return (
+                                    <React.Fragment key={`${row.id}-${slot.id || sIdx}-${c.id}`}>
+                                      <td className="border-r border-slate-200 p-2.5 font-mono text-[13px] font-semibold text-slate-800">
+                                        {startVal}
+                                      </td>
+                                      <td className="border-r border-slate-200 p-2.5 font-mono text-[13px] font-semibold text-slate-800">
+                                        {endVal}
+                                      </td>
+                                    </React.Fragment>
+                                  );
+                                })}
+                                <td className="p-2.5 text-left font-bold text-slate-900 text-sm px-3.5 leading-snug">
+                                  {slot.subjects && slot.subjects.length > 0 ? slot.subjects.map((s) => formatSubjectWithCode(s)).join(' / ') : '—'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="rounded-lg border border-slate-300 bg-white p-6 text-center text-slate-400 italic text-sm">
+                  No examination dates added yet. Click &ldquo;+ Add Examination&rdquo; to add rows.
+                </div>
+              )}
             </div>
 
             {/* Signatory Footer Section (Reserved Bottom Area) */}
-            <div className="pt-8 flex justify-between items-end">
-              <div className="text-[10px] text-slate-400">
-                DutyFlow Academic Timetable System
-              </div>
-
+            <div className="pt-8 flex justify-end items-end">
               <div className="text-right space-y-1">
-                <div className="font-headline font-bold text-xs text-slate-900">
+                <div className="font-headline font-bold text-sm text-slate-900">
                   {signatory?.name && signatory.name.trim().length > 0
                     ? signatory.name.trim()
                     : 'Authorised Signatory'}
                 </div>
-                <div className="text-[11px] text-slate-600 font-medium">
+                <div className="text-xs text-slate-700 font-semibold">
                   {signatory?.designation
                     ? `[${signatory.designation.trim()}]`
                     : '[Principal / Controller of Examinations]'}
-                </div>
-                <div className="text-[10px] text-slate-400 italic">
-                  Digitally Generated Document. Signature Not Required.
                 </div>
               </div>
             </div>
