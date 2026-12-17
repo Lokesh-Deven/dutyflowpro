@@ -327,11 +327,36 @@ export default function AllocationHistoryPage() {
       });
     });
 
-    // Also sort exam groups chronologically by their earliest allocation date and time (earliest first)
+    // Sort exam groups from newest to oldest (latest exam date/time first, then latest created/updated timestamp)
+    const getGroupSortMeta = (g: { examTitle: string; allocations: SeatingAllocationRecord[] }) => {
+      let latestExamTs = 0;
+      let latestCreatedTs = 0;
+      for (const a of g.allocations) {
+        const examTs = getAllocationTimestamp(a);
+        if (examTs !== Number.MAX_SAFE_INTEGER && examTs > latestExamTs) {
+          latestExamTs = examTs;
+        }
+        const createdRaw = a.updatedAt || a.createdAt;
+        if (createdRaw) {
+          const parsed = new Date(createdRaw).getTime();
+          if (!isNaN(parsed) && parsed > latestCreatedTs) {
+            latestCreatedTs = parsed;
+          }
+        }
+      }
+      return { latestExamTs, latestCreatedTs };
+    };
+
     groups.sort((a, b) => {
-      const timeA = a.allocations.length > 0 ? getAllocationTimestamp(a.allocations[0]) : Number.MAX_SAFE_INTEGER;
-      const timeB = b.allocations.length > 0 ? getAllocationTimestamp(b.allocations[0]) : Number.MAX_SAFE_INTEGER;
-      return timeA - timeB;
+      const metaA = getGroupSortMeta(a);
+      const metaB = getGroupSortMeta(b);
+      if (metaB.latestExamTs !== metaA.latestExamTs) {
+        return metaB.latestExamTs - metaA.latestExamTs;
+      }
+      if (metaB.latestCreatedTs !== metaA.latestCreatedTs) {
+        return metaB.latestCreatedTs - metaA.latestCreatedTs;
+      }
+      return a.examTitle.localeCompare(b.examTitle);
     });
 
     // Optional filter by search query (matching Exam Title, Subjects, or Class)
@@ -363,28 +388,28 @@ export default function AllocationHistoryPage() {
   const toggleExam = (examTitle: string) => {
     setExpandedExams((prev) => ({
       ...prev,
-      [examTitle]: prev[examTitle] === false ? true : false,
+      [examTitle]: !prev[examTitle],
     }));
   };
 
   const isExamOpen = (examTitle: string) => {
-    return expandedExams[examTitle] !== false; // defaults to expanded
+    return expandedExams[examTitle] === true; // defaults to collapsed on page load
   };
 
   const areAllExpanded = useMemo(() => {
-    if (groupedAllocations.length === 0) return true;
+    if (groupedAllocations.length === 0) return false;
     return groupedAllocations.every((g) => isExamOpen(g.examTitle));
   }, [groupedAllocations, expandedExams]);
 
   const toggleAllExams = () => {
     if (areAllExpanded) {
+      setExpandedExams({});
+    } else {
       const next: Record<string, boolean> = {};
       groupedAllocations.forEach((g) => {
-        next[g.examTitle] = false;
+        next[g.examTitle] = true;
       });
       setExpandedExams(next);
-    } else {
-      setExpandedExams({});
     }
   };
 
@@ -523,7 +548,7 @@ export default function AllocationHistoryPage() {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="w-full space-y-6 pb-12">
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
         <div>
@@ -614,7 +639,7 @@ export default function AllocationHistoryPage() {
         </div>
       ) : (
         /* Grouped Exam Panels (Accordion / Panel View) */
-        <div className="space-y-4">
+        <div className="space-y-6 w-full">
           {groupedAllocations.map((group, examIndex) => {
             const isOpen = isExamOpen(group.examTitle);
             const theme = getExamColorTheme(examIndex, group.examTitle);
@@ -669,7 +694,10 @@ export default function AllocationHistoryPage() {
             return (
               <div
                 key={group.examTitle}
-                className={cn("bg-white dark:bg-slate-900 border rounded-xl overflow-hidden shadow-xs transition-all relative", theme.panelBorder)}
+                className={cn(
+                  "w-full bg-white dark:bg-slate-900/95 border-2 rounded-2xl overflow-hidden shadow-md hover:shadow-lg transition-all relative",
+                  theme.panelBorder
+                )}
               >
                 {/* Accent Color Indicator Bar on Top */}
                 <div className={cn("h-1.5 w-full", theme.accentBar)} />
@@ -677,7 +705,12 @@ export default function AllocationHistoryPage() {
                 {/* Collapsible Panel Card Header */}
                 <div
                   onClick={() => toggleExam(group.examTitle)}
-                  className={cn("p-4 border-b cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 select-none transition-colors", theme.headerBg, theme.roomSectionBorder)}
+                  className={cn(
+                    "px-5 py-4 sm:px-6 sm:py-5 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4 select-none transition-colors",
+                    isOpen && "border-b",
+                    theme.headerBg,
+                    theme.roomSectionBorder
+                  )}
                 >
                   <div className="flex items-center gap-3">
                     <div className={cn("p-2 rounded-lg shrink-0", theme.iconBg, theme.iconColor)}>

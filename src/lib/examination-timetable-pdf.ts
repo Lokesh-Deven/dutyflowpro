@@ -25,58 +25,61 @@ export function buildExaminationTimetablePdfDoc({
   const pageWidth = 297;
   const pageHeight = 210;
 
-  // A4 Landscape Margins
-  const leftMargin = 20;
-  const rightMargin = 20;
+  // Balanced Landscape Margins
+  const leftMargin = 18;
+  const rightMargin = 18;
   const topMargin = 16;
-  const bottomMargin = 28;
-  const contentWidth = pageWidth - leftMargin - rightMargin; // 257 mm
-  const maxTableBottomY = pageHeight - bottomMargin; // 182 mm
+  const bottomMargin = 24;
+  const contentWidth = pageWidth - leftMargin - rightMargin; // 261 mm
 
   // Exact Color Tokens matching the Timetable Preview Sheet
   const COLOR_NAVY_PRIMARY: [number, number, number] = [30, 42, 94];     // #1E2A5E (Institution Name & Table Super-Header)
-  const COLOR_NAVY_CLASSES: [number, number, number] = [24, 35, 77];     // #18234D (Class 1, Class 2 Header in Preview)
-  const COLOR_NAVY_TIMINGS: [number, number, number] = [36, 51, 112];    // #243370 (Start Time, End Time Header in Preview)
+  const COLOR_NAVY_CLASSES: [number, number, number] = [24, 35, 77];     // #18234D (Class 1, Class 2 Header)
+  const COLOR_NAVY_TIMINGS: [number, number, number] = [36, 51, 112];    // #243370 (Start Time, End Time Header)
   const COLOR_SLATE_700: [number, number, number] = [51, 65, 85];        // #334155 (Exam Name & Cell Text)
   const COLOR_SLATE_900: [number, number, number] = [15, 23, 42];        // #0F172A (Date & Subject Bold Text)
   const COLOR_SLATE_500: [number, number, number] = [100, 116, 139];     // #64748B (Sl. No. Text)
-  const COLOR_SLATE_400: [number, number, number] = [148, 163, 184];     // #94A3B8 (Footnotes & Signatory Disclaimer)
-  const COLOR_SLATE_200: [number, number, number] = [226, 232, 240];     // #E2E8F0 (Header Subtext & Cell Grid Borders)
-  const COLOR_SLATE_300: [number, number, number] = [203, 213, 225];     // #CBD5E1 (Badge Border & Table Border)
+  const COLOR_SLATE_400: [number, number, number] = [148, 163, 184];     // #94A3B8 (Header Grid Borders)
+  const COLOR_SLATE_300: [number, number, number] = [203, 213, 225];     // #CBD5E1 (Cell Grid Borders)
   const COLOR_SLATE_100: [number, number, number] = [241, 245, 249];     // #F1F5F9 (TIMETABLE Badge Fill)
-  const COLOR_SLATE_50: [number, number, number] = [248, 250, 252];      // #F8FAFC (Alternating Row Background)
   const COLOR_WHITE: [number, number, number] = [255, 255, 255];
-  const COLOR_HEADER_DIVIDER: [number, number, number] = [30, 41, 59];   // #1E293B (Solid border-b-2 border-slate-800)
+  const COLOR_HEADER_DIVIDER: [number, number, number] = [30, 41, 59];   // #1E293B
+
+  // Two-color alternating palette per exam date: Pure White & Very Light Blue (#F4F8FD)
+  const DAY_GROUP_FILLS: [number, number, number][] = [
+    [255, 255, 255], // Pure White (#FFFFFF)
+    [244, 248, 253], // Very Light Blue (#F4F8FD)
+  ];
 
   // 1. Institution Name (Prominent & Uppercase)
   let currentY = topMargin + 3;
   const institution = (timetable.institutionName || 'NAME OF THE INSTITUTION').toUpperCase();
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(17);
+  doc.setFontSize(16);
   doc.setTextColor(COLOR_NAVY_PRIMARY[0], COLOR_NAVY_PRIMARY[1], COLOR_NAVY_PRIMARY[2]);
   doc.text(institution, pageWidth / 2, currentY, { align: 'center' });
 
   // 2. Examination Name
   currentY += 6.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
+  doc.setFontSize(11.5);
   doc.setTextColor(COLOR_SLATE_700[0], COLOR_SLATE_700[1], COLOR_SLATE_700[2]);
   doc.text(timetable.examinationName || 'NAME OF THE EXAMINATION', pageWidth / 2, currentY, { align: 'center' });
 
   // 3. Permanent Title: TIMETABLE Badge
   currentY += 6.5;
   const titleText = 'TIMETABLE';
-  const badgeWidth = 40;
-  const badgeHeight = 6.2;
+  const badgeWidth = 38;
+  const badgeHeight = 6.0;
 
   doc.setFillColor(COLOR_SLATE_100[0], COLOR_SLATE_100[1], COLOR_SLATE_100[2]);
   doc.setDrawColor(COLOR_SLATE_300[0], COLOR_SLATE_300[1], COLOR_SLATE_300[2]);
   doc.setLineWidth(0.3);
-  doc.roundedRect((pageWidth - badgeWidth) / 2, currentY - 4.3, badgeWidth, badgeHeight, 1.2, 1.2, 'FD');
+  doc.roundedRect((pageWidth - badgeWidth) / 2, currentY - 4.2, badgeWidth, badgeHeight, 1.2, 1.2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(COLOR_NAVY_PRIMARY[0], COLOR_NAVY_PRIMARY[1], COLOR_NAVY_PRIMARY[2]);
   doc.text(titleText, pageWidth / 2, currentY, { align: 'center' });
 
@@ -86,18 +89,16 @@ export function buildExaminationTimetablePdfDoc({
   doc.setLineWidth(0.55);
   doc.line(leftMargin, currentY, pageWidth - rightMargin, currentY);
 
-  currentY += 4.5; // Gap before table starts
+  currentY += 4.5;
 
   // 5. Build Dynamic Autotable Headers and Rows
   const classes = timetable.classes && timetable.classes.length > 0
     ? timetable.classes
     : [{ id: 'class-1', name: 'Class 1' }];
 
-  // Multi-tier header:
-  // Row 0: Sl. No., Date, Day, Subject (bg-[#1E2A5E]), and Classes (bg-[#18234D])
   const headRow0: any[] = [
     {
-      content: 'Sl. No.',
+      content: 'Sl.',
       rowSpan: 2,
       styles: {
         halign: 'center',
@@ -106,7 +107,7 @@ export function buildExaminationTimetablePdfDoc({
         textColor: COLOR_WHITE,
         fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     },
     {
@@ -119,7 +120,7 @@ export function buildExaminationTimetablePdfDoc({
         textColor: COLOR_WHITE,
         fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     },
     {
@@ -132,7 +133,7 @@ export function buildExaminationTimetablePdfDoc({
         textColor: COLOR_WHITE,
         fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     },
     {
@@ -145,7 +146,7 @@ export function buildExaminationTimetablePdfDoc({
         textColor: COLOR_WHITE,
         fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     },
   ];
@@ -157,16 +158,15 @@ export function buildExaminationTimetablePdfDoc({
       styles: {
         halign: 'center',
         valign: 'middle',
-        fillColor: COLOR_NAVY_CLASSES, // Deeper navy for Class columns in preview
+        fillColor: COLOR_NAVY_CLASSES,
         textColor: COLOR_WHITE,
         fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     });
   });
 
-  // Subject is moved next to Timings as the last column
   headRow0.push({
     content: 'Subject',
     rowSpan: 2,
@@ -177,35 +177,34 @@ export function buildExaminationTimetablePdfDoc({
       textColor: COLOR_WHITE,
       fontStyle: 'bold',
       lineColor: COLOR_SLATE_400,
-      lineWidth: 0.2,
+      lineWidth: 0.25,
     },
   });
 
-  // Row 1: Start Time, End Time for each class (bg-[#243370] text-slate-200)
   const headRow1: any[] = [];
   classes.forEach(() => {
     headRow1.push({
-      content: 'Start Time',
+      content: 'Start',
       styles: {
         halign: 'center',
         valign: 'middle',
-        fillColor: COLOR_NAVY_TIMINGS, // #243370
-        textColor: COLOR_SLATE_200,    // text-slate-200
-        fontStyle: 'normal',
+        fillColor: COLOR_NAVY_TIMINGS,
+        textColor: [241, 245, 249],
+        fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     });
     headRow1.push({
-      content: 'End Time',
+      content: 'End',
       styles: {
         halign: 'center',
         valign: 'middle',
-        fillColor: COLOR_NAVY_TIMINGS, // #243370
-        textColor: COLOR_SLATE_200,    // text-slate-200
-        fontStyle: 'normal',
+        fillColor: COLOR_NAVY_TIMINGS,
+        textColor: [241, 245, 249],
+        fontStyle: 'bold',
         lineColor: COLOR_SLATE_400,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
     });
   });
@@ -213,60 +212,9 @@ export function buildExaminationTimetablePdfDoc({
   // Normalize rows to group multiple schedule slots under their unique Date & Day
   const normalizedRows = normalizeTimetableRows(timetable.rows || []);
 
-  const totalSlotRows = Math.max(
-    1,
-    normalizedRows.reduce((sum, r) => sum + Math.max(1, r.slots?.length || 1), 0)
-  );
-  const dynamicFontSize = totalSlotRows > 14 ? 9.5 : totalSlotRows > 9 ? 10 : 10.5;
-  const dynamicCellPadding = totalSlotRows > 14 ? 1.9 : totalSlotRows > 9 ? 2.3 : 2.7;
-  const estimatedRowHeight = totalSlotRows > 14 ? 7.5 : 8.5;
+  const bodyData: any[] = [];
+  const rowDateIndexMap: number[] = [];
 
-  // Specific column width allocations
-  const slNoWidth = 14;
-  const dateWidth = 28;
-  const dayWidth = 28;
-  const courseWidth = 26;
-  const classTimingPairWidth = Math.min(52, Math.max(40, (contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - 50) / Math.max(1, classes.length)));
-  const totalClassesWidth = classTimingPairWidth * classes.length;
-  const subjectWidth = Math.max(45, contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - totalClassesWidth);
-
-  const columnStyles: Record<number, any> = {
-    0: { cellWidth: slNoWidth, halign: 'center' },
-    1: { cellWidth: dateWidth, halign: 'center' },
-    2: { cellWidth: dayWidth, halign: 'center' },
-    3: { cellWidth: courseWidth, halign: 'center' },
-  };
-
-  let colIdx = 4;
-  classes.forEach(() => {
-    columnStyles[colIdx] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
-    columnStyles[colIdx + 1] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
-    colIdx += 2;
-  });
-
-  columnStyles[colIdx] = { cellWidth: subjectWidth, halign: 'left' };
-
-  const renderHeaderBar = (startY: number): number => {
-    (doc as any).autoTable({
-      startY,
-      margin: { left: leftMargin, right: rightMargin },
-      head: [headRow0, headRow1],
-      body: [],
-      theme: 'grid',
-      headStyles: {
-        font: 'helvetica',
-        fontSize: 9.5,
-        cellPadding: 2.2,
-      },
-      columnStyles,
-      tableWidth: contentWidth,
-    });
-    return ((doc as any).lastAutoTable?.finalY ?? startY + 14) + 2.5;
-  };
-
-  currentY = renderHeaderBar(currentY);
-
-  // Render each date's sessions inside its own distinct rounded-corner box without page-break slicing
   normalizedRows.forEach((row, dateIndex) => {
     const slots = row.slots && row.slots.length > 0
       ? row.slots
@@ -275,7 +223,6 @@ export function buildExaminationTimetablePdfDoc({
     const displayDate = row.displayDate || formatDateToDDMMYYYY(row.date) || '—';
     const day = row.day || '—';
 
-    const dateBody: any[] = [];
     const slot0 = slots[0];
     const course0Str = slot0.course ? slot0.course : '—';
     const subjects0Str = (slot0.subjects && slot0.subjects.length > 0)
@@ -309,8 +256,10 @@ export function buildExaminationTimetablePdfDoc({
       firstRowCells.push(startVal);
       firstRowCells.push(endVal);
     });
+
     firstRowCells.push(subjects0Str);
-    dateBody.push(firstRowCells);
+    bodyData.push(firstRowCells);
+    rowDateIndexMap.push(dateIndex);
 
     for (let sIdx = 1; sIdx < slotCount; sIdx++) {
       const slot = slots[sIdx];
@@ -329,85 +278,122 @@ export function buildExaminationTimetablePdfDoc({
         subRowCells.push(endVal);
       });
       subRowCells.push(subjectsStr);
-      dateBody.push(subRowCells);
+      bodyData.push(subRowCells);
+      rowDateIndexMap.push(dateIndex);
     }
-
-    const estimatedBoxHeight = slotCount * (estimatedRowHeight + dynamicCellPadding * 1.2);
-    if (dateIndex > 0 && currentY + estimatedBoxHeight > maxTableBottomY) {
-      doc.addPage();
-      currentY = renderHeaderBar(topMargin);
-    }
-
-    const boxTopY = currentY;
-    const subjectColIndex = 4 + classes.length * 2;
-
-    (doc as any).autoTable({
-      startY: boxTopY,
-      margin: { left: leftMargin, right: rightMargin },
-      body: dateBody,
-      theme: 'grid',
-      pageBreak: 'avoid',
-      columnStyles,
-      styles: {
-        font: 'helvetica',
-        fontSize: dynamicFontSize,
-        cellPadding: dynamicCellPadding,
-        minCellHeight: estimatedRowHeight,
-        fillColor: COLOR_WHITE,
-        lineColor: COLOR_SLATE_200,
-        lineWidth: 0.25,
-        textColor: COLOR_SLATE_700,
-        valign: 'middle',
-      },
-      didParseCell: (data: any) => {
-        if (data.section === 'body') {
-          data.cell.styles.fillColor = COLOR_WHITE;
-          data.cell.styles.lineColor = COLOR_SLATE_200;
-          data.cell.styles.lineWidth = 0.25;
-
-          if (data.column.index === 0) {
-            data.cell.styles.textColor = COLOR_SLATE_500;
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.halign = 'center';
-          } else if (data.column.index === 1) {
-            data.cell.styles.textColor = COLOR_SLATE_900;
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.halign = 'center';
-          } else if (data.column.index === 2) {
-            data.cell.styles.textColor = COLOR_SLATE_700;
-            data.cell.styles.halign = 'center';
-          } else if (data.column.index === 3) {
-            data.cell.styles.textColor = COLOR_SLATE_900;
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.halign = 'center';
-          } else if (data.column.index === subjectColIndex) {
-            data.cell.styles.textColor = COLOR_SLATE_900;
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.halign = 'left';
-          } else {
-            data.cell.styles.textColor = COLOR_SLATE_700;
-            data.cell.styles.halign = 'center';
-          }
-        }
-      },
-      tableWidth: contentWidth,
-    });
-
-    const boxBottomY = (doc as any).lastAutoTable?.finalY ?? (boxTopY + estimatedBoxHeight);
-    const boxHeight = Math.max(4, boxBottomY - boxTopY);
-
-    // Distinct rounded-corner border enclosing all sessions of this date
-    doc.setDrawColor(100, 116, 139);
-    doc.setLineWidth(0.45);
-    doc.roundedRect(leftMargin, boxTopY, contentWidth, boxHeight, 2.2, 2.2, 'S');
-
-    currentY = boxBottomY + 2.5;
   });
+
+  const totalSlotRows = Math.max(1, bodyData.length);
+  const dynamicFontSize = totalSlotRows > 14 ? 9.5 : totalSlotRows > 9 ? 10 : 10.5;
+  const dynamicCellPadding = totalSlotRows > 14 ? 1.9 : totalSlotRows > 9 ? 2.3 : 2.7;
+  const estimatedRowHeight = totalSlotRows > 14 ? 7.2 : 8.5;
+
+  // Well-proportioned A4 Landscape column widths (sum = 261 mm)
+  const slNoWidth = 12;
+  const dateWidth = 26;
+  const dayWidth = 26;
+  const courseWidth = 24;
+  const classTimingPairWidth = Math.min(52, Math.max(40, (contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - 52) / Math.max(1, classes.length)));
+  const totalClassesWidth = classTimingPairWidth * classes.length;
+  const subjectWidth = Math.max(52, contentWidth - slNoWidth - dateWidth - dayWidth - courseWidth - totalClassesWidth);
+
+  const columnStyles: Record<number, any> = {
+    0: { cellWidth: slNoWidth, halign: 'center' },
+    1: { cellWidth: dateWidth, halign: 'center' },
+    2: { cellWidth: dayWidth, halign: 'center' },
+    3: { cellWidth: courseWidth, halign: 'center' },
+  };
+
+  let colIdx = 4;
+  classes.forEach(() => {
+    columnStyles[colIdx] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
+    columnStyles[colIdx + 1] = { cellWidth: classTimingPairWidth / 2, halign: 'center' };
+    colIdx += 2;
+  });
+
+  columnStyles[colIdx] = { cellWidth: subjectWidth, halign: 'left' };
+
+  const subjectColIndex = 4 + classes.length * 2;
+
+  (doc as any).autoTable({
+    startY: currentY,
+    margin: { left: leftMargin, right: rightMargin, top: topMargin, bottom: bottomMargin },
+    head: [headRow0, headRow1],
+    body: bodyData,
+    theme: 'grid',
+    showHead: 'everyPage',
+    rowPageBreak: 'avoid',
+    columnStyles,
+    headStyles: {
+      font: 'helvetica',
+      fontSize: 9.0,
+      cellPadding: 2.2,
+    },
+    styles: {
+      font: 'helvetica',
+      fontSize: dynamicFontSize,
+      cellPadding: dynamicCellPadding,
+      minCellHeight: estimatedRowHeight,
+      lineColor: COLOR_SLATE_300,
+      lineWidth: 0.3,
+      textColor: COLOR_SLATE_700,
+      valign: 'middle',
+    },
+    didParseCell: (data: any) => {
+      if (data.section === 'body') {
+        const dIdx = rowDateIndexMap[data.row.index] ?? 0;
+        const fill = DAY_GROUP_FILLS[dIdx % DAY_GROUP_FILLS.length];
+        data.cell.styles.fillColor = fill;
+        data.cell.styles.lineColor = COLOR_SLATE_300;
+        data.cell.styles.lineWidth = 0.3;
+
+        if (data.column.index === 0) {
+          data.cell.styles.textColor = COLOR_SLATE_500;
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.halign = 'center';
+        } else if (data.column.index === 1) {
+          data.cell.styles.textColor = COLOR_SLATE_900;
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.halign = 'center';
+        } else if (data.column.index === 2) {
+          data.cell.styles.textColor = COLOR_SLATE_700;
+          data.cell.styles.halign = 'center';
+        } else if (data.column.index === 3) {
+          data.cell.styles.textColor = COLOR_SLATE_900;
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.halign = 'center';
+        } else if (data.column.index === subjectColIndex) {
+          data.cell.styles.textColor = COLOR_SLATE_900;
+          data.cell.styles.fontStyle = 'bold';
+          data.cell.styles.halign = 'left';
+        } else {
+          data.cell.styles.textColor = COLOR_SLATE_700;
+          data.cell.styles.halign = 'center';
+        }
+      }
+    },
+    didDrawCell: (data: any) => {
+      // Draw a slightly stronger horizontal separator between distinct exam dates
+      if (data.section === 'body') {
+        const curDateIdx = rowDateIndexMap[data.row.index];
+        const nextDateIdx = rowDateIndexMap[data.row.index + 1];
+        if (nextDateIdx !== undefined && nextDateIdx !== curDateIdx) {
+          doc.setDrawColor(148, 163, 184);
+          doc.setLineWidth(0.5);
+          const yBottom = data.cell.y + data.cell.height;
+          doc.line(data.cell.x, yBottom, data.cell.x + data.cell.width, yBottom);
+        }
+      }
+    },
+    tableWidth: contentWidth,
+  });
+
+  currentY = ((doc as any).lastAutoTable?.finalY ?? currentY + 40);
 
   // 6. Authorised Signatory Section
   const signatoryX = pageWidth - rightMargin;
-  let signatoryStartY = Math.max(currentY + 6, pageHeight - 22);
-  if (signatoryStartY + 12 > pageHeight - 6) {
+  let signatoryStartY = Math.max(currentY + 10, pageHeight - 28);
+  if (signatoryStartY + 12 > pageHeight - 8) {
     doc.addPage();
     signatoryStartY = topMargin + 10;
   }
