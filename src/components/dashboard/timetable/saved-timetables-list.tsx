@@ -64,6 +64,14 @@ export function SavedTimetablesList({
   signatory,
 }: SavedTimetablesListProps) {
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [clickedBtnKey, setClickedBtnKey] = useState<string | null>(null);
+
+  const flashBtn = (key: string) => {
+    setClickedBtnKey(key);
+    setTimeout(() => {
+      setClickedBtnKey((cur) => (cur === key ? null : cur));
+    }, 1000);
+  };
 
   if (!timetables || timetables.length === 0) {
     return (
@@ -176,23 +184,29 @@ export function SavedTimetablesList({
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
                       onClick={() => onDeactivateTimetable?.(item)}
-                      className="w-full h-9 text-xs font-bold text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 hover:text-amber-900 dark:hover:text-amber-200 gap-2 rounded-xl shadow-2xs cursor-pointer transition-all"
+                      className="w-full h-9 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50 gap-2 rounded-xl shadow-md cursor-pointer transition-all active:scale-[0.98]"
                       title="Deactivate this examination across all modules"
                     >
-                      <PauseCircle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                      <span>Deactivate Examination</span>
+                      <PauseCircle className="w-4 h-4" />
+                      <span>Active Examination (Deactivate)</span>
                     </Button>
                   ) : (
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => onActivateTimetable?.(item)}
-                      className="w-full h-9 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 gap-2 rounded-xl shadow-sm cursor-pointer transition-all"
+                      onClick={() => {
+                        flashBtn(`activate-${item.id}`);
+                        onActivateTimetable?.(item);
+                      }}
+                      className={`w-full h-9 text-xs font-bold text-white gap-2 rounded-xl shadow-sm cursor-pointer transition-all active:scale-[0.98] ${
+                        clickedBtnKey === `activate-${item.id}`
+                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50 shadow-md'
+                          : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
+                      }`}
                       title="Activate this examination across Seating Allocation, Attendance, and Portals"
                     >
-                      <PlayCircle className="w-4 h-4 text-emerald-100" />
+                      <PlayCircle className="w-4 h-4" />
                       <span>Activate Examination</span>
                     </Button>
                   )}
@@ -203,27 +217,45 @@ export function SavedTimetablesList({
                   <div className="flex items-center gap-1.5">
                     <Button
                       size="sm"
-                      variant="outline"
-                      onClick={() => onOpenTimetable(item)}
-                      className="h-8 text-xs px-3 font-bold text-[#1E2A5E] dark:text-indigo-400 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg"
+                      onClick={() => {
+                        flashBtn(`open-${item.id}`);
+                        onOpenTimetable(item);
+                      }}
+                      className={`h-8 text-xs px-3 font-bold text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
+                        clickedBtnKey === `open-${item.id}`
+                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                          : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
+                      }`}
                       title="Open in editor"
                     >
                       Open
                     </Button>
                     <Button
                       size="sm"
-                      variant="ghost"
-                      onClick={() => onPreviewTimetable(item)}
-                      className="h-8 w-8 p-0 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white rounded-lg"
+                      onClick={() => {
+                        flashBtn(`preview-${item.id}`);
+                        onPreviewTimetable(item);
+                      }}
+                      className={`h-8 w-8 p-0 text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
+                        clickedBtnKey === `preview-${item.id}`
+                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                          : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
+                      }`}
                       title="Preview Timetable"
                     >
                       <Eye className="w-3.5 h-3.5" />
                     </Button>
                     <Button
                       size="sm"
-                      variant="ghost"
-                      onClick={() => generateExaminationTimetablePdf({ timetable: item, signatory })}
-                      className="h-8 w-8 p-0 text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-white rounded-lg"
+                      onClick={() => {
+                        flashBtn(`pdf-${item.id}`);
+                        generateExaminationTimetablePdf({ timetable: item, signatory });
+                      }}
+                      className={`h-8 w-8 p-0 text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
+                        clickedBtnKey === `pdf-${item.id}`
+                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                          : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
+                      }`}
                       title="Download PDF"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -231,12 +263,18 @@ export function SavedTimetablesList({
                     {onPublishTimetable && (
                       <Button
                         size="sm"
-                        variant="ghost"
-                        onClick={() => onPublishTimetable(item)}
-                        className="h-8 w-8 p-0 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-white rounded-lg"
+                        onClick={() => {
+                          flashBtn(`publish-${item.id}`);
+                          onPublishTimetable(item);
+                        }}
+                        className={`h-8 w-8 p-0 text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
+                          item.isPublished || clickedBtnKey === `publish-${item.id}`
+                            ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                            : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
+                        }`}
                         title={item.isPublished ? "Update on Student Portal" : "Publish on Student Portal"}
                       >
-                        <Globe className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <Globe className="w-3.5 h-3.5" />
                       </Button>
                     )}
                   </div>

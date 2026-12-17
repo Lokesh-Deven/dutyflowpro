@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useAllotment } from '@/lib/allotment-context';
 import {
@@ -139,6 +139,21 @@ export default function ExaminationTimetablePage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [lastClickedAction, setLastClickedAction] = useState<string | null>(null);
+  const actionFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerActionFlash = (actionKey: string) => {
+    setLastClickedAction(actionKey);
+    if (actionFlashTimerRef.current) clearTimeout(actionFlashTimerRef.current);
+    actionFlashTimerRef.current = setTimeout(() => {
+      setLastClickedAction((cur) => (cur === actionKey ? null : cur));
+    }, 1200);
+  };
+
+  const TIMETABLE_BTN_BASE =
+    'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 gap-2 rounded-xl shadow-sm cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50';
+  const TIMETABLE_BTN_ACTIVE =
+    'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white font-bold text-xs h-9 px-4 gap-2 rounded-xl shadow-md ring-2 ring-emerald-400/50 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50';
 
   // Create New Timetable Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -154,6 +169,88 @@ export default function ExaminationTimetablePage() {
   const [customSubjects, setCustomSubjects] = useState<string[]>([]);
   // Custom courses pool added by user
   const [customCourses, setCustomCourses] = useState<string[]>([]);
+
+  // Remembered session timings (S1/S2/S3...) per classId for the active timetable
+  const sessionTimingDefaultsRef = useRef<Record<string, { startTime: string; endTime: string }>>({});
+
+  useEffect(() => {
+    sessionTimingDefaultsRef.current = {};
+  }, [timetable.id]);
+
+  const isValidTimingPair = (t?: { startTime?: string; endTime?: string }): t is { startTime: string; endTime: string } => {
+    if (!t?.startTime || !t?.endTime) return false;
+    return t.startTime !== '-' && t.startTime !== '—' && t.endTime !== '-' && t.endTime !== '—';
+  };
+
+  const resolvePreselectedTimings = (
+    rows: TimetableRow[],
+    classes: TimetableClassColumn[],
+    targetSlotIndex: number
+  ): Record<string, { startTime: string; endTime: string }> => {
+    const result: Record<string, { startTime: string; endTime: string }> = {};
+
+    // Find most recently configured timing across the timetable as a fallback
+    let mostRecentAny: { startTime: string; endTime: string } | null = null;
+    for (let rIdx = rows.length - 1; rIdx >= 0 && !mostRecentAny; rIdx--) {
+      const r = rows[rIdx];
+      const rSlots = r.slots && r.slots.length > 0 ? r.slots : [{ id: r.id, course: r.course, subjects: r.subjects || [], timings: r.timings || {} }];
+      for (let sIdx = rSlots.length - 1; sIdx >= 0 && !mostRecentAny; sIdx--) {
+        const tMap = rSlots[sIdx].timings || {};
+        for (const c of classes) {
+          if (isValidTimingPair(tMap[c.id])) {
+            mostRecentAny = { ...tMap[c.id] };
+            break;
+          }
+        }
+        if (!mostRecentAny) {
+          const firstValid = Object.values(tMap).find((t) => isValidTimingPair(t));
+          if (firstValid) mostRecentAny = { ...firstValid };
+        }
+      }
+    }
+
+    classes.forEach((c) => {
+      const memKey = `${targetSlotIndex}:${c.id}`;
+      if (isValidTimingPair(sessionTimingDefaultsRef.current[memKey])) {
+        result[c.id] = { ...sessionTimingDefaultsRef.current[memKey] };
+        return;
+      }
+
+      // Check existing rows for the same session index (S1/S2/S3)
+      let matchedSession: { startTime: string; endTime: string } | null = null;
+      for (const r of rows) {
+        const rSlots = r.slots && r.slots.length > 0 ? r.slots : [{ id: r.id, course: r.course, subjects: r.subjects || [], timings: r.timings || {} }];
+        const slotAtIdx = rSlots[targetSlotIndex];
+        const candidate = slotAtIdx?.timings?.[c.id];
+        if (isValidTimingPair(candidate)) {
+          matchedSession = { ...candidate };
+          break;
+        }
+      }
+
+      if (matchedSession) {
+        result[c.id] = matchedSession;
+        return;
+      }
+
+      // Fallback: most recently used timing for this class, or any class, or '-'
+      let mostRecentForClass: { startTime: string; endTime: string } | null = null;
+      for (let rIdx = rows.length - 1; rIdx >= 0 && !mostRecentForClass; rIdx--) {
+        const r = rows[rIdx];
+        const rSlots = r.slots && r.slots.length > 0 ? r.slots : [{ id: r.id, course: r.course, subjects: r.subjects || [], timings: r.timings || {} }];
+        for (let sIdx = rSlots.length - 1; sIdx >= 0 && !mostRecentForClass; sIdx--) {
+          const candidate = rSlots[sIdx].timings?.[c.id];
+          if (isValidTimingPair(candidate)) {
+            mostRecentForClass = { ...candidate };
+          }
+        }
+      }
+
+      result[c.id] = mostRecentForClass || mostRecentAny || { startTime: '-', endTime: '-' };
+    });
+
+    return result;
+  };
 
   // Initial Load from localStorage cache & Supabase central database
   useEffect(() => {
@@ -439,13 +536,7 @@ export default function ExaminationTimetablePage() {
       nextDateIso = new Date().toISOString().split('T')[0];
     }
 
-    const defaultTimings: Record<string, { startTime: string; endTime: string }> = {};
-    timetable.classes.forEach((c) => {
-      defaultTimings[c.id] = {
-        startTime: '-',
-        endTime: '-',
-      };
-    });
+    const defaultTimings = resolvePreselectedTimings(timetable.rows, timetable.classes, 0);
 
     const lastSlot = lastRow?.slots?.[lastRow.slots.length - 1];
     const defaultCourse = lastSlot?.course || lastRow?.course || '1&2 PUC';
@@ -495,14 +586,8 @@ export default function ExaminationTimetablePage() {
           : [{ id: `slot-${r.id}-1`, course: r.course || '1&2 PUC', subjects: r.subjects || [], timings: r.timings || {} }];
 
         const lastSlot = currentSlots[currentSlots.length - 1];
-
-        const defaultTimings: Record<string, { startTime: string; endTime: string }> = {};
-        prev.classes.forEach((c) => {
-          defaultTimings[c.id] = {
-            startTime: '-',
-            endTime: '-',
-          };
-        });
+        const nextSlotIndex = currentSlots.length;
+        const defaultTimings = resolvePreselectedTimings(prev.rows, prev.classes, nextSlotIndex);
 
         const newSlot: TimetableSlot = {
           id: `slot-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -680,7 +765,7 @@ export default function ExaminationTimetablePage() {
         const currentSlots = r.slots && r.slots.length > 0
           ? r.slots
           : [{ id: slotId, course: r.course, subjects: r.subjects || [], timings: r.timings || {} }];
-        const nextSlots = currentSlots.map((s) => {
+        const nextSlots = currentSlots.map((s, sIdx) => {
           if (s.id !== slotId) return s;
           const currentClassTiming = s.timings?.[classId] || { startTime: '-', endTime: '-' };
           let newTiming = {
@@ -696,6 +781,10 @@ export default function ExaminationTimetablePage() {
             } else if (field === 'endTime' && (newTiming.startTime === '-' || newTiming.startTime === '—' || !newTiming.startTime)) {
               newTiming.startTime = '10:00 AM';
             }
+          }
+
+          if (isValidTimingPair(newTiming)) {
+            sessionTimingDefaultsRef.current[`${sIdx}:${classId}`] = { ...newTiming };
           }
 
           return {
@@ -733,7 +822,23 @@ export default function ExaminationTimetablePage() {
     }
   };
 
-  // Computed metrics for Total Sessions and Total Subjects across all slots
+  // Computed metrics for Total Days, Total Sessions, and Total Subjects across all slots
+  const totalDays = useMemo(() => {
+    const distinctDates = new Set<string>();
+    (timetable.rows || []).forEach((r) => {
+      const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects }];
+      const hasScheduledSubject = slots.some(
+        (s) => Array.isArray(s.subjects) && s.subjects.some((subj) => Boolean((subj || '').trim()))
+      );
+      if (!hasScheduledSubject) return;
+      const dateKey = (r.displayDate || formatDateToDDMMYYYY(r.date) || r.date || '').trim();
+      if (dateKey) {
+        distinctDates.add(dateKey);
+      }
+    });
+    return distinctDates.size;
+  }, [timetable.rows]);
+
   const totalSlotsCount = useMemo(() => {
     return (timetable.rows || []).reduce((acc, r) => {
       const slots = r.slots && r.slots.length > 0 ? r.slots : [{ subjects: r.subjects }];
@@ -789,6 +894,7 @@ export default function ExaminationTimetablePage() {
 
   // Save Timetable
   const handleSave = () => {
+    triggerActionFlash('save');
     setIsSaving(true);
     try {
       saveTimetable(timetable, userId);
@@ -936,6 +1042,7 @@ export default function ExaminationTimetablePage() {
 
   // Direct PDF Download
   const handleDownloadPdf = async () => {
+    triggerActionFlash('download');
     if (!isApproved) {
       setIsRestrictionDialogOpen(true);
       return;
@@ -1133,8 +1240,16 @@ export default function ExaminationTimetablePage() {
         <div className="flex items-center gap-2.5 shrink-0">
           <Button
             type="button"
-            onClick={handleOpenCreateModal}
-            className="bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white font-bold text-xs h-10 px-4 rounded-xl shadow-sm gap-2 cursor-pointer"
+            onClick={() => {
+              triggerActionFlash('createNew');
+              handleOpenCreateModal();
+            }}
+            className={cn(
+              isCreateModalOpen || lastClickedAction === 'createNew'
+                ? TIMETABLE_BTN_ACTIVE
+                : TIMETABLE_BTN_BASE,
+              'h-10'
+            )}
           >
             <Plus className="w-4 h-4" />
             Create New Timetable
@@ -1240,9 +1355,12 @@ export default function ExaminationTimetablePage() {
             <Button
               type="button"
               size="sm"
-              onClick={handleAddDateRow}
+              onClick={() => {
+                triggerActionFlash('addDateTop');
+                handleAddDateRow();
+              }}
               disabled={timetable.isLocked}
-              className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 gap-2 shadow-sm rounded-xl cursor-pointer transition-all"
+              className={lastClickedAction === 'addDateTop' ? TIMETABLE_BTN_ACTIVE : TIMETABLE_BTN_BASE}
             >
               <Plus className="w-3.5 h-3.5" />
               Add Examination Date
@@ -1569,10 +1687,15 @@ export default function ExaminationTimetablePage() {
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            onClick={handleAddDateRow}
+            onClick={() => {
+              triggerActionFlash('addDateBottom');
+              handleAddDateRow();
+            }}
             disabled={timetable.isLocked}
-            className="text-xs h-9 px-4 gap-2 text-[#1E2A5E] dark:text-indigo-300 font-bold border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 shadow-2xs self-end sm:self-auto rounded-xl cursor-pointer transition-all"
+            className={cn(
+              lastClickedAction === 'addDateBottom' ? TIMETABLE_BTN_ACTIVE : TIMETABLE_BTN_BASE,
+              'self-end sm:self-auto'
+            )}
           >
             <Plus className="w-3.5 h-3.5" />
             Add Examination Date
@@ -1584,11 +1707,10 @@ export default function ExaminationTimetablePage() {
           {/* 1. Preview Timetable */}
           <Button
             type="button"
-            variant="outline"
             onClick={() => setIsPreviewOpen(true)}
-            className="text-xs h-9 px-4 gap-2 font-bold text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-900 dark:hover:text-white rounded-xl shadow-2xs cursor-pointer transition-all"
+            className={isPreviewOpen ? TIMETABLE_BTN_ACTIVE : TIMETABLE_BTN_BASE}
           >
-            <Eye className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <Eye className="w-4 h-4" />
             Preview Timetable
           </Button>
 
@@ -1597,7 +1719,10 @@ export default function ExaminationTimetablePage() {
             type="button"
             onClick={handleSave}
             disabled={isSaving || timetable.isLocked}
-            className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-5 gap-2 rounded-xl shadow-sm hover:shadow cursor-pointer transition-all disabled:opacity-50"
+            className={cn(
+              isSaving || lastClickedAction === 'save' ? TIMETABLE_BTN_ACTIVE : TIMETABLE_BTN_BASE,
+              'px-5'
+            )}
           >
             <Save className="w-4 h-4" />
             {hasUnsavedChanges && (
@@ -1610,21 +1735,19 @@ export default function ExaminationTimetablePage() {
           {timetable.isLocked ? (
             <Button
               type="button"
-              variant="outline"
               onClick={() => setIsUnlockConfirmOpen(true)}
-              className="text-xs h-9 px-4 gap-2 font-bold text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 rounded-xl shadow-2xs cursor-pointer transition-all"
+              className={TIMETABLE_BTN_ACTIVE}
             >
-              <Unlock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              <Unlock className="w-4 h-4" />
               Unlock Timetable
             </Button>
           ) : (
             <Button
               type="button"
-              variant="outline"
               onClick={() => setIsLockConfirmOpen(true)}
-              className="text-xs h-9 px-4 gap-2 font-bold text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl shadow-2xs cursor-pointer transition-all"
+              className={isLockConfirmOpen ? TIMETABLE_BTN_ACTIVE : TIMETABLE_BTN_BASE}
             >
-              <Lock className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <Lock className="w-4 h-4" />
               Lock Timetable
             </Button>
           )}
@@ -1633,7 +1756,7 @@ export default function ExaminationTimetablePage() {
           <Button
             type="button"
             onClick={handleDownloadPdf}
-            className="bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 gap-2 rounded-xl shadow-sm cursor-pointer transition-all"
+            className={lastClickedAction === 'download' ? TIMETABLE_BTN_ACTIVE : TIMETABLE_BTN_BASE}
           >
             <Download className="w-4 h-4" />
             Download PDF
@@ -1644,12 +1767,11 @@ export default function ExaminationTimetablePage() {
             type="button"
             onClick={() => handlePublishToStudentPortal()}
             disabled={isPublishing}
-            className={cn(
-              "text-xs h-9 px-4 gap-2 font-bold rounded-xl shadow-sm cursor-pointer transition-all",
-              timetable.isPublished
-                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                : "bg-indigo-600 hover:bg-indigo-700 text-white"
-            )}
+            className={
+              timetable.isPublished || isPublishing
+                ? TIMETABLE_BTN_ACTIVE
+                : TIMETABLE_BTN_BASE
+            }
           >
             {isPublishing ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -1663,8 +1785,42 @@ export default function ExaminationTimetablePage() {
         </div>
       </div>
 
-      {/* Metrics Summary Cards (Total Sessions & Total Subjects) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Metrics Summary Cards (Total Days, Total Sessions & Total Subjects) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Total Days Card */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
+                <CalendarClock className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Total Days
+                </div>
+                <div className="text-2xl font-black font-mono text-sky-950 dark:text-white leading-tight tabular-nums">
+                  {totalDays}
+                </div>
+              </div>
+            </div>
+            <span className="text-[10px] font-bold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/80 px-2.5 py-1 rounded-full shrink-0 border border-sky-100 dark:border-sky-900/60">
+              {totalDays === 1 ? '1 Exam Day' : `${totalDays} Exam Days`}
+            </span>
+          </div>
+          <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-sky-500 to-sky-600 dark:from-sky-500 dark:to-sky-400 rounded-full transition-all duration-500"
+              style={{
+                width: `${totalDays > 0 ? Math.min(100, Math.round((totalDays / Math.max(1, timetable.rows.length)) * 100)) : 0}%`,
+              }}
+            />
+          </div>
+          <div className="flex justify-between items-center text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-2">
+            <span>{totalDays} active exam {totalDays === 1 ? 'date' : 'dates'}</span>
+            <span>{timetable.rows.length} {timetable.rows.length === 1 ? 'row' : 'rows'}</span>
+          </div>
+        </div>
+
         {/* Total Sessions Card */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3 mb-3">
