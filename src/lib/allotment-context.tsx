@@ -15,6 +15,7 @@ import {
 } from './storage-service';
 import { supabase } from './supabase';
 import { PaletteId, DEFAULT_PALETTE_ID, PDF_PALETTES } from './pdf-palette';
+import { idbGet, idbSet } from './idb-storage';
 
 export const DEFAULT_MASTER_ROOMS: MasterRoom[] = [
   { id: 'room-101', name: '101' },
@@ -228,8 +229,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     let isMounted = true;
 
     try {
-      // Load user-scoped drafts from localStorage
-      const storedSaved = localStorage.getItem(`dutyflow_${userScope}_saved_allotments`);
+      // Load user-scoped drafts from localStorage, falling back to IndexedDB when quota was exceeded
+      const savedAllotKey = `dutyflow_${userScope}_saved_allotments`;
+      const storedSaved = localStorage.getItem(savedAllotKey);
       if (storedSaved) {
         const parsed = JSON.parse(storedSaved);
         if (Array.isArray(parsed) && isMounted) {
@@ -239,6 +241,22 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
             examinations: (a.examinations || []).map((e: any) => ({ ...e, date: new Date(e.date) })),
           })));
         }
+      } else {
+        idbGet<any[]>(savedAllotKey)
+          .then((idbSaved) => {
+            if (Array.isArray(idbSaved) && idbSaved.length > 0 && isMounted) {
+              setSavedAllotments((prev) =>
+                prev.length > 0
+                  ? prev
+                  : idbSaved.map((a: any) => ({
+                      ...a,
+                      createdAt: new Date(a.createdAt),
+                      examinations: (a.examinations || []).map((e: any) => ({ ...e, date: new Date(e.date) })),
+                    }))
+              );
+            }
+          })
+          .catch(() => {});
       }
 
       // Restore cached active allotment if present
@@ -497,9 +515,15 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
         // 6. Restore Saved Allotments & Active Allotment Progress
         if (cloudAllotments && Array.isArray(cloudAllotments)) {
           setSavedAllotments(cloudAllotments);
+          const savedAllotKey = `dutyflow_${userScope}_saved_allotments`;
+          idbSet(savedAllotKey, cloudAllotments).catch(() => {});
           try {
-            localStorage.setItem(`dutyflow_${userScope}_saved_allotments`, JSON.stringify(cloudAllotments));
-          } catch (_) { }
+            localStorage.setItem(savedAllotKey, JSON.stringify(cloudAllotments));
+          } catch (_) {
+            try {
+              localStorage.removeItem(savedAllotKey);
+            } catch (_) {}
+          }
 
           // Cross-device Active Allotment synchronization:
           // User continues seamlessly where they left off on their other device!
@@ -603,13 +627,23 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id]);
 
-  // 2. Save state changes strictly to user-scoped localStorage
+  // 2. Save state changes to IndexedDB (large capacity) and best-effort localStorage cache
   useEffect(() => {
     if (!isLoaded) return;
+    const savedAllotKey = getStorageKey('saved_allotments');
+    idbSet(savedAllotKey, savedAllotments).catch(() => {});
     try {
-      localStorage.setItem(getStorageKey('saved_allotments'), JSON.stringify(savedAllotments));
-    } catch (e) {
-      console.error("Failed to save allotments to localStorage:", e);
+      const serialized = JSON.stringify(savedAllotments);
+      // Avoid blowing out the ~5 MB localStorage quota shared with other keys
+      if (serialized.length <= 2_500_000) {
+        localStorage.setItem(savedAllotKey, serialized);
+      } else {
+        localStorage.removeItem(savedAllotKey);
+      }
+    } catch {
+      try {
+        localStorage.removeItem(savedAllotKey);
+      } catch (_) {}
     }
   }, [savedAllotments, isLoaded, getStorageKey]);
 
@@ -815,12 +849,27 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     const scope = user?.id ? user.id : 'guest';
     setSavedAllotments(prev => {
       const next = prev.filter(sa => sa.id !== id);
+      const savedAllotKey = getStorageKey('saved_allotments');
+      idbSet(savedAllotKey, next).catch(() => {});
       try {
-        localStorage.setItem(getStorageKey('saved_allotments'), JSON.stringify(next));
-        if (scope === 'guest') {
-          localStorage.setItem('dutyflow_guest_saved_allotments', JSON.stringify(next));
+        const serialized = JSON.stringify(next);
+        if (serialized.length <= 2_500_000) {
+          localStorage.setItem(savedAllotKey, serialized);
+        } else {
+          localStorage.removeItem(savedAllotKey);
         }
-      } catch (_) {}
+        if (scope === 'guest') {
+          if (serialized.length <= 2_500_000) {
+            localStorage.setItem('dutyflow_guest_saved_allotments', serialized);
+          } else {
+            localStorage.removeItem('dutyflow_guest_saved_allotments');
+          }
+        }
+      } catch (_) {
+        try {
+          localStorage.removeItem(savedAllotKey);
+        } catch (_) {}
+      }
       return next;
     });
     if (activeAllotment?.id === id) {
