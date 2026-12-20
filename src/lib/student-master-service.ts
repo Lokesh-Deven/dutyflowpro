@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { idbGet, idbSet } from './idb-storage';
-import { formatDobToDDMMYYYY } from './date-utils';
+import { formatDobToDDMMYYYY, normalizeDobToISO } from './date-utils';
 import { StudentMasterProfile, BulkUploadParseResult, BulkPhotoMatchResult } from './student-master-types';
 import { supabase, supabaseUrl } from './supabase';
 import {
@@ -254,7 +254,7 @@ export function withCacheBuster(url: string, version?: string | number): string 
 function normalizeProfileDates(profiles: StudentMasterProfile[]): StudentMasterProfile[] {
   return profiles.map((p) => ({
     ...p,
-    dob: formatDobToDDMMYYYY(p.dob) || undefined,
+    dob: normalizeDobToISO(p.dob) || undefined,
     photoUrl: normalizeStudentPhotoUrl(p.photoUrl),
   }));
 }
@@ -1016,7 +1016,7 @@ export async function bulkMapStudentPhotos(
  */
 export async function parseStudentDirectoryExcel(file: File): Promise<BulkUploadParseResult> {
   const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
   const sheetName = workbook.SheetNames[0];
 
   if (!sheetName) {
@@ -1141,10 +1141,19 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
       if (!row[colStream]) stream = 'Science';
     }
 
-    // Format DOB cleanly to DD.MM.YYYY (timezone-safe)
+    // Parse DOB strictly to timezone-naive 'YYYY-MM-DD' (using XLSX.SSF.parse_date_code for Excel serials)
     let dob: string | undefined = undefined;
     if (colDob !== -1 && row[colDob] !== undefined && row[colDob] !== null && row[colDob] !== '') {
-      dob = formatDobToDDMMYYYY(row[colDob]) || undefined;
+      const rawDobCell = row[colDob];
+      if (typeof rawDobCell === 'number' && Number.isFinite(rawDobCell) && XLSX.SSF?.parse_date_code) {
+        const parsed = XLSX.SSF.parse_date_code(rawDobCell);
+        if (parsed && parsed.y && parsed.m && parsed.d) {
+          dob = `${String(parsed.y).padStart(4, '0')}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+        }
+      }
+      if (!dob) {
+        dob = normalizeDobToISO(rawDobCell);
+      }
     }
 
     let gender: string | undefined = undefined;
@@ -1266,7 +1275,7 @@ export function exportStudentDirectoryToExcel(profiles: StudentMasterProfile[]):
     p.stream,
     p.combination,
     p.language || '—',
-    p.dob || '—',
+    formatDobToDDMMYYYY(p.dob, '—'),
     p.gender || '—',
     p.fatherName || '—',
     p.photoUrl ? 'YES' : 'NO',

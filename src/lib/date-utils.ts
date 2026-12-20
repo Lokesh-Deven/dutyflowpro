@@ -19,67 +19,102 @@ export function formatAppDate(
   return format(d, APP_DATE_FORMAT);
 }
 
+const MONTH_ABBR_MAP: Record<string, string> = {
+  jan: '01', january: '01',
+  feb: '02', february: '02',
+  mar: '03', march: '03',
+  apr: '04', april: '04',
+  may: '05',
+  jun: '06', june: '06',
+  jul: '07', july: '07',
+  aug: '08', august: '08',
+  sep: '09', sept: '09', september: '09',
+  oct: '10', october: '10',
+  nov: '11', november: '11',
+  dec: '12', december: '12',
+};
+
 /**
- * Timezone-safe Date of Birth formatter returning DD.MM.YYYY (e.g., 20.03.2010).
- * Handles ISO strings ("2010-03-20"), dashed/slashed strings ("20-03-2010", "20/03/2010"),
- * Excel numeric serial dates, and Date instances without UTC day-shift bugs.
+ * Timezone-naive Date of Birth parser returning canonical 'YYYY-MM-DD'.
+ * Supports:
+ * - Numeric Excel serial dates (pure UTC calendar math, zero local timezone shift)
+ * - ISO strings ('2010-03-21', '2010/03/21', '2010.03.21')
+ * - Named month strings ('21-Mar-2010', '21 Mar 2010', '21-March-2010')
+ * - Numeric DMY strings ('21-03-2010', '21/03/2010', '21.03.2010')
+ * - Date instances (using local calendar fields, never .toISOString())
  */
-export function formatDobToDDMMYYYY(
-  val: Date | string | number | null | undefined,
-  fallback: string = ''
-): string {
-  if (val === null || val === undefined) return fallback;
+export function normalizeDobToISO(
+  val: Date | string | number | null | undefined
+): string | undefined {
+  if (val === null || val === undefined) return undefined;
 
   if (val instanceof Date) {
-    if (isNaN(val.getTime())) return fallback;
+    if (isNaN(val.getTime())) return undefined;
     const dd = String(val.getDate()).padStart(2, '0');
     const mm = String(val.getMonth() + 1).padStart(2, '0');
     const yyyy = val.getFullYear();
-    return `${dd}.${mm}.${yyyy}`;
+    return `${yyyy}-${mm}-${dd}`;
   }
 
   if (typeof val === 'number' && Number.isFinite(val)) {
-    // Excel serial date (days since 1899-12-30 in UTC)
+    // Excel serial date (days since 1899-12-30 in UTC; handles 1900 leap-year offset cleanly)
     if (val > 1000 && val < 100000) {
-      const utcMs = Math.round((val - 25569) * 86400 * 1000);
+      const wholeDays = Math.floor(val);
+      const utcMs = (wholeDays - 25569) * 86400 * 1000;
       const d = new Date(utcMs);
       if (!isNaN(d.getTime())) {
         const dd = String(d.getUTCDate()).padStart(2, '0');
         const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
         const yyyy = d.getUTCFullYear();
-        return `${dd}.${mm}.${yyyy}`;
+        return `${yyyy}-${mm}-${dd}`;
       }
     }
-    return fallback;
+    return undefined;
   }
 
   const raw = String(val).trim();
   if (!raw || raw.toUpperCase() === 'NA' || raw === '—' || raw === '-') {
-    return fallback;
+    return undefined;
   }
 
   // Numeric string Excel serial
   if (/^\d{4,6}(\.\d+)?$/.test(raw)) {
     const serial = Number(raw);
     if (serial > 1000 && serial < 100000) {
-      const utcMs = Math.round((serial - 25569) * 86400 * 1000);
+      const wholeDays = Math.floor(serial);
+      const utcMs = (wholeDays - 25569) * 86400 * 1000;
       const d = new Date(utcMs);
       if (!isNaN(d.getTime())) {
         const dd = String(d.getUTCDate()).padStart(2, '0');
         const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
         const yyyy = d.getUTCFullYear();
-        return `${dd}.${mm}.${yyyy}`;
+        return `${yyyy}-${mm}-${dd}`;
       }
     }
   }
 
-  // YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD (with optional ISO timestamp)
+  // YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD (with optional timestamp)
   const isoMatch = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T\s].*)?$/);
   if (isoMatch) {
     const yyyy = isoMatch[1];
     const mm = isoMatch[2].padStart(2, '0');
     const dd = isoMatch[3].padStart(2, '0');
-    return `${dd}.${mm}.${yyyy}`;
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  // DD-MMM-YYYY or DD MMM YYYY or DD/MMM/YYYY (e.g., 21-Mar-2010, 27-Dec-2009)
+  const namedMonthMatch = raw.match(/^(\d{1,2})[\s\-/.]+([a-zA-Z]{3,9})[\s\-/.]+(\d{2,4})$/);
+  if (namedMonthMatch) {
+    const dd = namedMonthMatch[1].padStart(2, '0');
+    const mm = MONTH_ABBR_MAP[namedMonthMatch[2].toLowerCase()];
+    let yyyy = namedMonthMatch[3];
+    if (yyyy.length === 2) {
+      const yNum = Number.parseInt(yyyy, 10);
+      yyyy = yNum <= 50 ? `20${yyyy}` : `19${yyyy}`;
+    }
+    if (mm) {
+      return `${yyyy}-${mm}-${dd}`;
+    }
   }
 
   // DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY (or 2-digit year)
@@ -92,13 +127,35 @@ export function formatDobToDDMMYYYY(
       const yNum = Number.parseInt(yyyy, 10);
       yyyy = yNum <= 50 ? `20${yyyy}` : `19${yyyy}`;
     }
-    // If p2 > 12 and p1 <= 12, input was MM/DD/YYYY -> swap cleanly
     if (p2 > 12 && p1 <= 12) {
-      return `${String(p2).padStart(2, '0')}.${String(p1).padStart(2, '0')}.${yyyy}`;
+      return `${yyyy}-${String(p1).padStart(2, '0')}-${String(p2).padStart(2, '0')}`;
     }
-    return `${String(p1).padStart(2, '0')}.${String(p2).padStart(2, '0')}.${yyyy}`;
+    return `${yyyy}-${String(p2).padStart(2, '0')}-${String(p1).padStart(2, '0')}`;
   }
 
+  return undefined;
+}
+
+/**
+ * Timezone-safe Date of Birth formatter returning DD.MM.YYYY (e.g., 21.03.2010).
+ * Splits canonical YYYY-MM-DD directly without ever wrapping in new Date(dob).
+ */
+export function formatDobToDDMMYYYY(
+  val: Date | string | number | null | undefined,
+  fallback: string = ''
+): string {
+  const iso = normalizeDobToISO(val);
+  if (iso) {
+    const [yyyy, mm, dd] = iso.split('-');
+    if (yyyy && mm && dd) {
+      return `${dd}.${mm}.${yyyy}`;
+    }
+  }
+  if (val === null || val === undefined) return fallback;
+  const raw = String(val).trim();
+  if (!raw || raw.toUpperCase() === 'NA' || raw === '—' || raw === '-') {
+    return fallback;
+  }
   return raw;
 }
 

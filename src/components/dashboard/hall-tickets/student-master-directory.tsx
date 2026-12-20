@@ -19,7 +19,7 @@ import {
 import { isUUID } from '@/lib/storage-service';
 import { useAuth } from '@/lib/auth-context';
 import { getInvigilatorInitial, cn } from '@/lib/utils';
-import { formatDobToDDMMYYYY } from '@/lib/date-utils';
+import { formatDobToDDMMYYYY, normalizeDobToISO } from '@/lib/date-utils';
 import { getClassBadgeStyle } from '@/lib/student-seating-colors';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -266,7 +266,7 @@ export function StudentMasterDirectory({
       stream: editingStudent.stream || 'Science',
       combination: (editingStudent.combination || 'PCMB').trim().toUpperCase(),
       language: editingStudent.language?.trim() || undefined,
-      dob: formatDobToDDMMYYYY(editingStudent.dob) || undefined,
+      dob: normalizeDobToISO(editingStudent.dob) || undefined,
       gender: editingStudent.gender || 'Male',
       fatherName: editingStudent.fatherName?.trim() || undefined,
       photoUrl: resolvedPhotoUrl,
@@ -425,20 +425,48 @@ export function StudentMasterDirectory({
   const handleConfirmExcelImport = async () => {
     if (!parsedPreview || parsedPreview.valid.length === 0) return;
 
-    // Merge or replace by Register Number
+    // Safe upsert by Register Number (or SATS ID), preserving existing photos, publication state, and omitted fields
     const existingMap = new Map<string, StudentMasterProfile>();
-    profiles.forEach((p) => existingMap.set(p.registerNumber.toUpperCase(), p));
+    const satsToRegMap = new Map<string, string>();
+    profiles.forEach((p) => {
+      const regKey = p.registerNumber.trim().toUpperCase();
+      existingMap.set(regKey, p);
+      if (p.satsNumber?.trim()) {
+        satsToRegMap.set(p.satsNumber.trim().toUpperCase(), regKey);
+      }
+    });
 
     parsedPreview.valid.forEach((newP) => {
-      const reg = newP.registerNumber.toUpperCase();
-      const existing = existingMap.get(reg);
+      const reg = newP.registerNumber.trim().toUpperCase();
+      const satsKey = newP.satsNumber?.trim().toUpperCase();
+      const matchKey = existingMap.has(reg)
+        ? reg
+        : (satsKey && satsToRegMap.get(satsKey)) || reg;
+      const existing = existingMap.get(matchKey);
+
       if (existing) {
-        // preserve photo if existing had one and new doesn't
-        existingMap.set(reg, {
+        existingMap.set(matchKey, {
           ...existing,
-          ...newP,
+          name: newP.name || existing.name,
+          registerNumber: newP.registerNumber || existing.registerNumber,
+          satsNumber: newP.satsNumber !== undefined ? newP.satsNumber : existing.satsNumber,
+          className: newP.className || existing.className,
+          stream: newP.stream || existing.stream,
+          combination: newP.combination || existing.combination,
+          language: newP.language !== undefined ? newP.language : existing.language,
+          dob: newP.dob !== undefined ? newP.dob : existing.dob,
+          gender: newP.gender !== undefined ? newP.gender : existing.gender,
+          fatherName: newP.fatherName !== undefined ? newP.fatherName : existing.fatherName,
+          email: newP.email !== undefined ? newP.email : existing.email,
           photoUrl: newP.photoUrl || existing.photoUrl,
+          photoPath: newP.photoPath || existing.photoPath,
+          photoUpdatedAt: newP.photoUpdatedAt || existing.photoUpdatedAt,
+          isHallTicketPublished: existing.isHallTicketPublished,
+          hallTicketPublishedAt: existing.hallTicketPublishedAt,
+          hallTicketExamName: existing.hallTicketExamName,
           id: existing.id,
+          createdAt: existing.createdAt,
+          updatedAt: new Date().toISOString(),
         });
       } else {
         existingMap.set(reg, newP);
