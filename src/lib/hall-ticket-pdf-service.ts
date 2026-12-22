@@ -544,13 +544,13 @@ export async function generateHallTicketsPdf({
     doc.text(fitTextToWidth(institutionName.toUpperCase(), contentWidth), pageWidth / 2, currentY, { align: 'center' });
     currentY += 4.0;
 
-    // Pill Badge: HALL TICKET / ADMIT CARD (pure black pill, white text)
-    doc.setFillColor(0, 0, 0);
-    doc.roundedRect(pageWidth / 2 - 29, currentY - 2.6, 58, 4.4, 2.2, 2.2, 'F');
+    // Pill Badge: ADMISSION TICKET
+    doc.setFillColor(27, 54, 93);
+    doc.roundedRect(pageWidth / 2 - 24, currentY - 2.6, 48, 4.4, 2.2, 2.2, 'F');
     doc.setFontSize(6.8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(255, 255, 255);
-    doc.text('HALL TICKET / ADMIT CARD', pageWidth / 2, currentY + 0.5, { align: 'center' });
+    doc.text('ADMISSION TICKET', pageWidth / 2, currentY + 0.5, { align: 'center' });
     currentY += 4.3;
 
     // Examination Subtitle
@@ -621,8 +621,6 @@ export async function generateHallTicketsPdf({
 
     // Row 3
     renderMetaCell('Combination:', formatShortCombination(student.combination || 'NA'), col1X, metaY, col1LabelW, col1MaxW);
-    renderMetaCell('Language:', student.language || 'NA', col2X, metaY, col2LabelW, col2MaxW);
-    renderMetaCell('Date of Birth:', formatDobToDDMMYYYY(student.dob, '—'), col3X, metaY, col3LabelW, col3MaxW);
 
     // 3. Two-Column Body Split filling remaining half-A4 height down to bodyBottomY
     const bodyTopY = metaCardY + metaCardHeight + 2.5;
@@ -631,12 +629,7 @@ export async function generateHallTicketsPdf({
     const rightPanelX = leftMargin + leftPanelWidth + panelGap; // 157.5mm
     const rightPanelWidth = contentWidth - leftPanelWidth - panelGap; // 42.5mm
 
-    // --- LEFT PANEL: Schedule of Examinations + Important Instructions to Candidate ---
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(0, 0, 0);
-    doc.text('SCHEDULE OF EXAMINATIONS', leftMargin, bodyTopY + 2.3);
-
+    // --- LEFT PANEL: Examination Schedule + Important Instructions to Candidate ---
     // Compute tight height for Important Instructions box first so Schedule gets all reclaimed vertical space
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(5.5);
@@ -660,7 +653,7 @@ export async function generateHallTicketsPdf({
     ]);
 
     // Scale row height & cell padding to fill the expanded Schedule of Examinations space cleanly
-    const tableStartY = bodyTopY + 3.8;
+    const tableStartY = bodyTopY + 1.5;
     const maxTableH = Math.max(30, targetInstBoxY - 2.2 - tableStartY);
     const rowCount = Math.max(1, schedule.length);
     const idealRowH = (maxTableH - 6.5) / rowCount;
@@ -692,13 +685,13 @@ export async function generateHallTicketsPdf({
         minCellHeight: dynamicMinCellH,
       },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 6 },
-        1: { halign: 'center', fontStyle: 'bold', cellWidth: 17 },
-        2: { halign: 'center', cellWidth: 14.5 },
-        3: { fontStyle: 'bold', cellWidth: 35 },
-        4: { halign: 'center', cellWidth: 25 },
-        5: { halign: 'center', fontStyle: 'bold', fontSize: 5.7, cellWidth: 23 },
-        6: { halign: 'center', cellWidth: 24.5 },
+        0: { halign: 'center', cellWidth: 5.5 },
+        1: { halign: 'center', fontStyle: 'bold', cellWidth: 16.5 },
+        2: { halign: 'left', cellWidth: 17, cellPadding: { top: dynamicPadY, right: 0.8, bottom: dynamicPadY, left: 1.2 } },
+        3: { fontStyle: 'bold', fontSize: 5.7, cellWidth: 38, cellPadding: { top: dynamicPadY, right: 0.8, bottom: dynamicPadY, left: 1.2 } },
+        4: { halign: 'left', fontSize: 5.6, cellWidth: 27, cellPadding: { top: dynamicPadY, right: 0.8, bottom: dynamicPadY, left: 1.2 } },
+        5: { halign: 'center', fontStyle: 'bold', fontSize: 5.7, cellWidth: 20.5 },
+        6: { halign: 'center', cellWidth: 20.5 },
       },
       styles: {
         lineColor: [160, 160, 160],
@@ -851,24 +844,23 @@ export async function generateFullPageIndividualHallTicketPdf(
   const pageWidth = doc.internal.pageSize.getWidth(); // 210mm
   const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
 
-  const MAROON: [number, number, number] = [120, 32, 40];
-  const GOLD: [number, number, number] = [180, 138, 48];
-  const CREAM: [number, number, number] = [250, 248, 243];
-  const BORDER_TAN: [number, number, number] = [214, 207, 194];
-  const DARK_TEXT: [number, number, number] = [30, 30, 35];
-  const MUTED_TEXT: [number, number, number] = [100, 95, 90];
+  const DARK_BLUE: [number, number, number] = [27, 54, 93];       // #1B365D — used exclusively for Title Badge & Table Header
+  const WHITE: [number, number, number] = [255, 255, 255];
+  const THIN_BORDER: [number, number, number] = [148, 163, 184];  // crisp thin gray border for ink-friendly print
+  const DARK_TEXT: [number, number, number] = [20, 24, 31];
+  const MUTED_TEXT: [number, number, number] = [75, 85, 99];
 
   const outerX = 11;
   const outerY = 11;
   const outerW = pageWidth - outerX * 2; // 188mm
   const outerH = pageHeight - outerY * 2; // 275mm
 
-  // Double Classic Academic border
-  doc.setDrawColor(...MAROON);
-  doc.setLineWidth(0.8);
+  // Thin print-friendly double outer border
+  doc.setDrawColor(...THIN_BORDER);
+  doc.setLineWidth(0.5);
   doc.rect(outerX, outerY, outerW, outerH);
-  doc.setLineWidth(0.28);
-  doc.rect(outerX + 1.6, outerY + 1.6, outerW - 3.2, outerH - 3.2);
+  doc.setLineWidth(0.2);
+  doc.rect(outerX + 1.5, outerY + 1.5, outerW - 3.0, outerH - 3.0);
 
   const innerX = outerX + 6;
   const innerW = outerW - 12; // 176mm
@@ -885,25 +877,15 @@ export async function generateFullPageIndividualHallTicketPdf(
     return `${truncated.trimEnd()}...`;
   };
 
-  // 1. Header Banner
+  // 1. Header Banner — strict order: College Name -> Exam Name -> Document Title
   let curY = outerY + 10.5;
   doc.setFont('times', 'bold');
   doc.setFontSize(13.2);
-  doc.setTextColor(...MAROON);
+  doc.setTextColor(...DARK_TEXT);
   const instUpper = (institutionName || 'INSTITUTION OF EDUCATION').toUpperCase();
   doc.text(fitTextToWidth(instUpper, innerW), centerX, curY, { align: 'center' });
 
-  curY += 3.2;
-  const pillW = 58;
-  const pillH = 5.4;
-  doc.setFillColor(...MAROON);
-  doc.roundedRect(centerX - pillW / 2, curY, pillW, pillH, 1.2, 1.2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
-  doc.setTextColor(255, 255, 255);
-  doc.text('HALL TICKET / ADMIT CARD', centerX, curY + 3.7, { align: 'center' });
-
-  curY += pillH + 4.4;
+  curY += 5.4;
   doc.setFont('times', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...DARK_TEXT);
@@ -911,16 +893,26 @@ export async function generateFullPageIndividualHallTicketPdf(
     align: 'center',
   });
 
-  curY += 3.2;
-  doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.5);
+  curY += 2.8;
+  const pillW = 48;
+  const pillH = 5.4;
+  doc.setFillColor(...DARK_BLUE);
+  doc.roundedRect(centerX - pillW / 2, curY, pillW, pillH, 1.2, 1.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('ADMISSION TICKET', centerX, curY + 3.7, { align: 'center' });
+
+  curY += pillH + 3.4;
+  doc.setDrawColor(...THIN_BORDER);
+  doc.setLineWidth(0.35);
   doc.line(innerX, curY, innerX + innerW, curY);
 
-  // 2. Candidate Profile Grid & Photo Box
+  // 2. Candidate Profile Grid & Photo Box (clean white, thin border)
   const profileY = curY + 3.5;
   const profileH = 53;
-  doc.setFillColor(...CREAM);
-  doc.setDrawColor(...BORDER_TAN);
+  doc.setFillColor(...WHITE);
+  doc.setDrawColor(...THIN_BORDER);
   doc.setLineWidth(0.35);
   doc.roundedRect(innerX, profileY, innerW, profileH, 1.5, 1.5, 'FD');
 
@@ -929,13 +921,12 @@ export async function generateFullPageIndividualHallTicketPdf(
   const photoX = innerX + innerW - photoW - 4.5;
   const photoY = profileY + (profileH - photoH) / 2;
 
-  // Photo box with dashed border
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(130, 120, 110);
-  doc.setLineWidth(0.35);
-  (doc as any).setLineDashPattern([1.2, 1.0], 0);
-  doc.rect(photoX, photoY, photoW, photoH, 'FD');
+  // Photo box with crisp thin solid border matching candidate details card
+  doc.setFillColor(...WHITE);
+  doc.setDrawColor(...THIN_BORDER);
+  doc.setLineWidth(0.25);
   (doc as any).setLineDashPattern([], 0);
+  doc.roundedRect(photoX, photoY, photoW, photoH, 1.2, 1.2, 'FD');
 
   let photoRendered = false;
   const resolvedPhoto = await resolvePdfImageSource(student.photoUrl);
@@ -953,18 +944,18 @@ export async function generateFullPageIndividualHallTicketPdf(
     const pCy = photoY + photoH / 2;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.2);
-    doc.setTextColor(...MAROON);
+    doc.setTextColor(...MUTED_TEXT);
     doc.text('AFFIX RECENT', pCx, pCy - 4.5, { align: 'center' });
     doc.text('PASSPORT', pCx, pCy - 0.5, { align: 'center' });
     doc.text('PHOTO', pCx, pCy + 3.5, { align: 'center' });
     doc.text('& ATTEST', pCx, pCy + 7.5, { align: 'center' });
   }
 
-  // Metadata rows inside left side of profile card (compact, crisp spacing)
+  // Metadata rows inside left side of profile card (4 balanced rows, thin solid dividers)
   const gridX = innerX + 5;
   const gridW = photoX - gridX - 5; // ~126.5mm
   const col2X = gridX + 64;
-  const rowStep = 9.8;
+  const rowStep = 11.4;
 
   const drawField = (label: string, value: string, x: number, y: number, maxW: number) => {
     doc.setFont('helvetica', 'bold');
@@ -979,44 +970,32 @@ export async function generateFullPageIndividualHallTicketPdf(
   };
 
   const drawDashedDivider = (y: number) => {
-    doc.setDrawColor(...BORDER_TAN);
+    doc.setDrawColor(...THIN_BORDER);
     doc.setLineWidth(0.25);
-    (doc as any).setLineDashPattern([1.0, 1.0], 0);
-    doc.line(gridX, y, gridX + gridW, y);
     (doc as any).setLineDashPattern([], 0);
+    doc.line(gridX, y, gridX + gridW, y);
   };
 
-  let fy = profileY + 5.6;
+  let fy = profileY + 7.2;
   drawField('CANDIDATE NAME', (student.name || 'NA').toUpperCase(), gridX, fy, gridW);
-  drawDashedDivider(fy + 5.6);
+  drawDashedDivider(fy + 6.4);
 
   fy += rowStep;
   drawField('REGISTER NO', student.registerNumber || 'NA', gridX, fy, 59);
   drawField('SATS ID', student.satsNumber || 'NA', col2X, fy, gridW - 64);
-  drawDashedDivider(fy + 5.6);
+  drawDashedDivider(fy + 6.4);
 
   fy += rowStep;
   drawField("FATHER'S NAME", (student.fatherName || 'NA').toUpperCase(), gridX, fy, 59);
   drawField('CLASS / STREAM', `${student.className || 'NA'} • ${student.stream || 'NA'}`, col2X, fy, gridW - 64);
-  drawDashedDivider(fy + 5.6);
+  drawDashedDivider(fy + 6.4);
 
   fy += rowStep;
   drawField('COMBINATION', formatShortCombination(student.combination || 'NA'), gridX, fy, 59);
-  drawField('LANGUAGE', student.language || 'NA', col2X, fy, gridW - 64);
-  drawDashedDivider(fy + 5.6);
+  drawField('GENDER', student.gender || 'NA', col2X, fy, gridW - 64);
 
-  fy += rowStep;
-  drawField('GENDER', student.gender || 'NA', gridX, fy, 59);
-  drawField('DATE OF BIRTH', formatDobToDDMMYYYY(student.dob, '—'), col2X, fy, gridW - 64);
-
-  // 3. Schedule of Examinations Section
-  const schedTitleY = profileY + profileH + 5.8;
-  doc.setFillColor(...MAROON);
-  doc.rect(innerX, schedTitleY - 3.4, 0.9, 4.4, 'F');
-  doc.setFont('times', 'bold');
-  doc.setFontSize(10.0);
-  doc.setTextColor(...MAROON);
-  doc.text('SCHEDULE OF EXAMINATIONS', innerX + 2.5, schedTitleY);
+  // 3. Examination Schedule Table (compact gap directly below candidate details card)
+  const tableStartY = profileY + profileH + 5.0;
 
   // Footer & Instructions vertical anchors
   const footerSigY = outerY + outerH - 13.0;
@@ -1032,7 +1011,6 @@ export async function generateFullPageIndividualHallTicketPdf(
   const maxInstBoxY = footerSigY - 12.0 - instBoxH;
 
   const schedule = getStudentTimetableSchedule(student, timetable);
-  const tableStartY = schedTitleY + 2.8;
   const availableTableH = Math.max(55, maxInstBoxY - 4.5 - tableStartY);
   const rowCount = Math.max(1, schedule.length);
   const headH = 10.0;
@@ -1058,7 +1036,7 @@ export async function generateFullPageIndividualHallTicketPdf(
     tableWidth: innerW,
     pageBreak: 'avoid',
     headStyles: {
-      fillColor: MAROON,
+      fillColor: DARK_BLUE,
       textColor: [255, 255, 255],
       fontSize: 8.0,
       fontStyle: 'bold',
@@ -1075,40 +1053,38 @@ export async function generateFullPageIndividualHallTicketPdf(
       minCellHeight: targetRowH,
     },
     alternateRowStyles: {
-      fillColor: CREAM,
+      fillColor: WHITE,
     },
     columnStyles: {
-      0: { halign: 'center', fontStyle: 'bold', cellWidth: 8 },
-      1: { halign: 'center', fontStyle: 'bold', cellWidth: 22 },
-      2: { halign: 'center', cellWidth: 19 },
-      3: { fontStyle: 'bold', cellWidth: 38 },
-      4: { halign: 'center', cellWidth: 33 },
-      5: { halign: 'center', fontStyle: 'bold', fontSize: 8.2, cellWidth: 26 },
-      6: { halign: 'center', cellWidth: 30 },
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 6.5 },
+      1: { halign: 'center', fontStyle: 'bold', fontSize: 8.3, cellWidth: 19.5 },
+      2: { halign: 'left', fontSize: 8.2, cellWidth: 21.5, cellPadding: { top: cellPadY, right: 1.0, bottom: cellPadY, left: 1.5 } },
+      3: { fontStyle: 'bold', fontSize: 8.1, cellWidth: 44, cellPadding: { top: cellPadY, right: 1.2, bottom: cellPadY, left: 1.6 } },
+      4: { halign: 'left', fontSize: 8.0, cellWidth: 35, cellPadding: { top: cellPadY, right: 1.0, bottom: cellPadY, left: 1.5 } },
+      5: { halign: 'center', fontStyle: 'bold', fontSize: 8.1, cellWidth: 23.5 },
+      6: { halign: 'center', cellWidth: 26 },
     },
     styles: {
-      lineColor: BORDER_TAN,
-      lineWidth: 0.3,
+      lineColor: THIN_BORDER,
+      lineWidth: 0.25,
     },
     margin: { left: innerX, right: pageWidth - (innerX + innerW) },
   });
 
-  // 4. Important Instructions to Candidate Box (compact height directly below schedule, bounded above footer)
+  // 4. Important Instructions to Candidate Box (clean white, thin border)
   const finalTableY = (doc as any).lastAutoTable.finalY || tableStartY + 72;
   const actualInstY = Math.min(maxInstBoxY, finalTableY + 5.0);
   const actualInstH = Math.min(instBoxH + 2.0, Math.max(24, footerSigY - 10.5 - actualInstY));
 
-  doc.setFillColor(...CREAM);
-  doc.setDrawColor(...BORDER_TAN);
-  doc.setLineWidth(0.35);
+  doc.setFillColor(...WHITE);
+  doc.setDrawColor(...THIN_BORDER);
+  doc.setLineWidth(0.25);
   doc.roundedRect(innerX, actualInstY, innerW, actualInstH, 1.2, 1.2, 'FD');
 
-  doc.setFillColor(...GOLD);
-  doc.rect(innerX + 3.5, actualInstY + 3.2, 0.9, 4.2, 'F');
   doc.setFont('times', 'bold');
   doc.setFontSize(8.8);
-  doc.setTextColor(...MAROON);
-  doc.text('IMPORTANT INSTRUCTIONS TO CANDIDATE:', innerX + 6.0, actualInstY + 6.3);
+  doc.setTextColor(...DARK_TEXT);
+  doc.text('IMPORTANT INSTRUCTIONS TO CANDIDATE:', innerX + 4.5, actualInstY + 6.3);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.2);

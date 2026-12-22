@@ -1245,7 +1245,7 @@ export function HallTicketGeneratorView({
                   {institutionName}
                 </div>
                 <div className="inline-block bg-black text-white px-4 py-0.5 rounded-full font-black text-xs uppercase tracking-widest">
-                  HALL TICKET / ADMIT CARD
+                  ADMISSION TICKET
                 </div>
                 <div className="text-xs font-bold text-black uppercase pt-0.5">
                   {examDisplayName}
@@ -1284,19 +1284,9 @@ export function HallTicketGeneratorView({
                   <div className="font-semibold text-black truncate">{previewStudent.gender?.trim() || 'NA'}</div>
                 </div>
 
-                <div>
+                <div className="col-span-2 sm:col-span-3">
                   <div className="text-[9px] font-bold uppercase text-neutral-600">Combination</div>
                   <div className="font-bold text-black truncate">{formatShortCombination(previewStudent.combination)}</div>
-                </div>
-
-                <div>
-                  <div className="text-[9px] font-bold uppercase text-neutral-600">Language</div>
-                  <div className="font-semibold text-black truncate">{previewStudent.language?.trim() || 'NA'}</div>
-                </div>
-
-                <div>
-                  <div className="text-[9px] font-bold uppercase text-neutral-600">Date of Birth</div>
-                  <div className="font-semibold text-black truncate">{formatDobToDDMMYYYY(previewStudent.dob, '—')}</div>
                 </div>
               </div>
 
@@ -1304,10 +1294,7 @@ export function HallTicketGeneratorView({
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
                 {/* Left Panel: Schedule + Instructions */}
                 <div className="md:col-span-9 flex flex-col justify-between space-y-2.5">
-                  <div className="space-y-1.5 flex-1 flex flex-col">
-                    <div className="text-[11px] font-black uppercase tracking-wider text-black">
-                      Schedule of Examinations
-                    </div>
+                  <div className="flex-1 flex flex-col">
                     <div className="border border-neutral-400 rounded-lg overflow-hidden flex-1">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-neutral-100 text-black font-bold border-b border-neutral-400 text-[10px] uppercase">
@@ -1376,7 +1363,7 @@ export function HallTicketGeneratorView({
                 {/* Right Panel: Photo + Candidate's Signature (top), wide gap, Principal (bottom) */}
                 <div className="md:col-span-3 flex flex-col justify-between border border-neutral-400 rounded-lg p-3 bg-white text-center">
                   <div className="space-y-6">
-                    <div className="flex flex-col items-center justify-center border-2 border-dashed border-neutral-400 rounded p-2 bg-white min-h-[125px]">
+                    <div className="flex flex-col items-center justify-center border border-slate-400 rounded p-2 bg-white min-h-[125px]">
                       {isValidStudentPhotoUrl(previewStudent.photoUrl) ? (
                         <img
                           src={withCacheBuster(previewStudent.photoUrl!, previewStudent.photoUpdatedAt || previewStudent.updatedAt)}
