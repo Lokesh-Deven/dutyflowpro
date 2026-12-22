@@ -252,11 +252,27 @@ export function withCacheBuster(url: string, version?: string | number): string 
 }
 
 function normalizeProfileDates(profiles: StudentMasterProfile[]): StudentMasterProfile[] {
-  return profiles.map((p) => ({
-    ...p,
-    dob: normalizeDobToISO(p.dob) || undefined,
-    photoUrl: normalizeStudentPhotoUrl(p.photoUrl),
-  }));
+  const usedIds = new Set<string>();
+  return profiles.map((p, idx) => {
+    let uniqueId = p.id || `std-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 8)}`;
+    if (usedIds.has(uniqueId)) {
+      const regSuffix = (p.registerNumber || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || String(idx);
+      let candidate = `${uniqueId}-${regSuffix}`;
+      let counter = 2;
+      while (usedIds.has(candidate)) {
+        candidate = `${uniqueId}-${regSuffix}-${counter++}`;
+      }
+      uniqueId = candidate;
+    }
+    usedIds.add(uniqueId);
+
+    return {
+      ...p,
+      id: uniqueId,
+      dob: normalizeDobToISO(p.dob) || undefined,
+      photoUrl: normalizeStudentPhotoUrl(p.photoUrl),
+    };
+  });
 }
 
 /**
@@ -498,7 +514,7 @@ export async function upsertStudentProfile(
     updatedList = [
       {
         ...profile,
-        id: profile.id || `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        id: profile.id || `std-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`,
         createdAt: now,
         updatedAt: now,
       },
@@ -1172,7 +1188,7 @@ export async function parseStudentDirectoryExcel(file: File): Promise<BulkUpload
       : undefined;
 
     validProfiles.push({
-      id: `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: `std-${rawReg.replace(/[^A-Z0-9_-]/g, '')}-${Date.now()}-${r}-${Math.random().toString(36).substring(2, 8)}`,
       name: rawName,
       registerNumber: rawReg,
       satsNumber: satsNumber || undefined,

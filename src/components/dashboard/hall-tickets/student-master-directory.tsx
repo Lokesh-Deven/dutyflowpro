@@ -258,7 +258,7 @@ export function StudentMasterDirectory({
     }
 
     const payload: StudentMasterProfile = {
-      id: editingStudent.id || `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: editingStudent.id || `std-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`,
       name: editingStudent.name.trim(),
       registerNumber: editingStudent.registerNumber.trim().toUpperCase(),
       satsNumber: editingStudent.satsNumber?.trim() || undefined,
