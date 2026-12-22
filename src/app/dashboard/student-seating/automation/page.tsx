@@ -297,6 +297,12 @@ export default function StudentSeatingAutomationPage() {
     );
   }, [sessionCandidates, selectedExam, selectedDate]);
 
+  // Session Sync Status rows strictly filtered to the currently selected examination
+  const filteredStatusSessions = useMemo(() => {
+    if (!selectedExam) return [];
+    return sessionCandidates.filter((c) => c.examName === selectedExam);
+  }, [sessionCandidates, selectedExam]);
+
   // Keep selectedSessionKey valid
   useEffect(() => {
     if (
@@ -657,9 +663,16 @@ export default function StudentSeatingAutomationPage() {
               Session Sync Status
             </h2>
             <p className="text-xs text-slate-400">
-              Overview of all scheduled Exam + Date + Session combinations. Click any row to load it above.
+              {selectedExam
+                ? `Showing sessions for ${selectedExam}. Click any row to load it above.`
+                : 'Select an examination above to view its session sync status.'}
             </p>
           </div>
+          {selectedExam && (
+            <Badge className="bg-indigo-500/20 text-indigo-200 border border-indigo-500/30 text-[11px] font-bold shrink-0">
+              {filteredStatusSessions.length} {filteredStatusSessions.length === 1 ? 'Session' : 'Sessions'}
+            </Badge>
+          )}
         </div>
 
         {isLoadingSync ? (
@@ -667,6 +680,14 @@ export default function StudentSeatingAutomationPage() {
         ) : sessionCandidates.length === 0 ? (
           <div className="py-10 text-center rounded-xl border border-dashed border-slate-800 text-slate-400 text-sm">
             No examination sessions found yet. Create an Examination Timetable or Seating Allocation first.
+          </div>
+        ) : !selectedExam ? (
+          <div className="py-10 text-center rounded-xl border border-dashed border-slate-800 text-slate-400 text-sm">
+            Select an examination above to view its session sync status.
+          </div>
+        ) : filteredStatusSessions.length === 0 ? (
+          <div className="py-10 text-center rounded-xl border border-dashed border-slate-800 text-slate-400 text-sm">
+            No sessions found for &ldquo;{selectedExam}&rdquo;.
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-slate-800">
@@ -682,7 +703,7 @@ export default function StudentSeatingAutomationPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80 bg-slate-900/60">
-                {sessionCandidates.map((cand) => {
+                {filteredStatusSessions.map((cand) => {
                   const synced = syncedMap[cand.key];
                   const isSelected = cand.key === selectedSessionKey;
                   return (
