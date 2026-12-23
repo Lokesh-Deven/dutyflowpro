@@ -316,6 +316,23 @@ export async function syncStudentPortalFromCloud(
   examinations: StudentExaminationDetail[];
   calendarSchedules: any[];
   publishedHallTicket?: any | null;
+  seatingRooms?: {
+    roomNo: string;
+    leftBenches: number;
+    middleBenches: number;
+    rightBenches: number;
+    totalBenches?: number;
+  }[];
+  masterProfile?: {
+    registerNumber?: string;
+    name?: string;
+    className?: string;
+    stream?: string;
+    combination?: string;
+    language?: string;
+    photoUrl?: string | null;
+    photoUpdatedAt?: string | null;
+  } | null;
   institutionId?: string;
   institutionCode?: string;
   institutionName?: string;
@@ -383,6 +400,8 @@ export async function syncStudentPortalFromCloud(
           examinations: json.examinations || [],
           calendarSchedules: json.calendarSchedules || [],
           publishedHallTicket: json.publishedHallTicket || null,
+          seatingRooms: Array.isArray(json.seatingRooms) ? json.seatingRooms : [],
+          masterProfile: json.masterProfile || null,
           institutionId: json.institutionId,
           institutionCode: json.institutionCode,
           institutionName: json.institutionName,
@@ -600,6 +619,22 @@ export async function changeStudentPin(
   };
 
   saveStoredPins(storedPins);
+
+  // Persist securely to Supabase Postgres so PIN works across devices
+  try {
+    await fetch('/api/student-portal/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save-student-pin',
+        institutionCode: effectiveCode,
+        institutionId: effectiveInstId,
+        registerNumber: cleanRegNo,
+        pinRecord: storedPins[pinKey],
+      }),
+    });
+  } catch (_) {}
+
   return { success: true };
 }
 
@@ -765,9 +800,9 @@ export function getStudentExaminations(
               const isPast = Boolean(examDate && examDate < todayStr && !isToday);
               const benchLabel = `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`;
 
-              const isSessionSynced = Boolean(
-                findSyncedSessionForExamDate(examName, examDate, timeSlot, effectiveInstId)
-              );
+              const syncedSession = findSyncedSessionForExamDate(examName, examDate, timeSlot, effectiveInstId);
+              const normRoll = normalizeStudentRoll(sStudent.rollNo || target).replace(/[-_.]/g, '');
+              const syncedSeat = syncedSession?.studentSeats?.[normRoll];
 
               results.push({
                 id: `exam-${alloc.id}-${roomPlan.roomId || roomPlan.roomNo}-${bench.benchNumber}-${seat.position}`,
@@ -786,17 +821,17 @@ export function getStudentExaminations(
                 section: sStudent.section || 'A',
                 studentName: sStudent.name,
                 registerNumber: sStudent.rollNo || target,
-                roomNo: isSessionSynced ? String(roomPlan.roomNo) : '—',
-                roomId: isSessionSynced ? roomPlan.roomId : undefined,
-                benchNumber: isSessionSynced ? benchLabel : '—',
-                benchSide: isSessionSynced ? bench.side : undefined,
-                position: isSessionSynced ? formatPosition(seat.position) : 'Unassigned',
+                roomNo: syncedSeat?.roomNo || String(roomPlan.roomNo),
+                roomId: roomPlan.roomId,
+                benchNumber: syncedSeat?.benchNumber || benchLabel,
+                benchSide: syncedSeat?.benchSide || bench.side,
+                position: (syncedSeat?.position || formatPosition(seat.position)) as any,
                 positionSlot: seat.position,
                 rowLabel: undefined,
                 isToday,
                 isUpcoming,
                 isPast,
-                status: isSessionSynced ? 'Confirmed' : 'Pending Allocation',
+                status: 'Confirmed',
               });
             }
           }

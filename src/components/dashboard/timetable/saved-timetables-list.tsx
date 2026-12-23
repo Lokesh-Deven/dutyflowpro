@@ -185,7 +185,7 @@ export function SavedTimetablesList({
                       type="button"
                       size="sm"
                       onClick={() => onDeactivateTimetable?.(item)}
-                      className="w-full h-9 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50 gap-2 rounded-xl shadow-md cursor-pointer transition-all active:scale-[0.98]"
+                      className="w-full h-9 text-xs font-bold text-white bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534] ring-2 ring-[#166534]/50 gap-2 rounded-xl shadow-md cursor-pointer transition-all active:scale-[0.98]"
                       title="Deactivate this examination across all modules"
                     >
                       <PauseCircle className="w-4 h-4" />
@@ -201,7 +201,7 @@ export function SavedTimetablesList({
                       }}
                       className={`w-full h-9 text-xs font-bold text-white gap-2 rounded-xl shadow-sm cursor-pointer transition-all active:scale-[0.98] ${
                         clickedBtnKey === `activate-${item.id}`
-                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50 shadow-md'
+                          ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534] ring-2 ring-[#166534]/50 shadow-md'
                           : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
                       }`}
                       title="Activate this examination across Seating Allocation, Attendance, and Portals"
@@ -223,7 +223,7 @@ export function SavedTimetablesList({
                       }}
                       className={`h-8 text-xs px-3 font-bold text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
                         clickedBtnKey === `open-${item.id}`
-                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                          ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534] ring-2 ring-[#166534]/50'
                           : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
                       }`}
                       title="Open in editor"
@@ -238,7 +238,7 @@ export function SavedTimetablesList({
                       }}
                       className={`h-8 w-8 p-0 text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
                         clickedBtnKey === `preview-${item.id}`
-                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                          ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534] ring-2 ring-[#166534]/50'
                           : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
                       }`}
                       title="Preview Timetable"
@@ -253,7 +253,7 @@ export function SavedTimetablesList({
                       }}
                       className={`h-8 w-8 p-0 text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
                         clickedBtnKey === `pdf-${item.id}`
-                          ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                          ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534] ring-2 ring-[#166534]/50'
                           : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
                       }`}
                       title="Download PDF"
@@ -269,7 +269,7 @@ export function SavedTimetablesList({
                         }}
                         className={`h-8 w-8 p-0 text-white rounded-lg cursor-pointer transition-all active:scale-[0.98] ${
                           item.isPublished || clickedBtnKey === `publish-${item.id}`
-                            ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/50'
+                            ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534] ring-2 ring-[#166534]/50'
                             : 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700'
                         }`}
                         title={item.isPublished ? "Update on Student Portal" : "Publish on Student Portal"}

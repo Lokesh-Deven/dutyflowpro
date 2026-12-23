@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { ExaminationTimetable, PublishedTimetableRecord } from '@/lib/examination-timetable-types';
 
@@ -10,6 +11,28 @@ const NO_CACHE_HEADERS = {
   'Pragma': 'no-cache',
   'Expires': '0',
 };
+
+function getServerDb() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && serviceKey) {
+    return createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabase;
+}
+
+function buildCodeVariants(rawCode: string): string[] {
+  const clean = rawCode.trim();
+  if (!clean) return [];
+  const variants = new Set<string>([clean]);
+  if (/^\d+$/.test(clean)) {
+    variants.add(clean.padStart(3, '0'));
+    variants.add(String(parseInt(clean, 10)));
+  }
+  return Array.from(variants);
+}
 
 function computeDateRange(rows: any[]): string {
   if (!Array.isArray(rows) || rows.length === 0) return 'No dates scheduled';
@@ -31,14 +54,25 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, timetables: [] }, { headers: NO_CACHE_HEADERS });
     }
 
-    let query = supabase.from('published_timetables').select('*');
+    const db = getServerDb();
+    let query = db.from('published_timetables').select('*');
 
-    if (institutionId && institutionCode) {
-      query = query.or(`institution_id.eq.${institutionId},institution_code.eq.${institutionCode}`);
-    } else if (institutionId) {
-      query = query.eq('institution_id', institutionId);
-    } else if (institutionCode) {
-      query = query.eq('institution_code', institutionCode);
+    const orParts: string[] = [];
+    if (institutionId) {
+      orParts.push(`institution_id.eq.${institutionId}`);
+    }
+    for (const codeVariant of buildCodeVariants(institutionCode)) {
+      orParts.push(`institution_code.eq.${codeVariant}`);
+    }
+
+    if (orParts.length === 1) {
+      if (institutionId) {
+        query = query.eq('institution_id', institutionId);
+      } else {
+        query = query.eq('institution_code', buildCodeVariants(institutionCode)[0]);
+      }
+    } else if (orParts.length > 1) {
+      query = query.or(orParts.join(','));
     }
 
     query = query.order('published_at', { ascending: false });
@@ -70,6 +104,7 @@ export async function GET(req: NextRequest) {
         institutionName: row.institution_name,
         examinationName: row.examination_name,
         timetable: tt,
+        isActive: tt?.isActive !== false,
         dateRange: computeDateRange(rows),
         totalDays,
         totalSubjects,
@@ -94,7 +129,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const timetable: ExaminationTimetable = body.timetable;
     const institutionId = (body.institutionId || '').trim();
-    const institutionCode = (body.institutionCode || '').trim();
+    const rawCode = (body.institutionCode || '').trim();
+    const institutionCode = rawCode && /^\d+$/.test(rawCode) ? rawCode.padStart(3, '0') : rawCode;
     const institutionName = (body.institutionName || timetable?.institutionName || 'Institution').trim();
 
     if (!timetable || !timetable.id || !institutionId) {
@@ -108,6 +144,7 @@ export async function POST(req: NextRequest) {
     const publishedTimetable: ExaminationTimetable = {
       ...timetable,
       isPublished: true,
+      isActive: timetable.isActive !== false,
       publishedAt: now,
       updatedAt: now,
     };
@@ -123,15 +160,16 @@ export async function POST(req: NextRequest) {
       updated_at: now,
     };
 
-    const { data, error } = await supabase
+    const db = getServerDb();
+    const { error } = await db
       .from('published_timetables')
       .upsert(payload, { onConflict: 'id' });
 
     if (error) {
-      console.warn('Supabase published_timetables upsert note:', error.message);
+      console.error('Supabase published_timetables upsert error:', error.message);
       return NextResponse.json(
-        { success: true, timetable: publishedTimetable, warning: error.message },
-        { headers: NO_CACHE_HEADERS }
+        { success: false, error: error.message, timetable: publishedTimetable },
+        { status: 500, headers: NO_CACHE_HEADERS }
       );
     }
 
@@ -161,7 +199,8 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    let query = supabase.from('published_timetables').delete().eq('id', id);
+    const db = getServerDb();
+    let query = db.from('published_timetables').delete().eq('id', id);
     if (institutionId) {
       query = query.eq('institution_id', institutionId);
     }
@@ -180,4 +219,3 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
-

@@ -1043,23 +1043,23 @@ export async function publishTimetableToStudentPortal(
     saveLocalPublishedTimetables(institutionId, nextList);
 
     // 4. Send to API / Supabase
-    try {
-      const res = await fetch('/api/published-timetables', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          timetable: updated,
-          institutionId,
-          institutionCode,
-          institutionName: updated.institutionName,
-        }),
-      });
+    const res = await fetch('/api/published-timetables', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        timetable: updated,
+        institutionId,
+        institutionCode,
+        institutionName: updated.institutionName,
+      }),
+    });
 
-      if (!res.ok) {
-        console.warn('Notice: API timetable publish returned non-ok, local published copy preserved');
-      }
-    } catch (apiErr) {
-      console.warn('Notice: Network request for published timetable failed, local copy preserved:', apiErr);
+    const json = await res.json().catch(() => null);
+    if (!res.ok || (json && json.success === false)) {
+      return {
+        success: false,
+        error: json?.error || `Failed to publish timetable to Supabase (HTTP ${res.status}).`,
+      };
     }
 
     return { success: true, updatedTimetable: updated };

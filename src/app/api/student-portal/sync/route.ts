@@ -3,10 +3,12 @@ import { createClient } from '@supabase/supabase-js';
 import {
   buildSessionSyncKey,
   doSessionTimingsMatch,
-  formatDateDDMMYYYY,
+  formatDateISO,
+  normalizeRollKey,
   SyncedHallTicketSessionRecord,
 } from '@/lib/hall-ticket-room-sync-service';
 import { supabase } from '@/lib/supabase';
+import { normalizeStudentPhotoUrl, withCacheBuster } from '@/lib/student-master-service';
 import { StudentExaminationDetail } from '@/lib/student-portal-types';
 import { StudentRecord, StudentSubject, SeatingAllocationRecord } from '@/lib/student-seating-types';
 import {
@@ -25,6 +27,28 @@ const NO_CACHE_HEADERS = {
   'Pragma': 'no-cache',
   'Expires': '0',
 };
+
+function getServerDb() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && serviceKey) {
+    return createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabase;
+}
+
+function buildCodeVariants(rawCode: string): string[] {
+  const clean = rawCode.trim();
+  if (!clean) return [];
+  const variants = new Set<string>([clean]);
+  if (/^\d+$/.test(clean)) {
+    variants.add(clean.padStart(3, '0'));
+    variants.add(String(parseInt(clean, 10)));
+  }
+  return Array.from(variants);
+}
 
 function formatExamDate(dateStr: string): { formatted: string; day: string } {
   if (!dateStr) return { formatted: 'Date TBA', day: '' };
@@ -280,7 +304,8 @@ export async function GET(req: NextRequest) {
       try {
         const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
         if (isUUID) {
-          const { data: allotmentsData } = await supabase
+          const db = getServerDb();
+          const { data: allotmentsData } = await db
             .from('saved_allotments')
             .select('*')
             .eq('user_id', institutionId)
@@ -328,17 +353,22 @@ export async function GET(req: NextRequest) {
     // Step 2.5: Always fetch published examination timetables for this institution
     if (institutionId || resolvedCode) {
       try {
-        let query = supabase
+        const db = getServerDb();
+        let query = db
           .from('published_timetables')
           .select('*')
           .order('published_at', { ascending: false });
 
-        if (institutionId && resolvedCode) {
-          query = query.or(`institution_id.eq.${institutionId},institution_code.eq.${resolvedCode}`);
-        } else if (institutionId) {
-          query = query.eq('institution_id', institutionId);
-        } else if (resolvedCode) {
-          query = query.eq('institution_code', resolvedCode);
+        const orParts: string[] = [];
+        if (institutionId) orParts.push(`institution_id.eq.${institutionId}`);
+        for (const cv of buildCodeVariants(resolvedCode)) {
+          orParts.push(`institution_code.eq.${cv}`);
+        }
+        if (orParts.length === 1) {
+          if (institutionId) query = query.eq('institution_id', institutionId);
+          else query = query.eq('institution_code', buildCodeVariants(resolvedCode)[0]);
+        } else if (orParts.length > 1) {
+          query = query.or(orParts.join(','));
         }
 
         const { data: ptData } = await query;
@@ -350,6 +380,7 @@ export async function GET(req: NextRequest) {
             institutionName: row.institution_name,
             examinationName: row.examination_name,
             timetable: row.timetable_data,
+            isActive: row.timetable_data?.isActive !== false,
             publishedAt: row.published_at,
             updatedAt: row.updated_at,
           }));
@@ -444,7 +475,8 @@ export async function GET(req: NextRequest) {
         if (matchedStudent && matchedSubject) break;
       }
 
-      // Extract all examination seating records, gating Room No. / Bench by controlled Automation sync
+      // Extract all examination seating records from Published allocations,
+      // matching & enriching with Automation-synced room data using normalized YYYY-MM-DD + roll_no + session timing.
       const rawExaminations = extractStudentExaminations(
         allocations,
         registerNumber,
@@ -452,21 +484,40 @@ export async function GET(req: NextRequest) {
         matchedSubject
       );
       const syncedList = Object.values(hallTicketRoomSync);
+      const normRoll = normalizeRollKey(registerNumber);
+
       studentExaminations = rawExaminations.map((ex) => {
-        const exDate = formatDateDDMMYYYY(ex.date);
-        const isSynced = syncedList.some((s) => {
-          if (exDate && s.dateDDMMYYYY && s.dateDDMMYYYY !== exDate) return false;
+        const exISO = formatDateISO(ex.date);
+        const matchedSync = syncedList.find((s) => {
+          if (ex.examId && s.allocationId && ex.examId === s.allocationId) {
+            return true;
+          }
+          const syncISO = formatDateISO(s.dateISO || s.dateDDMMYYYY);
+          if (exISO && syncISO && syncISO !== exISO) return false;
           return doSessionTimingsMatch(ex.timeSlot, s.sessionLabel);
         });
-        if (isSynced) return ex;
-        return {
-          ...ex,
-          roomNo: '—',
-          benchNumber: '—',
-          benchSide: undefined,
-          position: 'Unassigned',
-          status: 'Pending Allocation',
-        };
+
+        const syncedSeat = matchedSync?.studentSeats?.[normRoll];
+        if (syncedSeat && syncedSeat.roomNo) {
+          return {
+            ...ex,
+            roomNo: syncedSeat.roomNo,
+            benchNumber: syncedSeat.benchNumber || ex.benchNumber,
+            benchSide: syncedSeat.benchSide || ex.benchSide,
+            position: (syncedSeat.position || ex.position) as any,
+            status: 'Confirmed',
+          };
+        }
+
+        // Preserve real Room No. & Bench / Seat from any already-Published Seating Allocation
+        if (ex.roomNo && ex.roomNo !== '—') {
+          return {
+            ...ex,
+            status: 'Confirmed',
+          };
+        }
+
+        return ex;
       });
     }
 
@@ -475,15 +526,79 @@ export async function GET(req: NextRequest) {
       publishedTimetables[0] ||
       null;
 
+    // Helper to extract a storage object path inside `dutyflow-files` from a URL or relative path
+    const extractStoragePath = (raw?: string | null): string | null => {
+      if (!raw || typeof raw !== 'string') return null;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed === '__IDB_SAVED__' || trimmed.startsWith('data:image/')) return null;
+      const pubMatch = trimmed.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/dutyflow-files\/([^?]+)/i);
+      if (pubMatch?.[1]) return decodeURIComponent(pubMatch[1]);
+      if (!trimmed.includes('://') && !trimmed.startsWith('/storage/') && /\.(jpe?g|png|webp|gif)$/i.test(trimmed)) {
+        return trimmed.replace(/^\/+/, '').replace(/^dutyflow-files\//, '');
+      }
+      return null;
+    };
+
+    let mergedPhotoUrl: string | null = null;
+    const rawPhotoCandidate =
+      matchedMasterProfile?.photoUrl ||
+      matchedMasterProfile?.photo_url ||
+      matchedMasterProfile?.passportPhotoUrl ||
+      matchedMasterProfile?.photoPath ||
+      matchedMasterProfile?.photo_path ||
+      null;
+    const profilePhotoUpdatedAt =
+      matchedMasterProfile?.photoUpdatedAt ||
+      matchedMasterProfile?.photo_updated_at ||
+      matchedMasterProfile?.updatedAt ||
+      null;
+
+    if (rawPhotoCandidate) {
+      const storagePath = extractStoragePath(rawPhotoCandidate);
+      const db = getServerDb();
+      if (storagePath) {
+        try {
+          const { data: signedData } = await db.storage
+            .from('dutyflow-files')
+            .createSignedUrl(storagePath, 60 * 60 * 24 * 7);
+          if (signedData?.signedUrl) {
+            mergedPhotoUrl = withCacheBuster(signedData.signedUrl, profilePhotoUpdatedAt || Date.now());
+          }
+        } catch (_) {}
+
+        if (!mergedPhotoUrl) {
+          const { data: pubData } = db.storage.from('dutyflow-files').getPublicUrl(storagePath);
+          if (pubData?.publicUrl) {
+            mergedPhotoUrl = withCacheBuster(pubData.publicUrl, profilePhotoUpdatedAt || Date.now());
+          }
+        }
+      }
+
+      if (!mergedPhotoUrl) {
+        const normalizedProfilePhoto = normalizeStudentPhotoUrl(rawPhotoCandidate);
+        if (normalizedProfilePhoto) {
+          mergedPhotoUrl = withCacheBuster(normalizedProfilePhoto, profilePhotoUpdatedAt || undefined);
+        }
+      }
+    }
+
+    const mergedMasterProfile = matchedMasterProfile
+      ? {
+          ...matchedMasterProfile,
+          photoUrl: mergedPhotoUrl || matchedMasterProfile.photoUrl || null,
+          photoUpdatedAt: profilePhotoUpdatedAt,
+        }
+      : null;
+
     const publishedHallTicket =
-      matchedMasterProfile?.isHallTicketPublished === true
+      mergedMasterProfile?.isHallTicketPublished === true
         ? {
-            profile: matchedMasterProfile,
+            profile: mergedMasterProfile,
             examName:
-              matchedMasterProfile.hallTicketExamName ||
+              mergedMasterProfile.hallTicketExamName ||
               activeTimetableRecord?.examinationName ||
               'Examination',
-            publishedAt: matchedMasterProfile.hallTicketPublishedAt || null,
+            publishedAt: mergedMasterProfile.hallTicketPublishedAt || null,
             timetable: activeTimetableRecord?.timetable || null,
             signatory: (workspace as any)?.signatory || null,
             allocations,
@@ -498,11 +613,73 @@ export async function GET(req: NextRequest) {
         institutionName,
         student: matchedStudent || null,
         subject: matchedSubject || null,
+        masterProfile: mergedMasterProfile
+          ? {
+              registerNumber: mergedMasterProfile.registerNumber,
+              name: mergedMasterProfile.name,
+              className: mergedMasterProfile.className,
+              stream: mergedMasterProfile.stream,
+              combination: mergedMasterProfile.combination,
+              language: mergedMasterProfile.language,
+              photoUrl: mergedPhotoUrl,
+              photoUpdatedAt: profilePhotoUpdatedAt,
+            }
+          : null,
         examinations: studentExaminations,
         calendarSchedules,
         publishedTimetables,
         publishedHallTicket,
         hallTicketRoomSync,
+        seatingRooms: (() => {
+          const roomMap = new Map<string, { roomNo: string; leftBenches: number; middleBenches: number; rightBenches: number; totalBenches: number }>();
+          const normRoomKey = (val: any) => String(val || '').trim().replace(/^room\s+/i, '').toLowerCase();
+
+          const wsRooms = [
+            ...(Array.isArray(workspace?.seatingRooms) ? workspace.seatingRooms : []),
+            ...(Array.isArray(workspace?.rooms) ? workspace.rooms : []),
+          ];
+          for (const r of wsRooms) {
+            if (!r || !r.roomNo) continue;
+            const key = normRoomKey(r.roomNo);
+            const leftBenches = Math.max(0, Number(r.leftBenches ?? r.left_benches ?? 0));
+            const middleBenches = Math.max(0, Number(r.middleBenches ?? r.middle_benches ?? 0));
+            const rightBenches = Math.max(0, Number(r.rightBenches ?? r.right_benches ?? 0));
+            roomMap.set(key, {
+              roomNo: String(r.roomNo).trim(),
+              leftBenches,
+              middleBenches,
+              rightBenches,
+              totalBenches: Number(r.totalBenches ?? (leftBenches + middleBenches + rightBenches)),
+            });
+          }
+
+          // Merge any roomPlans from allocations if not already present in workspace.seatingRooms
+          for (const alloc of allocations) {
+            for (const rp of alloc?.roomPlans || []) {
+              if (!rp || !rp.roomNo) continue;
+              const key = normRoomKey(rp.roomNo);
+              if (roomMap.has(key)) continue;
+              let leftBenches = Math.max(0, Number(rp.leftBenches ?? 0));
+              let middleBenches = Math.max(0, Number(rp.middleBenches ?? 0));
+              let rightBenches = Math.max(0, Number(rp.rightBenches ?? 0));
+              for (const b of rp.benches || []) {
+                const bn = Number(b.benchNumber) || 0;
+                if (b.side === 'LEFT') leftBenches = Math.max(leftBenches, bn);
+                else if (b.side === 'MIDDLE') middleBenches = Math.max(middleBenches, bn);
+                else if (b.side === 'RIGHT') rightBenches = Math.max(rightBenches, bn);
+              }
+              roomMap.set(key, {
+                roomNo: String(rp.roomNo).trim(),
+                leftBenches,
+                middleBenches,
+                rightBenches,
+                totalBenches: leftBenches + middleBenches + rightBenches,
+              });
+            }
+          }
+
+          return Array.from(roomMap.values());
+        })(),
         totalAllocations: allocations.length,
         hasWorkspace: Boolean(workspace),
         timestamp: new Date().toISOString(),
@@ -704,7 +881,65 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Sync Workspace / Student Master Profiles
+    // 6. Secure Student PIN Persistence in Supabase Postgres
+    if (action === 'save-student-pin' && body.pinRecord && body.registerNumber) {
+      const targetInstId = institutionId || body.userId;
+      const cleanRoll = String(body.registerNumber).trim().toUpperCase();
+      if (targetInstId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetInstId)) {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const db = url && serviceKey
+          ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+          : supabase;
+
+        const docId = `dutyflow_student_pins_${targetInstId}`;
+        const { data: existing } = await db
+          .from('saved_allotments')
+          .select('assignments')
+          .eq('id', docId)
+          .maybeSingle();
+
+        const currentPins = (existing?.assignments?.pins && typeof existing.assignments.pins === 'object')
+          ? existing.assignments.pins
+          : {};
+        const now = new Date().toISOString();
+        const updatedPins = {
+          ...currentPins,
+          [cleanRoll]: {
+            ...body.pinRecord,
+            registerNumber: cleanRoll,
+            institutionId: targetInstId,
+            updatedAt: now,
+          },
+        };
+
+        const { error } = await db.from('saved_allotments').upsert({
+          id: docId,
+          user_id: targetInstId,
+          name: 'Student Portal PINs',
+          status: 'Published',
+          invigilators: [],
+          examinations: [],
+          assignments: {
+            _record_type: 'StudentPins',
+            pins: updatedPins,
+            updatedAt: now,
+          },
+          created_at: now,
+          updated_at: now,
+        });
+
+        if (error) {
+          return NextResponse.json(
+            { success: false, error: error.message },
+            { status: 500, headers: NO_CACHE_HEADERS }
+          );
+        }
+      }
+      return NextResponse.json({ success: true, saved: true }, { headers: NO_CACHE_HEADERS });
+    }
+
+    // 7. Sync Workspace / Student Master Profiles
     if (action === 'sync-workspace' && body.workspace) {
       const existingServer = getPublishedDataServer(institutionCode, institutionId);
       const mergedWorkspace = {

@@ -16,15 +16,27 @@ import {
   syncStudentPortalFromCloud,
 } from './student-portal-service';
 import { supabase } from './supabase';
+import { normalizeStudentPhotoUrl } from './student-master-service';
+
+export interface PortalSeatingRoomConfig {
+  roomNo: string;
+  leftBenches: number;
+  middleBenches: number;
+  rightBenches: number;
+  totalBenches?: number;
+}
 
 interface StudentPortalContextType {
   session: StudentSession | null;
   isAuthenticated: boolean;
   examinations: StudentExaminationDetail[];
   publishedHallTicket: any | null;
+  seatingRooms: PortalSeatingRoomConfig[];
   isLoading: boolean;
   isSyncing: boolean;
   lastSyncedAt: string | null;
+  isPinModalOpen: boolean;
+  setIsPinModalOpen: (open: boolean) => void;
   refreshExaminations: () => Promise<void>;
   login: (institutionCode: string, registerNumber: string, pin: string) => Promise<StudentAuthResult>;
   logout: () => void;
@@ -37,9 +49,11 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
   const [session, setSessionState] = useState<StudentSession | null>(null);
   const [examinations, setExaminations] = useState<StudentExaminationDetail[]>([]);
   const [publishedHallTicket, setPublishedHallTicket] = useState<any | null>(null);
+  const [seatingRooms, setSeatingRooms] = useState<PortalSeatingRoomConfig[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const sessionRef = useRef<StudentSession | null>(null);
   const examinationsRef = useRef<StudentExaminationDetail[]>([]);
 
@@ -66,6 +80,9 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
 
       if (res.success) {
         setPublishedHallTicket(res.publishedHallTicket || null);
+        if (Array.isArray(res.seatingRooms)) {
+          setSeatingRooms(res.seatingRooms);
+        }
         if (Array.isArray(res.examinations) && res.examinations.length > 0) {
           setExaminations(res.examinations);
           setLastSyncedAt(new Date().toISOString());
@@ -87,13 +104,50 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
           setLastSyncedAt(new Date().toISOString());
         }
 
-        // Reconcile student profile updates if changed in admin roster
-        if (res.student && (res.student.name !== activeSession.studentName || res.student.section !== activeSession.section)) {
+        // Reconcile student profile & Supabase Storage photo updates if changed in admin roster
+        const rawPhotoUrl =
+          res.masterProfile?.photoUrl ||
+          res.publishedHallTicket?.profile?.photoUrl ||
+          res.publishedHallTicket?.profile?.photo_url ||
+          (res.student as any)?.photoUrl ||
+          (res.student as any)?.photo_url ||
+          '';
+        const normalizedPhoto = rawPhotoUrl ? normalizeStudentPhotoUrl(rawPhotoUrl) : activeSession.photoUrl;
+        const photoUpdatedAt =
+          res.masterProfile?.photoUpdatedAt ||
+          res.publishedHallTicket?.profile?.updatedAt ||
+          activeSession.photoUpdatedAt;
+        const nextName = res.masterProfile?.name || res.student?.name || activeSession.studentName;
+        const nextSection = res.masterProfile?.className || res.student?.section || activeSession.section;
+        const nextCourseStream =
+          res.masterProfile?.stream ||
+          res.subject?.code ||
+          res.subject?.name ||
+          activeSession.courseStream;
+        const nextCombination = res.masterProfile?.combination || activeSession.combination;
+        const nextLanguage = res.masterProfile?.language || activeSession.language;
+        const nextInstName = res.institutionName || activeSession.institutionName;
+
+        if (
+          nextName !== activeSession.studentName ||
+          nextSection !== activeSession.section ||
+          nextCourseStream !== activeSession.courseStream ||
+          normalizedPhoto !== activeSession.photoUrl ||
+          photoUpdatedAt !== activeSession.photoUpdatedAt ||
+          nextCombination !== activeSession.combination ||
+          nextLanguage !== activeSession.language ||
+          nextInstName !== activeSession.institutionName
+        ) {
           const updatedSession: StudentSession = {
             ...activeSession,
-            studentName: res.student.name,
-            section: res.student.section || activeSession.section,
-            courseStream: res.subject?.code || res.subject?.name || activeSession.courseStream,
+            studentName: nextName,
+            section: nextSection,
+            courseStream: nextCourseStream,
+            combination: nextCombination,
+            language: nextLanguage,
+            photoUrl: normalizedPhoto,
+            photoUpdatedAt,
+            institutionName: nextInstName,
           };
           setSessionState(updatedSession);
           setStudentSession(updatedSession);
@@ -262,6 +316,7 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
     setSessionState(null);
     setExaminations([]);
     setPublishedHallTicket(null);
+    setSeatingRooms([]);
   }, []);
 
   const changePin = useCallback(async (currentPin: string, newPin: string) => {
@@ -278,6 +333,9 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
         setExaminations(localExams);
       }
       await syncWithCloud(session);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('dutyflow:student-portal-refreshed'));
+      }
     }
   }, [session, syncWithCloud]);
 
@@ -288,9 +346,12 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
         isAuthenticated: Boolean(session),
         examinations,
         publishedHallTicket,
+        seatingRooms,
         isLoading,
         isSyncing,
         lastSyncedAt,
+        isPinModalOpen,
+        setIsPinModalOpen,
         refreshExaminations,
         login,
         logout,

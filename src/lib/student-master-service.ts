@@ -222,6 +222,15 @@ export function normalizeStudentPhotoUrl(photoUrl?: string | null): string | und
     return trimmed;
   }
 
+  // Handle raw relative bucket object paths (e.g. "student-photos/<instId>/<roll>.jpg")
+  if (!trimmed.includes('://') && /^[a-zA-Z0-9_\-./]+$/.test(trimmed) && /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(trimmed)) {
+    const cleanPath = trimmed.replace(/^\/+/, '');
+    if (cleanPath.startsWith(`${STORAGE_BUCKET}/`)) {
+      return `${baseOrigin}/storage/v1/object/public/${cleanPath}`;
+    }
+    return `${baseOrigin}/storage/v1/object/public/${STORAGE_BUCKET}/${cleanPath}`;
+  }
+
   return undefined;
 }
 

@@ -5,6 +5,10 @@ export interface StudentSession {
   studentName: string;
   section?: string;
   courseStream?: string;
+  combination?: string;
+  language?: string;
+  photoUrl?: string;
+  photoUpdatedAt?: string;
   institutionCode: string; // User-facing 3-digit Code (e.g. '001')
   institutionId: string; // Internal Institution ID (UUID)
   institutionName: string;

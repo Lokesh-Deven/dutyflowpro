@@ -87,6 +87,7 @@ import {
   RotateCcw,
   Sparkles,
   Globe,
+  AlertCircle,
   CheckCircle2,
   Loader2,
   PlayCircle,
@@ -153,7 +154,14 @@ export default function ExaminationTimetablePage() {
   const TIMETABLE_BTN_BASE =
     'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white font-bold text-xs h-9 px-4 gap-2 rounded-xl shadow-sm cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50';
   const TIMETABLE_BTN_ACTIVE =
-    'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white font-bold text-xs h-9 px-4 gap-2 rounded-xl shadow-md ring-2 ring-emerald-400/50 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50';
+    'bg-[#14532D] hover:bg-[#0F3F22] dark:bg-[#14532D] dark:hover:bg-[#0F3F22] border border-[#166534] text-white font-bold text-xs h-9 px-4 gap-2 rounded-xl shadow-md ring-2 ring-[#166534]/50 cursor-pointer transition-all active:scale-[0.98] disabled:opacity-50';
+
+  // Student Portal Update Confirmation Popup State
+  const [portalUpdateModal, setPortalUpdateModal] = useState<{
+    open: boolean;
+    success: boolean;
+    message: string;
+  }>({ open: false, success: true, message: '' });
 
   // Create New Timetable Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -1101,22 +1109,23 @@ export default function ExaminationTimetablePage() {
         setTimetable(result.updatedTimetable);
         setSavedTimetables(getSavedTimetables(userId));
         setHasUnsavedChanges(false);
-        toast({
-          title: "Published on Student Portal",
-          description: `"${target.examinationName}" is now live and accessible to students.`,
+        setPortalUpdateModal({
+          open: true,
+          success: true,
+          message: 'The Student Portal has been updated with the current live timetable.',
         });
       } else {
-        toast({
-          variant: "destructive",
-          title: "Publish Failed",
-          description: result.error || "Failed to publish examination timetable.",
+        setPortalUpdateModal({
+          open: true,
+          success: false,
+          message: result.error || 'Failed to update the Student Portal timetable. Please try again.',
         });
       }
     } catch (err: any) {
-      toast({
-        variant: "destructive",
-        title: "Publish Failed",
-        description: err?.message || "Failed to publish examination timetable.",
+      setPortalUpdateModal({
+        open: true,
+        success: false,
+        message: err?.message || 'Failed to update the Student Portal timetable. Please try again.',
       });
     } finally {
       setIsPublishing(false);
@@ -2127,7 +2136,7 @@ export default function ExaminationTimetablePage() {
               className={cn(
                 "text-xs h-9 font-bold text-white shadow-xs cursor-pointer",
                 confirmModal.type === 'activate'
-                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  ? "bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534]"
                   : "bg-amber-600 hover:bg-amber-700"
               )}
             >
@@ -2136,6 +2145,53 @@ export default function ExaminationTimetablePage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Student Portal Update Confirmation Popup */}
+      <Dialog
+        open={portalUpdateModal.open}
+        onOpenChange={(open) => setPortalUpdateModal((prev) => ({ ...prev, open }))}
+      >
+        <DialogContent className="sm:max-w-md w-[calc(100vw-24px)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl">
+          <DialogHeader>
+            <div className="flex items-center gap-3 mb-1">
+              <div
+                className={cn(
+                  'w-10 h-10 rounded-full flex items-center justify-center shrink-0 border',
+                  portalUpdateModal.success
+                    ? 'bg-[#14532D]/15 text-[#166534] dark:text-emerald-300 border-[#166534]/40'
+                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/40'
+                )}
+              >
+                {portalUpdateModal.success ? (
+                  <CheckCircle2 className="w-5 h-5" />
+                ) : (
+                  <AlertCircle className="w-5 h-5" />
+                )}
+              </div>
+              <DialogTitle className="font-headline text-base font-bold text-slate-900 dark:text-white">
+                {portalUpdateModal.success ? 'Student Portal Updated' : 'Update Failed'}
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-sm text-slate-600 dark:text-slate-300 pt-1 leading-relaxed">
+              {portalUpdateModal.message}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              onClick={() => setPortalUpdateModal((prev) => ({ ...prev, open: false }))}
+              className={cn(
+                'h-9 px-6 text-xs font-bold text-white rounded-xl cursor-pointer',
+                portalUpdateModal.success
+                  ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534]'
+                  : 'bg-rose-600 hover:bg-rose-700'
+              )}
+            >
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Lock Confirmation Alert Dialog */}
       <AlertDialog open={isLockConfirmOpen} onOpenChange={setIsLockConfirmOpen}>

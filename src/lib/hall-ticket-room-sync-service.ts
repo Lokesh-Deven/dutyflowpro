@@ -428,12 +428,13 @@ export function resolveSyncedStudentRoomAllocationParts(
   const entries = Object.values(syncedMap);
   if (entries.length === 0) return null;
 
-  const schedDate = formatDateDDMMYYYY(scheduleItem.date);
+  const schedISO = formatDateISO(scheduleItem.date);
   const normExam = normalizeToken(examName);
 
-  // Filter candidates matching Date + Session Timing
+  // Filter candidates matching normalized YYYY-MM-DD Date + Session Timing
   const dateAndTimingMatches = entries.filter((session) => {
-    if (schedDate && session.dateDDMMYYYY && schedDate !== session.dateDDMMYYYY) {
+    const sessISO = formatDateISO(session.dateISO || session.dateDDMMYYYY);
+    if (schedISO && sessISO && schedISO !== sessISO) {
       return false;
     }
     return doSessionTimingsMatch(scheduleItem.timing, session.sessionLabel);
@@ -473,11 +474,12 @@ export function findSyncedSessionForExamDate(
   institutionId?: string
 ): SyncedHallTicketSessionRecord | null {
   const syncedMap = getSyncedHallTicketSessions(institutionId);
-  const targetDate = formatDateDDMMYYYY(dateVal);
+  const targetISO = formatDateISO(dateVal);
   const targetExam = normalizeToken(examName);
 
   const candidates = Object.values(syncedMap).filter((session) => {
-    if (targetDate && session.dateDDMMYYYY !== targetDate) return false;
+    const sessISO = formatDateISO(session.dateISO || session.dateDDMMYYYY);
+    if (targetISO && sessISO && sessISO !== targetISO) return false;
     if (sessionTiming && !doSessionTimingsMatch(sessionTiming, session.sessionLabel)) return false;
     return true;
   });
