@@ -430,7 +430,7 @@ export async function authenticateStudent(
   registerNumber: string,
   pin: string
 ): Promise<StudentAuthResult> {
-  const cleanCode = (institutionCode || '').trim();
+  const cleanCode = (institutionCode || '001').trim();
   const cleanRegNo = (registerNumber || '').trim().toUpperCase();
   const cleanPin = (pin || '').trim();
 
@@ -444,7 +444,54 @@ export async function authenticateStudent(
     return { success: false, error: 'Please enter your password / PIN.' };
   }
 
-  // 1. Resolve and verify Institution Code
+  // 1. Primary path: Server-side API route (uses SUPABASE_SERVICE_ROLE_KEY, immune to mobile/anon RLS issues)
+  try {
+    const apiRes = await fetch('/api/student-portal/login', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      },
+      body: JSON.stringify({
+        institutionCode: cleanCode,
+        registerNumber: cleanRegNo,
+        pin: cleanPin,
+      }),
+    });
+
+    const apiJson = await apiRes.json().catch(() => null);
+    if (apiJson) {
+      if (apiRes.ok && apiJson.success && apiJson.session) {
+        setStudentSession(apiJson.session);
+        const exams = apiJson.syncData?.examinations || [];
+        if (Array.isArray(exams) && exams.length > 0 && typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(
+              `dutyflow_${apiJson.session.institutionId}_student_exams_${cleanRegNo}`,
+              JSON.stringify(exams)
+            );
+          } catch (_) {}
+        }
+        return {
+          success: true,
+          session: apiJson.session,
+          isFirstTime: Boolean(apiJson.isFirstTime),
+        };
+      }
+      // Return definitive server error (401/404/400) immediately without falling back to stale guest-session
+      if (apiRes.status === 400 || apiRes.status === 401 || apiRes.status === 404) {
+        return {
+          success: false,
+          error: apiJson.error || 'Authentication failed.',
+        };
+      }
+    }
+  } catch (netErr) {
+    console.warn('Server login route unreachable, falling back to local lookup:', netErr);
+  }
+
+  // 2. Fallback: Resolve and verify Institution Code locally
   const institution = await resolveInstitutionByCode(cleanCode);
   if (!institution) {
     return {

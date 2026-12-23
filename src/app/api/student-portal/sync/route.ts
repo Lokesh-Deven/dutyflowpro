@@ -213,8 +213,10 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const rawCode = (searchParams.get('institutionCode') || '').trim();
     const institutionCode = rawCode && rawCode.length <= 3 ? rawCode.padStart(3, '0') : rawCode;
-    const institutionIdParam = (searchParams.get('institutionId') || '').trim();
-    const registerNumber = (searchParams.get('registerNumber') || '').trim();
+    const rawInstId = (searchParams.get('institutionId') || '').trim();
+    const institutionIdParam =
+      rawInstId === 'guest-session' || rawInstId === 'guest' ? '' : rawInstId;
+    const registerNumber = (searchParams.get('registerNumber') || '').trim().toUpperCase();
 
     if (!institutionCode && !institutionIdParam) {
       return NextResponse.json(
@@ -232,9 +234,10 @@ export async function GET(req: NextRequest) {
     let allocations: SeatingAllocationRecord[] = [];
     let hallTicketRoomSync: Record<string, SyncedHallTicketSessionRecord> = {};
 
-    // Step 1: Attempt fast RPC sync
+    // Step 1: Attempt fast RPC sync using service-role DB client
+    const db = getServerDb();
     try {
-      const { data: rpcData, error: rpcErr } = await supabase.rpc('get_student_portal_sync_data', {
+      const { data: rpcData, error: rpcErr } = await db.rpc('get_student_portal_sync_data', {
         p_institution_code: institutionCode || '',
         p_institution_id: institutionIdParam || null,
       });
@@ -269,31 +272,59 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Step 3: Direct institution resolution and cloud database fallback
+    // Step 3: Direct institution resolution and cloud database fallback (service role bypasses anon RLS)
     if (!institutionId && resolvedCode) {
-      const cleanFormatted = resolvedCode.padStart(3, '0');
+      const codeVariants = buildCodeVariants(resolvedCode);
       try {
-        const { data: regData } = await supabase
-          .from('institution_code_registry')
-          .select('institution_id, institution_code, institution_name')
-          .eq('institution_code', cleanFormatted)
-          .maybeSingle();
-
-        if (regData?.institution_id) {
-          institutionId = regData.institution_id;
-          resolvedCode = regData.institution_code;
-          institutionName = regData.institution_name || institutionName;
-        } else {
-          const { data: profData } = await supabase
-            .from('profiles')
-            .select('id, institution_code, institution_name')
-            .eq('institution_code', cleanFormatted)
+        for (const cv of codeVariants) {
+          const { data: regData } = await db
+            .from('institution_code_registry')
+            .select('institution_id, institution_code, institution_name')
+            .eq('institution_code', cv)
             .maybeSingle();
 
-          if (profData?.id) {
-            institutionId = profData.id;
-            resolvedCode = profData.institution_code || cleanFormatted;
-            institutionName = profData.institution_name || institutionName;
+          if (regData?.institution_id) {
+            institutionId = regData.institution_id;
+            resolvedCode = regData.institution_code || cv;
+            institutionName = regData.institution_name || institutionName;
+            break;
+          }
+        }
+
+        if (!institutionId) {
+          for (const cv of codeVariants) {
+            const { data: profData } = await db
+              .from('profiles')
+              .select('id, institution_code, institution_name')
+              .eq('institution_code', cv)
+              .maybeSingle();
+
+            if (profData?.id) {
+              institutionId = profData.id;
+              resolvedCode = profData.institution_code || cv;
+              institutionName = profData.institution_name || institutionName;
+              break;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Ensure real institution name is resolved from profiles if still generic
+    if (institutionId && (!institutionName || institutionName === 'Institution' || institutionName === 'Guest Profile')) {
+      try {
+        const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
+        if (isUUID) {
+          const { data: profRow } = await db
+            .from('profiles')
+            .select('institution_name, institution_code')
+            .eq('id', institutionId)
+            .maybeSingle();
+          if (profRow?.institution_name) {
+            institutionName = profRow.institution_name;
+          }
+          if (profRow?.institution_code && !resolvedCode) {
+            resolvedCode = profRow.institution_code;
           }
         }
       } catch (_) {}

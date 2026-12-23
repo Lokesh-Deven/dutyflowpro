@@ -27,7 +27,9 @@ export function StudentLoginForm() {
   const { toast } = useToast();
   const { login } = useStudentPortal();
 
-  const [institutionCode, setInstitutionCode] = useState(() => searchParams.get('code') || '');
+  const [institutionCode, setInstitutionCode] = useState(
+    () => (searchParams.get('inst') || searchParams.get('code') || '001').replace(/\D/g, '').slice(0, 3) || '001'
+  );
   const [registerNumber, setRegisterNumber] = useState('');
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
@@ -35,11 +37,12 @@ export function StudentLoginForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    const codeParam = searchParams.get('code');
-    if (codeParam && !institutionCode) {
-      setInstitutionCode(codeParam.replace(/\D/g, '').slice(0, 3));
+    const codeParam = searchParams.get('inst') || searchParams.get('code');
+    if (codeParam) {
+      const cleaned = codeParam.replace(/\D/g, '').slice(0, 3);
+      if (cleaned) setInstitutionCode(cleaned);
     }
-  }, [searchParams, institutionCode]);
+  }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,7 +163,7 @@ export function StudentLoginForm() {
                 autoComplete="username"
                 placeholder="e.g. 1A95 or 20261A95"
                 value={registerNumber}
-                onChange={(e) => setRegisterNumber(e.target.value.toUpperCase())}
+                onChange={(e) => setRegisterNumber(e.target.value.replace(/\s+/g, '').toUpperCase())}
                 className="h-11 rounded-xl text-sm font-semibold tracking-wider text-slate-900 dark:text-white placeholder:text-slate-400 bg-slate-50/60 dark:bg-slate-800/50 focus:bg-white dark:focus:bg-slate-800 border-slate-200 dark:border-slate-700 focus-visible:border-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-100 dark:focus-visible:ring-indigo-950 transition-all uppercase"
                 required
               />
