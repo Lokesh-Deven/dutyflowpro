@@ -69,26 +69,64 @@ export async function POST(req: NextRequest) {
 
     const db = getServerDb();
 
-    // 1. Resolve real Institution UUID & Name directly with service role (never anon RLS-blocked)
+    // 1. Resolve real Institution UUID & Name cleanly
+    // Works with SUPABASE_SERVICE_ROLE_KEY AND with anon key via SECURITY DEFINER RPCs
     let institutionId = '';
     let institutionCode = paddedCode;
     let institutionName = '';
 
+    // 1a. Try SECURITY DEFINER RPC resolve_institution_by_code
     for (const cv of codeVariants) {
-      const { data: regData } = await db
-        .from('institution_code_registry')
-        .select('institution_id, institution_code, institution_name')
-        .eq('institution_code', cv)
-        .maybeSingle();
+      try {
+        const { data: rpcInst, error: rpcErr } = await db.rpc('resolve_institution_by_code', {
+          p_code: cv,
+        });
+        if (!rpcErr && rpcInst?.valid && rpcInst?.institution_id) {
+          institutionId = String(rpcInst.institution_id);
+          institutionCode = String(rpcInst.institution_code || paddedCode);
+          institutionName = String(rpcInst.institution_name || '');
+          break;
+        }
+      } catch (_) {}
+    }
 
-      if (regData?.institution_id) {
-        institutionId = String(regData.institution_id);
-        institutionCode = String(regData.institution_code || paddedCode);
-        institutionName = String(regData.institution_name || '');
-        break;
+    // 1b. Try SECURITY DEFINER RPC get_student_portal_sync_data
+    if (!institutionId) {
+      for (const cv of codeVariants) {
+        try {
+          const { data: syncRpc, error: syncRpcErr } = await db.rpc('get_student_portal_sync_data', {
+            p_institution_code: cv,
+            p_institution_id: null,
+          });
+          if (!syncRpcErr && syncRpc?.success && syncRpc?.institutionId) {
+            institutionId = String(syncRpc.institutionId);
+            institutionCode = String(syncRpc.institutionCode || paddedCode);
+            institutionName = String(syncRpc.institutionName || '');
+            break;
+          }
+        } catch (_) {}
       }
     }
 
+    // 1c. Direct table lookup: institution_code_registry
+    if (!institutionId) {
+      for (const cv of codeVariants) {
+        const { data: regData } = await db
+          .from('institution_code_registry')
+          .select('institution_id, institution_code, institution_name')
+          .eq('institution_code', cv)
+          .maybeSingle();
+
+        if (regData?.institution_id) {
+          institutionId = String(regData.institution_id);
+          institutionCode = String(regData.institution_code || paddedCode);
+          institutionName = String(regData.institution_name || '');
+          break;
+        }
+      }
+    }
+
+    // 1d. Direct table lookup: profiles
     if (!institutionId) {
       for (const cv of codeVariants) {
         const { data: profData } = await db
@@ -104,6 +142,23 @@ export async function POST(req: NextRequest) {
           break;
         }
       }
+    }
+
+    // 1e. Fallback: call syncGET directly (uses server store + all fallbacks)
+    if (!institutionId) {
+      try {
+        const fallbackUrl = new URL('/api/student-portal/sync', req.url);
+        fallbackUrl.searchParams.set('institutionCode', paddedCode);
+        fallbackUrl.searchParams.set('registerNumber', cleanRegNo);
+        fallbackUrl.searchParams.set('_t', String(Date.now()));
+        const fallbackRes = await syncGET(new NextRequest(fallbackUrl.toString(), { headers: req.headers }));
+        const fallbackData = await fallbackRes.json();
+        if (fallbackData?.institutionId) {
+          institutionId = String(fallbackData.institutionId);
+          institutionCode = String(fallbackData.institutionCode || paddedCode);
+          institutionName = String(fallbackData.institutionName || '');
+        }
+      } catch (_) {}
     }
 
     // Ensure real institution name is pulled from profiles if registry had a generic placeholder

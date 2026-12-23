@@ -9,6 +9,7 @@ import {
 } from '@/lib/hall-ticket-room-sync-service';
 import { supabase } from '@/lib/supabase';
 import { normalizeStudentPhotoUrl, withCacheBuster } from '@/lib/student-master-service';
+import { filterAndSortUpcomingExams } from '@/lib/student-exam-filter';
 import { StudentExaminationDetail } from '@/lib/student-portal-types';
 import { StudentRecord, StudentSubject, SeatingAllocationRecord } from '@/lib/student-seating-types';
 import {
@@ -550,6 +551,10 @@ export async function GET(req: NextRequest) {
 
         return ex;
       });
+
+      // Filter to strictly upcoming/live examinations in IST and sort chronologically
+      // (historical records remain untouched in Supabase for Results, Calendar & Admin History)
+      studentExaminations = filterAndSortUpcomingExams(studentExaminations);
     }
 
     const activeTimetableRecord =

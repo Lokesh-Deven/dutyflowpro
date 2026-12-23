@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useStudentPortal } from '@/lib/student-portal-context';
 import { StudentExaminationDetail } from '@/lib/student-portal-types';
@@ -13,6 +13,10 @@ import {
   normalizeStudentPhotoUrl,
   withCacheBuster,
 } from '@/lib/student-master-service';
+import {
+  filterAndSortUpcomingExams,
+  getCurrentIST,
+} from '@/lib/student-exam-filter';
 import { StudentPortalShell } from './student-portal-shell';
 import { SeatingPositionMapModal } from './seating-position-map-modal';
 import { Button } from '@/components/ui/button';
@@ -85,9 +89,21 @@ export function MyExaminationView() {
   const [isGeneratingHallTicket, setIsGeneratingHallTicket] = useState(false);
   const [selectedExamId, setSelectedExamId] = useState<string | null>(null);
   const [seatingMapExam, setSeatingMapExam] = useState<StudentExaminationDetail | null>(null);
+  const [istTick, setIstTick] = useState<number>(() => Date.now());
+
+  // Re-evaluate upcoming exams every 60s so completed same-day sessions disappear automatically
+  useEffect(() => {
+    const id = setInterval(() => setIstTick(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const upcomingExaminations = useMemo(() => {
+    const nowIST = getCurrentIST(new Date(istTick));
+    return filterAndSortUpcomingExams(examinations, nowIST);
+  }, [examinations, istTick]);
 
   const activeExam: StudentExaminationDetail | undefined =
-    examinations.find((e) => e.id === selectedExamId) || examinations[0];
+    upcomingExaminations.find((e) => e.id === selectedExamId) || upcomingExaminations[0];
 
   const getRoomColumnCounts = (exam: StudentExaminationDetail | null) => {
     if (!exam) return {};
@@ -348,7 +364,7 @@ export function MyExaminationView() {
       {/* ================================================================= */}
       {!isHallTicketView && (
         <>
-          {examinations.length > 0 ? (
+          {upcomingExaminations.length > 0 ? (
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <div className="min-w-0">
@@ -494,14 +510,14 @@ export function MyExaminationView() {
               )}
 
               {/* Scheduled Papers List */}
-              {examinations.length > 1 && (
+              {upcomingExaminations.length > 1 && (
                 <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between px-0.5 text-[11px] font-bold text-slate-400">
-                    <span>All Scheduled Papers ({examinations.length})</span>
-                    <span className="text-[10px] text-indigo-400">Tap to inspect</span>
+                  <div className="flex items-center justify-between px-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                    <span>All Scheduled Papers ({upcomingExaminations.length})</span>
+                    <span className="text-[10px] text-indigo-600 dark:text-indigo-400">Tap to inspect</span>
                   </div>
                   <div className="space-y-1.5">
-                    {examinations.map((exam) => {
+                    {upcomingExaminations.map((exam) => {
                       const isSelected = activeExam?.id === exam.id;
                       return (
                         <button
@@ -539,23 +555,23 @@ export function MyExaminationView() {
               )}
             </section>
           ) : (
-            <section className="p-6 bg-slate-900 border border-slate-800 rounded-2xl text-center space-y-3">
-              <div className="w-11 h-11 rounded-full bg-amber-950/60 text-amber-400 border border-amber-800/60 flex items-center justify-center mx-auto">
+            <section className="p-6 bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] rounded-2xl text-center space-y-3 shadow-2xs">
+              <div className="w-11 h-11 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 flex items-center justify-center mx-auto">
                 <Clock className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-headline font-bold text-sm text-white">
-                  No examinations published yet
+                <h3 className="font-headline font-bold text-sm text-slate-900 dark:text-white">
+                  No upcoming examinations scheduled right now.
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Your seating allocation, room number, and bench seat will appear here automatically as soon as published.
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Completed examinations are automatically hidden here. Upcoming papers and seating details will appear as soon as scheduled.
                 </p>
               </div>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => refreshExaminations()}
-                className="text-xs h-8 font-bold border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 gap-1.5"
+                className="text-xs h-8 font-bold border-slate-200 dark:border-[#2C2C2C] bg-slate-100 dark:bg-[#1C1C1C] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#262626] gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Check Again
