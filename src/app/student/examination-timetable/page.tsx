@@ -175,11 +175,11 @@ function TimetableContent() {
     >
       <div className="flex items-center justify-between gap-2 px-0.5">
         <div className="min-w-0">
-          <h1 className="font-headline text-sm font-black text-white uppercase tracking-wide flex items-center gap-1.5">
-            <CalendarClock className="w-4 h-4 text-indigo-400 shrink-0" />
+          <h1 className="font-headline text-sm font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-1.5">
+            <CalendarClock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <span>Examination Timetable</span>
           </h1>
-          <p className="text-[11px] text-slate-400">Live schedule synced from Supabase</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">Live schedule synced from Supabase</p>
         </div>
         <Badge
           variant="outline"
@@ -229,7 +229,7 @@ function TimetableContent() {
             return (
               <Card
                 key={record.id}
-                className="bg-slate-900 border border-slate-800 hover:border-indigo-500/70 rounded-2xl overflow-hidden transition-colors cursor-pointer"
+                className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] hover:border-indigo-500/70 rounded-2xl overflow-hidden transition-colors cursor-pointer"
                 onClick={() => handleOpenViewer(record)}
               >
                 <div className="p-3.5 space-y-2.5">
@@ -244,23 +244,23 @@ function TimetableContent() {
                   </div>
 
                   <div className="space-y-0.5">
-                    <h4 className="font-headline font-black text-sm text-white leading-snug break-words">
+                    <h4 className="font-headline font-black text-sm text-slate-900 dark:text-white leading-snug break-words">
                       {record.examinationName || 'Official Examination Timetable'}
                     </h4>
-                    <p className="text-[11px] text-slate-400 truncate">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                       {record.institutionName || session.institutionName}
                     </p>
                   </div>
 
-                  <div className="bg-slate-800/60 rounded-xl p-2.5 border border-slate-700/70 space-y-1 text-xs">
-                    <div className="flex items-center gap-1.5 font-bold text-slate-200">
-                      <Calendar className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <div className="bg-slate-50 dark:bg-[#1C1C1C] rounded-xl p-2.5 border border-slate-200 dark:border-[#2A2A2A] space-y-1 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                      <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
                       <span className="truncate">{dateRange}</span>
                     </div>
-                    <div className="text-[10.5px] text-slate-400 flex items-center gap-2">
-                      <span><strong className="text-slate-200">{sessionsCount}</strong> Dates</span>
+                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                      <span><strong className="text-slate-800 dark:text-slate-200">{sessionsCount}</strong> Dates</span>
                       <span>&bull;</span>
-                      <span><strong className="text-slate-200">{classesCount}</strong> {classesCount === 1 ? 'Class' : 'Classes'}</span>
+                      <span><strong className="text-slate-800 dark:text-slate-200">{classesCount}</strong> {classesCount === 1 ? 'Class' : 'Classes'}</span>
                     </div>
                   </div>
                 </div>

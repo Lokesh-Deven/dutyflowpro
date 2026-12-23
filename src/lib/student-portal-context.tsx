@@ -26,12 +26,18 @@ export interface PortalSeatingRoomConfig {
   totalBenches?: number;
 }
 
+export type StudentPortalTheme = 'dark' | 'light';
+
+const PORTAL_THEME_KEY = 'dutyflow_student_portal_theme';
+
 interface StudentPortalContextType {
   session: StudentSession | null;
   isAuthenticated: boolean;
   examinations: StudentExaminationDetail[];
   publishedHallTicket: any | null;
   seatingRooms: PortalSeatingRoomConfig[];
+  portalTheme: StudentPortalTheme;
+  togglePortalTheme: () => void;
   isLoading: boolean;
   isSyncing: boolean;
   lastSyncedAt: string | null;
@@ -54,8 +60,36 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
+  const [portalTheme, setPortalTheme] = useState<StudentPortalTheme>('dark');
   const sessionRef = useRef<StudentSession | null>(null);
   const examinationsRef = useRef<StudentExaminationDetail[]>([]);
+
+  // Load persisted Student Portal theme preference on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem(PORTAL_THEME_KEY);
+      if (saved === 'light' || saved === 'dark') {
+        setPortalTheme(saved);
+        document.documentElement.classList.toggle('dark', saved === 'dark');
+      } else {
+        document.documentElement.classList.add('dark');
+      }
+    } catch (_) {}
+  }, []);
+
+  const togglePortalTheme = useCallback(() => {
+    setPortalTheme((prev) => {
+      const next: StudentPortalTheme = prev === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(PORTAL_THEME_KEY, next);
+          document.documentElement.classList.toggle('dark', next === 'dark');
+        } catch (_) {}
+      }
+      return next;
+    });
+  }, []);
 
   // Keep sessionRef and examinationsRef in sync for event listeners and async calls
   useEffect(() => {
@@ -347,6 +381,8 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
         examinations,
         publishedHallTicket,
         seatingRooms,
+        portalTheme,
+        togglePortalTheme,
         isLoading,
         isSyncing,
         lastSyncedAt,

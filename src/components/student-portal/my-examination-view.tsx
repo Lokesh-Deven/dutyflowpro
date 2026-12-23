@@ -256,8 +256,8 @@ export function MyExaminationView() {
           className={cn(
             'rounded-2xl border p-3.5 space-y-3',
             isHallTicketView
-              ? 'bg-slate-900 border-indigo-500/60 shadow-lg shadow-indigo-950/30'
-              : 'bg-slate-900/90 border-slate-800'
+              ? 'bg-white dark:bg-[#141414] border-indigo-400/70 dark:border-indigo-500/60 shadow-md shadow-indigo-950/15 dark:shadow-indigo-950/30'
+              : 'bg-white dark:bg-[#141414] border-slate-200 dark:border-[#262626]'
           )}
         >
           <div className="flex items-start justify-between gap-2.5">
@@ -352,10 +352,10 @@ export function MyExaminationView() {
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <div className="min-w-0">
-                  <h1 className="font-headline text-sm font-black text-white uppercase tracking-wide">
+                  <h1 className="font-headline text-sm font-black text-slate-900 dark:text-white uppercase tracking-wide">
                     Upcoming Examinations
                   </h1>
-                  <p className="text-[11px] text-slate-400 truncate">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                     {activeExam?.examName || 'Live Seating Allocations'}
                   </p>
                 </div>
@@ -377,38 +377,38 @@ export function MyExaminationView() {
               {activeExam && (
                 <div className="space-y-2.5">
                   {/* Subject & Date/Time Card */}
-                  <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-2.5">
+                  <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-2.5 shadow-2xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300 bg-indigo-950/80 border border-indigo-800/80 px-2 py-0.5 rounded-md inline-block">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-800/80 px-2 py-0.5 rounded-md inline-block">
                           Subject
                         </span>
-                        <h2 className="font-headline font-black text-lg text-white mt-1.5 leading-tight break-words">
+                        <h2 className="font-headline font-black text-lg text-slate-900 dark:text-white mt-1.5 leading-tight break-words">
                           {activeExam.subjectName}
                         </h2>
                         {activeExam.subjectCode && (
-                          <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
                             {activeExam.courseStream || session.section} ({activeExam.subjectCode})
                           </p>
                         )}
                       </div>
-                      <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700/80 text-indigo-400 shrink-0">
+                      <div className="p-2 rounded-xl bg-slate-100 dark:bg-[#1E1E1E] border border-slate-200 dark:border-[#2C2C2C] text-indigo-600 dark:text-indigo-400 shrink-0">
                         <BookOpen className="w-4 h-4" />
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap text-xs">
-                      <div className="flex items-center gap-1.5 text-slate-200 font-bold">
-                        <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <div className="pt-2 border-t border-slate-200 dark:border-[#262626] flex items-center justify-between gap-2 flex-wrap text-xs">
+                      <div className="flex items-center gap-1.5 text-slate-800 dark:text-slate-200 font-bold">
+                        <Calendar className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
                         <span>{formatDateDDMMYYYY(activeExam.date, activeExam.formattedDate)}</span>
                         {activeExam.dayOfWeek && (
-                          <span className="text-[10.5px] font-semibold text-indigo-300">
+                          <span className="text-[10.5px] font-semibold text-indigo-600 dark:text-indigo-300">
                             ({activeExam.dayOfWeek.slice(0, 3)})
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-1 text-[11px] font-bold text-slate-300">
-                        <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                        <Clock className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
                         <span>{activeExam.timeSlot}</span>
                       </div>
                     </div>
@@ -416,32 +416,32 @@ export function MyExaminationView() {
 
                   {/* Room No. & Bench / Seat Grid (2 compact equal columns) */}
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-1.5">
+                    <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-1.5 shadow-2xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-300">
                           Room No.
                         </span>
-                        <MapPin className="w-3.5 h-3.5 text-rose-400" />
+                        <MapPin className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
                       </div>
-                      <div className="font-headline font-black text-2xl text-white leading-none">
+                      <div className="font-headline font-black text-2xl text-slate-900 dark:text-white leading-none">
                         {activeExam.roomNo}
                       </div>
-                      <p className="text-[10px] text-slate-400 font-medium">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
                         Hall / Classroom
                       </p>
                     </div>
 
-                    <div className="rounded-2xl bg-slate-900 border border-slate-800 p-3.5 space-y-1.5">
+                    <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-1.5 shadow-2xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                           Bench / Seat
                         </span>
-                        <Armchair className="w-3.5 h-3.5 text-emerald-400" />
+                        <Armchair className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       </div>
-                      <div className="font-headline font-black text-2xl text-white leading-none">
+                      <div className="font-headline font-black text-2xl text-slate-900 dark:text-white leading-none">
                         {cleanBenchLabel(activeExam.benchNumber, activeExam.benchSide)}
                       </div>
-                      <p className="text-[10px] text-slate-400 font-medium truncate">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate">
                         {activeExam.position && activeExam.position !== 'Unassigned'
                           ? activeExam.position
                           : 'Unassigned'}
@@ -451,7 +451,7 @@ export function MyExaminationView() {
                   </div>
 
                   {/* Visual Seat Position Strip + Interactive 3D Map Trigger */}
-                  <div className="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 space-y-2.5">
+                  <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-2.5 space-y-2.5 shadow-2xs">
                     <div className="grid grid-cols-3 gap-1.5 text-center">
                       {(['Side A', 'Center', 'Side B'] as const).map((slot) => {
                         const active =
@@ -564,12 +564,12 @@ export function MyExaminationView() {
           )}
 
           {/* Candidate Guidelines */}
-          <section className="rounded-2xl bg-slate-900/90 border border-slate-800 p-3.5 space-y-2">
-            <div className="flex items-center gap-1.5 text-white font-headline font-bold text-xs">
-              <Info className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+          <section className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-2 shadow-2xs">
+            <div className="flex items-center gap-1.5 text-slate-900 dark:text-white font-headline font-bold text-xs">
+              <Info className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>Candidate Guidelines</span>
             </div>
-            <ul className="text-[11px] text-slate-300 space-y-1 pl-4 list-disc leading-relaxed">
+            <ul className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1 pl-4 list-disc leading-relaxed">
               <li>Carry your official College ID Card and Admission Ticket.</li>
               <li>Report to your allotted room at least 15 minutes early.</li>
               <li>Mobile phones, smartwatches, and electronics are prohibited.</li>

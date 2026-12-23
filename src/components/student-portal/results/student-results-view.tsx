@@ -127,15 +127,15 @@ export function StudentResultsView() {
         <div className="space-y-3">
           <div className="flex items-center justify-between px-0.5">
             <div>
-              <h1 className="font-headline text-sm font-black text-white uppercase tracking-wide flex items-center gap-1.5">
-                <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+              <h1 className="font-headline text-sm font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
                 <span>Examination Results</span>
               </h1>
-              <p className="text-[11px] text-slate-400">Digital marks cards & subject scores</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Digital marks cards & subject scores</p>
             </div>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3.5">
+          <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] rounded-2xl p-4 space-y-3.5">
             <form onSubmit={handleSearchSubmit} className="space-y-3">
               <div className="space-y-1">
                 <Label className="text-[11px] font-bold text-slate-300">

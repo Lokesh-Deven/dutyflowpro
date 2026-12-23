@@ -128,16 +128,16 @@ export function SeatingPositionMapModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-16px)] max-w-[422px] bg-[#0b0f19] border border-slate-700/90 text-slate-100 p-0 rounded-2xl overflow-hidden shadow-2xl shadow-black/70">
+      <DialogContent className="w-[calc(100vw-16px)] max-w-[422px] bg-white dark:bg-[#0A0A0A] border border-slate-200 dark:border-[#262626] text-slate-900 dark:text-slate-100 p-0 rounded-2xl overflow-hidden shadow-2xl shadow-black/40 dark:shadow-black/80">
         {/* Header */}
-        <DialogHeader className="px-4 pt-3.5 pb-2.5 bg-slate-950 border-b border-slate-800/90 text-left">
+        <DialogHeader className="px-4 pt-3.5 pb-2.5 bg-slate-50 dark:bg-[#000000] border-b border-slate-200 dark:border-[#1E1E1E] text-left">
           <div className="flex items-center justify-between gap-2 pr-6">
             <div className="min-w-0">
-              <DialogTitle className="font-headline font-black text-base tracking-wide text-white uppercase flex items-center gap-1.5">
+              <DialogTitle className="font-headline font-black text-base tracking-wide text-slate-900 dark:text-white uppercase flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-rose-500 shrink-0" />
                 <span>ROOM {roomNo}</span>
               </DialogTitle>
-              <p className="text-[10.5px] text-slate-400 font-medium truncate mt-0.5">
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5">
                 {subjectName ? `${subjectName} • ` : ''}
                 {hasMiddleColumn
                   ? `${effectiveLeftCount}L • ${effectiveMiddleCount}M • ${effectiveRightCount}R`
@@ -149,12 +149,12 @@ export function SeatingPositionMapModal({
 
         {/* 3D Isometric Classroom Canvas */}
         <div
-          className="px-2.5 pt-3 pb-2.5 overflow-x-hidden overflow-y-auto max-h-[68dvh] bg-[radial-gradient(ellipse_at_top,_rgba(55,48,163,0.22),_rgba(11,15,25,1)_70%)]"
+          className="px-2.5 pt-3 pb-2.5 overflow-x-hidden overflow-y-auto max-h-[68dvh] bg-slate-100/90 dark:bg-[radial-gradient(ellipse_at_top,_rgba(55,48,163,0.18),_rgba(0,0,0,1)_72%)]"
           style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
         >
           <div style={{ perspective: '820px' }}>
             <div
-              className="w-full rounded-2xl border border-slate-700/80 bg-slate-900/90 p-2 shadow-[0_14px_28px_rgba(0,0,0,0.55)]"
+              className="w-full rounded-2xl border border-slate-300/90 dark:border-[#2A2A2A] bg-white dark:bg-[#141414] p-2 shadow-[0_14px_28px_rgba(15,23,42,0.14)] dark:shadow-[0_14px_28px_rgba(0,0,0,0.7)]"
               style={{
                 transform: isCompactRoom ? 'rotateX(11deg)' : 'rotateX(15deg)',
                 transformOrigin: '50% 0%',
@@ -277,9 +277,9 @@ export function SeatingPositionMapModal({
         </div>
 
         {/* Bottom Summary Bar + Done Button */}
-        <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-2.5">
-          <div className="min-w-0 flex items-center gap-1.5 text-xs font-extrabold text-white">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="px-4 py-3 bg-slate-50 dark:bg-[#000000] border-t border-slate-200 dark:border-[#1E1E1E] flex items-center justify-between gap-2.5">
+          <div className="min-w-0 flex items-center gap-1.5 text-xs font-extrabold text-slate-900 dark:text-white">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="truncate">
               Room {roomNo} • {targetBenchCode} • {targetSeatLabel}
             </span>

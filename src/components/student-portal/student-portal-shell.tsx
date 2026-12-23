@@ -30,6 +30,8 @@ import {
   CalendarRange,
   Ticket,
   Trophy,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 interface StudentPortalShellProps {
@@ -55,6 +57,8 @@ export function StudentPortalShell({
     refreshExaminations,
     isPinModalOpen,
     setIsPinModalOpen,
+    portalTheme,
+    togglePortalTheme,
   } = useStudentPortal();
 
   const [photoError, setPhotoError] = useState(false);
@@ -161,36 +165,52 @@ export function StudentPortalShell({
   const pillBase =
     'flex items-center justify-center gap-1 rounded-full py-2 px-1 text-[10px] font-extrabold tracking-tight uppercase whitespace-nowrap transition-all select-none border';
   const pillActive =
-    'bg-indigo-600 text-white border-indigo-500 shadow-sm shadow-indigo-950/40';
+    'bg-indigo-600 text-white border-indigo-500 shadow-sm shadow-indigo-950/30';
   const pillInactive =
-    'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:bg-slate-800 hover:text-white';
+    'bg-slate-100 dark:bg-[#1C1C1C] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#2C2C2C] hover:bg-slate-200 dark:hover:bg-[#262626]';
 
   return (
     <div
-      className="flex-1 w-full flex flex-col bg-[#0b0f19] text-slate-100 overflow-x-hidden print:bg-white print:text-slate-900"
+      className="flex-1 w-full flex flex-col bg-[#F8FAFC] dark:bg-[#000000] text-slate-900 dark:text-slate-100 overflow-x-hidden print:bg-white print:text-slate-900 transition-colors duration-200"
       style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
     >
       {/* ===================================================================== */}
-      {/* 1. EXACT TOP HEADER BAR (DutyFlow | Refresh Data / College Name)      */}
+      {/* 1. EXACT TOP HEADER BAR (DutyFlow | Theme + Refresh / College Name)   */}
       {/* ===================================================================== */}
-      <header className="px-3.5 pt-3.5 pb-2.5 bg-[#0b0f19] border-b border-slate-800/80 print:hidden">
+      <header className="px-3.5 pt-3.5 pb-2.5 bg-white dark:bg-[#0A0A0A] border-b border-slate-200 dark:border-[#1E1E1E] print:hidden transition-colors duration-200">
         <div className="flex items-center justify-between gap-2">
-          <div className="font-headline font-black text-xl tracking-tight text-white leading-none">
-            Duty<span className="text-indigo-400">Flow</span>
+          <div className="font-headline font-black text-xl tracking-tight text-slate-900 dark:text-white leading-none">
+            Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={busyRefreshing}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-100 transition-colors disabled:opacity-60 shrink-0 cursor-pointer"
-          >
-            <RefreshCw className={cn('w-3.5 h-3.5 text-indigo-400', busyRefreshing && 'animate-spin')} />
-            <span>Refresh Data</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={togglePortalTheme}
+              aria-label={portalTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={portalTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-slate-200 dark:border-[#2C2C2C] text-slate-700 dark:text-amber-300 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              {portalTheme === 'dark' ? (
+                <Sun className="w-3.5 h-3.5 transition-transform duration-200" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 transition-transform duration-200" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={busyRefreshing}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1A1A1A] dark:hover:bg-[#262626] border border-slate-200 dark:border-[#2C2C2C] text-[11px] font-bold text-slate-800 dark:text-slate-100 transition-colors disabled:opacity-60 shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={cn('w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400', busyRefreshing && 'animate-spin')} />
+              <span>Refresh Data</span>
+            </button>
+          </div>
         </div>
 
-        <p className="mt-1.5 text-[11.5px] font-semibold text-slate-400 leading-snug line-clamp-1">
+        <p className="mt-1.5 text-[11.5px] font-semibold text-slate-500 dark:text-slate-400 leading-snug line-clamp-1">
           {session?.institutionName || 'Seshadripuram Independent Pre-University College'}
         </p>
       </header>
@@ -200,9 +220,9 @@ export function StudentPortalShell({
       {/* ===================================================================== */}
       <nav
         aria-label="Student Portal Navigation"
-        className="sticky top-0 z-30 px-3 py-2 bg-[#0b0f19]/95 backdrop-blur-md border-b border-slate-800/70 print:hidden"
+        className="sticky top-0 z-30 px-3 py-2 bg-[#F8FAFC]/95 dark:bg-[#000000]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-[#1E1E1E] print:hidden transition-colors duration-200"
       >
-        <div className="rounded-2xl bg-slate-900/95 border border-slate-700/80 p-1.5 shadow-lg shadow-black/25 space-y-1.5">
+        <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-1.5 shadow-sm dark:shadow-lg dark:shadow-black/50 space-y-1.5">
           {/* Row 1: MY EXAMS | TIMETABLE | EXAM CALENDAR */}
           <div className="grid grid-cols-3 gap-1.5">
             <Link
@@ -265,9 +285,9 @@ export function StudentPortalShell({
       {/* ===================================================================== */}
       {session && (
         <div className="px-3 pt-2.5 pb-1 print:hidden">
-          <div className="flex items-center justify-between gap-2.5 rounded-2xl bg-slate-900/90 border border-slate-800 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] px-3 py-2.5 shadow-2xs transition-colors duration-200">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 border-indigo-400/60 bg-gradient-to-br from-[#1E2A5E] to-[#2D3E82] flex items-center justify-center shadow-sm">
+              <div className="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 border-indigo-500/60 bg-gradient-to-br from-[#1E2A5E] to-[#2D3E82] flex items-center justify-center shadow-sm">
                 {validPhotoUrl ? (
                   <img
                     src={validPhotoUrl}
@@ -290,15 +310,15 @@ export function StudentPortalShell({
               </div>
 
               <div className="min-w-0">
-                <p className="font-headline font-black text-[13.5px] tracking-wide text-white uppercase leading-tight truncate">
+                <p className="font-headline font-black text-[13.5px] tracking-wide text-slate-900 dark:text-white uppercase leading-tight truncate">
                   {(session.studentName || '').toUpperCase()}
                 </p>
                 <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  <span className="font-mono text-[10.5px] font-bold text-indigo-300 bg-indigo-950/70 border border-indigo-800/80 px-1.5 py-0.5 rounded">
+                  <span className="font-mono text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800/80 px-1.5 py-0.5 rounded">
                     {session.registerNumber}
                   </span>
                   {session.section && (
-                    <span className="text-[10.5px] font-semibold text-slate-400 truncate">
+                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 truncate">
                       {session.section}
                     </span>
                   )}
@@ -311,7 +331,7 @@ export function StudentPortalShell({
               onClick={handleLogout}
               title="Log Out"
               aria-label="Log Out"
-              className="w-8 h-8 rounded-full bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/60 text-rose-300 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -333,30 +353,30 @@ export function StudentPortalShell({
       {/* 5. SECURE PIN MANAGEMENT MODAL (Supabase-backed)                      */}
       {/* ===================================================================== */}
       <Dialog open={isPinModalOpen} onOpenChange={setIsPinModalOpen}>
-        <DialogContent className="w-[calc(100vw-24px)] max-w-[400px] bg-slate-900 border border-slate-700 text-white rounded-2xl">
+        <DialogContent className="w-[calc(100vw-24px)] max-w-[400px] bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#2A2A2A] text-slate-900 dark:text-white rounded-2xl">
           <DialogHeader>
             <div className="flex items-center gap-2.5 mb-1">
-              <div className="p-2 bg-indigo-950/80 text-indigo-300 rounded-lg border border-indigo-800/80">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-300 rounded-lg border border-indigo-200 dark:border-indigo-800/80">
                 <KeyRound className="w-4 h-4" />
               </div>
-              <DialogTitle className="font-headline text-base font-bold text-white">
+              <DialogTitle className="font-headline text-base font-bold text-slate-900 dark:text-white">
                 Manage Student PIN
               </DialogTitle>
             </div>
-            <p className="text-xs text-slate-400">
-              Update your secret PIN for <strong className="text-slate-200">{session?.registerNumber}</strong>.
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Update your secret PIN for <strong className="text-slate-900 dark:text-slate-200">{session?.registerNumber}</strong>.
             </p>
           </DialogHeader>
 
           {pinError && (
-            <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-300 text-xs font-medium">
+            <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium">
               {pinError}
             </div>
           )}
 
           <form onSubmit={handlePinSubmit} className="space-y-3 py-1">
             <div className="space-y-1">
-              <Label htmlFor="shell-curr-pin" className="text-xs font-bold text-slate-300">
+              <Label htmlFor="shell-curr-pin" className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 Current PIN
               </Label>
               <Input
@@ -365,13 +385,13 @@ export function StudentPortalShell({
                 placeholder="Enter current PIN"
                 value={currentPin}
                 onChange={(e) => setCurrentPin(e.target.value)}
-                className="text-xs font-semibold h-10 bg-slate-800/70 border-slate-700 text-white"
+                className="text-xs font-semibold h-10 bg-slate-50 dark:bg-[#1E1E1E] border-slate-200 dark:border-[#2C2C2C] text-slate-900 dark:text-white"
                 required
               />
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="shell-new-pin" className="text-xs font-bold text-slate-300">
+              <Label htmlFor="shell-new-pin" className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 New PIN (min 4 characters)
               </Label>
               <Input
@@ -380,13 +400,13 @@ export function StudentPortalShell({
                 placeholder="e.g. 5678"
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value)}
-                className="text-xs font-semibold h-10 bg-slate-800/70 border-slate-700 text-white"
+                className="text-xs font-semibold h-10 bg-slate-50 dark:bg-[#1E1E1E] border-slate-200 dark:border-[#2C2C2C] text-slate-900 dark:text-white"
                 required
               />
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="shell-confirm-pin" className="text-xs font-bold text-slate-300">
+              <Label htmlFor="shell-confirm-pin" className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 Confirm New PIN
               </Label>
               <Input
@@ -395,7 +415,7 @@ export function StudentPortalShell({
                 placeholder="Re-enter new PIN"
                 value={confirmPin}
                 onChange={(e) => setConfirmPin(e.target.value)}
-                className="text-xs font-semibold h-10 bg-slate-800/70 border-slate-700 text-white"
+                className="text-xs font-semibold h-10 bg-slate-50 dark:bg-[#1E1E1E] border-slate-200 dark:border-[#2C2C2C] text-slate-900 dark:text-white"
                 required
               />
             </div>
@@ -406,7 +426,7 @@ export function StudentPortalShell({
                 variant="outline"
                 size="sm"
                 onClick={() => setIsPinModalOpen(false)}
-                className="text-xs h-9 border-slate-700 text-slate-200 hover:bg-slate-800"
+                className="text-xs h-9 border-slate-200 dark:border-[#2C2C2C] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#242424]"
               >
                 Cancel
               </Button>

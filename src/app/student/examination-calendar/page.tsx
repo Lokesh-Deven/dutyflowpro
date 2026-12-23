@@ -132,11 +132,11 @@ function CalendarContent() {
     >
       <div className="flex items-center justify-between gap-2 px-0.5">
         <div className="min-w-0">
-          <h1 className="font-headline text-sm font-black text-white uppercase tracking-wide flex items-center gap-1.5">
-            <CalendarRange className="w-4 h-4 text-indigo-400 shrink-0" />
+          <h1 className="font-headline text-sm font-black text-slate-900 dark:text-white uppercase tracking-wide flex items-center gap-1.5">
+            <CalendarRange className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
             <span>Exam Calendar</span>
           </h1>
-          <p className="text-[11px] text-slate-400">Academic year schedule from Supabase</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">Academic year schedule from Supabase</p>
         </div>
         <Badge
           variant="outline"
@@ -147,7 +147,7 @@ function CalendarContent() {
       </div>
 
       {/* Compact Legend */}
-      <div className="rounded-xl bg-slate-900 border border-slate-800 px-3 py-2 flex items-center justify-between text-[10.5px] font-semibold text-slate-300">
+      <div className="rounded-xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] px-3 py-2 flex items-center justify-between text-[10.5px] font-semibold text-slate-600 dark:text-slate-300">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
           Tentative Dates
@@ -182,7 +182,7 @@ function CalendarContent() {
             return (
               <Card
                 key={`upcoming-${exam.slot_number}`}
-                className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden"
+                className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] rounded-2xl overflow-hidden"
               >
                 <div className={`h-1 w-full ${isFinal ? 'bg-emerald-500' : 'bg-blue-500'}`} />
                 <CardContent className="p-3.5 space-y-2.5">

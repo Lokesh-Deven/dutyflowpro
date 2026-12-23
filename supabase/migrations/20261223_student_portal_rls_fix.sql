@@ -6,7 +6,25 @@
 -- examination calendar, and student profiles cleanly.
 -- ==============================================================================
 
--- 1. public.published_timetables — Read & Manage Policies
+-- 1. public.published_timetables — Create table if missing + Read & Manage Policies
+CREATE TABLE IF NOT EXISTS public.published_timetables (
+  id TEXT PRIMARY KEY,
+  institution_id TEXT NOT NULL,
+  institution_code TEXT,
+  institution_name TEXT NOT NULL DEFAULT 'Institution',
+  examination_name TEXT NOT NULL,
+  timetable_data JSONB NOT NULL,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_published_timetables_inst_id
+  ON public.published_timetables(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_published_timetables_inst_code
+  ON public.published_timetables(institution_code);
+
 ALTER TABLE public.published_timetables ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public can read published timetables" ON public.published_timetables;
@@ -18,6 +36,9 @@ CREATE POLICY "Public can read published timetables"
   USING (true);
 
 DROP POLICY IF EXISTS "Authenticated users can manage published timetables" ON public.published_timetables;
+DROP POLICY IF EXISTS "Public can insert published timetables" ON public.published_timetables;
+DROP POLICY IF EXISTS "Public can update published timetables" ON public.published_timetables;
+DROP POLICY IF EXISTS "Public can delete published timetables" ON public.published_timetables;
 CREATE POLICY "Authenticated users can manage published timetables"
   ON public.published_timetables
   FOR ALL
