@@ -37,6 +37,7 @@ import {
   ArrowRight,
   CheckCircle2,
   FileText,
+  Tag,
 } from 'lucide-react';
 import { useStudentSeating } from '@/lib/student-seating-context';
 import { SeatingAllocationRecord } from '@/lib/student-seating-types';
@@ -48,7 +49,14 @@ import {
   createSampleSeatingAllocation,
   QuestionPaperDistributionResult,
 } from '@/lib/question-paper-distribution-service';
-import { generateQuestionPaperDistributionPdf } from '@/lib/question-paper-distribution-pdf';
+import {
+  generateQuestionPaperDistributionPdf,
+  generateAllQuestionPaperDistributionsPdf,
+} from '@/lib/question-paper-distribution-pdf';
+import {
+  generateQuestionPaperLabelsPdf,
+  generateAllQuestionPaperLabelsPdf,
+} from '@/lib/question-paper-labels-pdf';
 import { formatAppDate, formatAppDateWithDay, formatTimingRange12Hour, parseAppDate } from '@/lib/date-utils';
 import { cn } from '@/lib/utils';
 
@@ -107,6 +115,9 @@ export function QuestionPaperDistributionView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isExportingLabels, setIsExportingLabels] = useState<boolean>(false);
+  const [isExportingAllPdfs, setIsExportingAllPdfs] = useState<boolean>(false);
+  const [isExportingAllLabels, setIsExportingAllLabels] = useState<boolean>(false);
 
   const institutionName =
     (profile?.institution_name && profile.institution_name !== 'Guest Profile'
@@ -295,6 +306,95 @@ export function QuestionPaperDistributionView({
     }
   };
 
+  // Handle Labels PDF Download (10 labels per A4 page: 2 cols × 5 rows)
+  const handleDownloadLabels = async () => {
+    if (!distributionResult) return;
+    try {
+      setIsExportingLabels(true);
+      await generateQuestionPaperLabelsPdf(distributionResult);
+      toast({
+        title: 'Room Labels PDF Downloaded',
+        description: `Generated ${distributionResult.rooms.length} print-ready room label(s) (10 per A4 page).`,
+      });
+    } catch (err: any) {
+      console.error('Error generating labels PDF:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Labels Export Failed',
+        description: err?.message || 'Failed to generate room labels PDF. Please try again.',
+      });
+    } finally {
+      setIsExportingLabels(false);
+    }
+  };
+
+  // Resolve chronologically sorted sessions for the active examination group
+  const activeExamGroupSessions = useMemo(() => {
+    if (!currentAllocation) {
+      return groupedAllocationsByExam[0]?.allocations || [];
+    }
+    const found = groupedAllocationsByExam.find((g) =>
+      g.allocations.some((a) => a.id === currentAllocation.id)
+    );
+    return found?.allocations || sortedAllocations;
+  }, [currentAllocation, groupedAllocationsByExam, sortedAllocations]);
+
+  // Handle Combined Multi-Session Distribution PDF Download
+  const handleDownloadAllPdfs = async () => {
+    if (activeExamGroupSessions.length === 0) return;
+    try {
+      setIsExportingAllPdfs(true);
+      const sessionResults = activeExamGroupSessions.map((alloc) =>
+        generateQuestionPaperDistribution(alloc, institutionName)
+      );
+      await generateAllQuestionPaperDistributionsPdf({
+        sessions: sessionResults,
+        examinationName: currentAllocation?.examination?.examName || currentAllocation?.name,
+        signatory,
+        paletteId: pdfPaletteId,
+      });
+      toast({
+        title: 'All Session PDFs Downloaded',
+        description: `Combined ${sessionResults.length} session(s) into one unified PDF.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Bulk PDF Export Failed',
+        description: err?.message || 'Failed to generate combined PDF.',
+      });
+    } finally {
+      setIsExportingAllPdfs(false);
+    }
+  };
+
+  // Handle Combined Multi-Session Room Labels PDF Download
+  const handleDownloadAllLabels = async () => {
+    if (activeExamGroupSessions.length === 0) return;
+    try {
+      setIsExportingAllLabels(true);
+      const sessionResults = activeExamGroupSessions.map((alloc) =>
+        generateQuestionPaperDistribution(alloc, institutionName)
+      );
+      await generateAllQuestionPaperLabelsPdf(
+        sessionResults,
+        currentAllocation?.examination?.examName || currentAllocation?.name
+      );
+      toast({
+        title: 'All Session Labels Downloaded',
+        description: `Combined room labels for ${sessionResults.length} session(s), each starting on a fresh A4 page.`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Bulk Labels Export Failed',
+        description: err?.message || 'Failed to generate combined labels PDF.',
+      });
+    } finally {
+      setIsExportingAllLabels(false);
+    }
+  };
+
   // Handle Print
   const handlePrint = () => {
     window.print();
@@ -344,9 +444,9 @@ export function QuestionPaperDistributionView({
             </div>
           </div>
 
-          {/* Action Buttons (PDF & Print) */}
+          {/* Action Buttons (Single & Bulk PDF + Labels; Print removed) */}
           {distributionResult && (
-            <div className="flex items-center gap-2 self-start md:self-center shrink-0">
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-center shrink-0">
               <Button
                 type="button"
                 variant="outline"
@@ -362,11 +462,34 @@ export function QuestionPaperDistributionView({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handlePrint}
+                onClick={handleDownloadLabels}
+                disabled={isExportingLabels}
                 className="bg-white/15 hover:bg-white/25 text-white border-white/30 text-xs font-semibold rounded-xl h-9 px-3.5 shadow-sm transition-all cursor-pointer"
               >
-                <Printer className="h-4 w-4 mr-1.5 text-indigo-300" />
-                <span>Print</span>
+                <Tag className="h-4 w-4 mr-1.5 text-amber-300" />
+                <span>{isExportingLabels ? 'Exporting...' : 'Download Labels'}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadAllPdfs}
+                disabled={isExportingAllPdfs}
+                className="bg-sky-500/25 hover:bg-sky-500/35 text-white border-sky-300/40 text-xs font-bold rounded-xl h-9 px-3.5 shadow-sm transition-all cursor-pointer"
+              >
+                <FileText className="h-4 w-4 mr-1.5 text-sky-200" />
+                <span>{isExportingAllPdfs ? 'Exporting...' : 'Download All PDFs'}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadAllLabels}
+                disabled={isExportingAllLabels}
+                className="bg-amber-500/25 hover:bg-amber-500/35 text-white border-amber-300/40 text-xs font-bold rounded-xl h-9 px-3.5 shadow-sm transition-all cursor-pointer"
+              >
+                <Tag className="h-4 w-4 mr-1.5 text-amber-200" />
+                <span>{isExportingAllLabels ? 'Exporting...' : 'Download All Labels'}</span>
               </Button>
             </div>
           )}

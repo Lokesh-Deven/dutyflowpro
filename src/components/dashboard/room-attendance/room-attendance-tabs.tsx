@@ -49,7 +49,7 @@ export const ROOM_ATTENDANCE_TABS = [
   {
     href: '/dashboard/room-attendance/status',
     label: 'Attendance Status',
-    badge: 'Single Source of Truth',
+    badge: 'Live Status',
     icon: BarChart2,
     description: 'Real-time room-wise completion & absentees reporting',
     activeClass: 'bg-[#7C3AED] text-white border-[#7C3AED] shadow-md ring-2 ring-[#7C3AED]/25',

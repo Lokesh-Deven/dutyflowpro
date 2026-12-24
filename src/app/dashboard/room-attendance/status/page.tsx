@@ -8,23 +8,25 @@ import { useStudentSeating } from '@/lib/student-seating-context';
 import {
   getAllAttendanceSubmissions,
   fetchAttendanceSubmissionsFromCloud,
+  saveAttendanceSubmission,
 } from '@/lib/invigilator-portal-service';
 import { supabase } from '@/lib/supabase';
-import { RoomAttendanceSubmission } from '@/lib/invigilator-portal-types';
+import { RoomAttendanceSubmission, StudentAttendanceRecord } from '@/lib/invigilator-portal-types';
 import {
   buildAttendanceExamGroups,
   buildSessionRoomRows,
   AttendanceExamGroup,
   AttendanceSessionItem,
 } from '@/lib/room-attendance-sync';
-import { RoomAttendanceTabs } from '@/components/dashboard/room-attendance/room-attendance-tabs';
 import {
   generateAttendanceStatusPdf,
   RoomStatusReportItem,
+  AttendanceEditReportItem,
 } from '@/lib/attendance-status-pdf-service';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -38,6 +40,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -59,21 +62,41 @@ import {
   BookOpen,
   ArrowRight,
   UserX,
+  PencilLine,
+  AlertCircle,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 export default function AttendanceStatusPage() {
   const { user, profile } = useAuth();
-  const { activeAllotment, savedAllotments, signatory, pdfPaletteId } = useAllotment();
+  const { activeAllotment, savedAllotments, invigilators, signatory, pdfPaletteId } = useAllotment();
   const { allocations } = useStudentSeating();
   const { toast } = useToast();
 
   const [selectedExamName, setSelectedExamName] = useState<string>('');
   const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [submissions, setSubmissions] = useState<RoomAttendanceSubmission[]>([]);
+  const [attendanceEdits, setAttendanceEdits] = useState<AttendanceEditReportItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSub, setSelectedSub] = useState<RoomAttendanceSubmission | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+
+  // Edit Attendance Modal State
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editRoomNo, setEditRoomNo] = useState('');
+  const [editStudentRoll, setEditStudentRoll] = useState('');
+  const [editTargetStatus, setEditTargetStatus] = useState<'Present' | 'Absent'>('Present');
+  const [editReason, setEditReason] = useState('');
+  const [editReasonError, setEditReasonError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  // Edit Attendance Confirmation Popup State
+  const [editResultModal, setEditResultModal] = useState<{
+    open: boolean;
+    success: boolean;
+    message: string;
+  }>({ open: false, success: true, message: '' });
 
   // Institution Info
   const institutionName =
@@ -136,17 +159,48 @@ export default function AttendanceStatusPage() {
   const examDate = selectedSession?.formattedDate || selectedSession?.date || '';
   const examTimings = selectedSession?.formattedTimings || '';
 
+  // Load attendance edit audit entries for the selected session
+  const loadAttendanceEdits = async (sessId?: string) => {
+    const activeSessId = sessId ?? selectedSession?.id ?? '';
+    if (!user?.id || !activeSessId) {
+      setAttendanceEdits([]);
+      return;
+    }
+    try {
+      const res = await fetch(
+        `/api/attendance-edits?userId=${encodeURIComponent(user.id)}&sessionId=${encodeURIComponent(activeSessId)}&_t=${Date.now()}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.edits)) {
+          setAttendanceEdits(json.edits);
+        }
+      }
+    } catch (_) {}
+  };
+
   // Load submissions directly from Supabase + Realtime
   const loadSubmissions = async () => {
     setIsRefreshing(true);
     if (user?.id) {
       const cloudList = await fetchAttendanceSubmissionsFromCloud(user.id);
       setSubmissions(cloudList);
+      await loadAttendanceEdits();
     } else {
       setSubmissions(getAllAttendanceSubmissions());
     }
     setIsRefreshing(false);
   };
+
+  useEffect(() => {
+    if (selectedSession?.id) {
+      loadAttendanceEdits(selectedSession.id);
+    } else {
+      setAttendanceEdits([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSession?.id, user?.id]);
 
   useEffect(() => {
     loadSubmissions();
@@ -305,6 +359,213 @@ export default function AttendanceStatusPage() {
     };
   }, [roomStatusItems]);
 
+  // Edit Attendance Modal helpers
+  const editRoomCard = useMemo(
+    () => roomStatusItems.find((r) => r.roomNo === editRoomNo) || null,
+    [roomStatusItems, editRoomNo]
+  );
+
+  const editRoomRequestedBy = editRoomCard?.invigilator || '';
+
+  const editRoomStudents = useMemo(() => {
+    if (!editRoomNo || !selectedSession) return [];
+    const sub = subMap.get(editRoomNo);
+    const list: {
+      rollNo: string;
+      name: string;
+      section: string;
+      subject: string;
+      bench: string;
+      status: 'Present' | 'Absent';
+    }[] = [];
+
+    if (sub?.records && sub.records.length > 0) {
+      for (const r of sub.records) {
+        list.push({
+          rollNo: r.registerNumber,
+          name: r.studentName,
+          section: r.section || '',
+          subject: r.subject || sub.subjectName || '',
+          bench: r.benchNumber || '—',
+          status: r.status === 'Absent' ? 'Absent' : 'Present',
+        });
+      }
+      return list;
+    }
+
+    // Fallback to seating plan students if room has not been submitted yet
+    const rp = selectedSession.allocation?.roomPlans?.find(
+      (p) => String(p.roomNo).trim() === editRoomNo
+    );
+    if (rp) {
+      for (const b of rp.benches || []) {
+        const prefix = b.side === 'LEFT' ? 'L' : b.side === 'MIDDLE' ? 'M' : 'R';
+        for (const seat of b.seats || []) {
+          if (seat?.student?.rollNo) {
+            list.push({
+              rollNo: seat.student.rollNo,
+              name: seat.student.name || 'Student',
+              section: seat.student.section || '',
+              subject: seat.subjectName || editRoomCard?.subject || '',
+              bench: `${prefix}${b.benchNumber}`,
+              status: 'Present',
+            });
+          }
+        }
+      }
+    }
+    return list;
+  }, [editRoomNo, selectedSession, subMap, editRoomCard]);
+
+  const selectedEditStudent = useMemo(
+    () => editRoomStudents.find((s) => s.rollNo === editStudentRoll) || null,
+    [editRoomStudents, editStudentRoll]
+  );
+
+  useEffect(() => {
+    if (selectedEditStudent) {
+      setEditTargetStatus(selectedEditStudent.status === 'Present' ? 'Absent' : 'Present');
+    }
+  }, [selectedEditStudent]);
+
+  const resolveInvigilatorEmail = (name: string): string | undefined => {
+    const target = (name || '').trim().toLowerCase();
+    if (!target) return undefined;
+    const pools = [
+      ...(invigilators || []),
+      ...(activeAllotment?.invigilators || []),
+      ...savedAllotments.flatMap((a) => a?.invigilators || []),
+      ...(Array.isArray((profile as any)?.invigilator_directory) ? (profile as any).invigilator_directory : []),
+    ];
+    const match = pools.find((i: any) => String(i?.name || '').trim().toLowerCase() === target);
+    return match?.email ? String(match.email).trim() : undefined;
+  };
+
+  const handleOpenEditModal = () => {
+    setEditRoomNo(roomStatusItems[0]?.roomNo || '');
+    setEditStudentRoll('');
+    setEditReason('');
+    setEditReasonError(null);
+    setIsEditModalOpen(true);
+  };
+
+  const handleSubmitAttendanceEdit = async () => {
+    if (!selectedSession || !editRoomNo || !selectedEditStudent) {
+      toast({
+        variant: 'destructive',
+        title: 'Incomplete Selection',
+        description: 'Please select a room and student first.',
+      });
+      return;
+    }
+
+    const trimmedReason = editReason.trim();
+    if (!trimmedReason) {
+      setEditReasonError('Enter reason');
+      return;
+    }
+    setEditReasonError(null);
+    setIsSavingEdit(true);
+
+    try {
+      const initialStatus = selectedEditStudent.status;
+      const finalStatus = editTargetStatus;
+      const existingSub = subMap.get(editRoomNo);
+      const now = new Date();
+
+      const updatedRecords: StudentAttendanceRecord[] = editRoomStudents.map((st) => {
+        const existingRec = existingSub?.records?.find((r) => r.registerNumber === st.rollNo);
+        const nextStatus = st.rollNo === selectedEditStudent.rollNo ? finalStatus : st.status;
+        return {
+          registerNumber: st.rollNo,
+          studentName: st.name,
+          section: st.section,
+          benchNumber: st.bench,
+          position: existingRec?.position || 'Center',
+          status: nextStatus,
+          subject: st.subject,
+          markedAt: st.rollNo === selectedEditStudent.rollNo ? now.toISOString() : existingRec?.markedAt,
+        };
+      });
+
+      const presentCount = updatedRecords.filter((r) => r.status === 'Present').length;
+      const absentCount = updatedRecords.filter((r) => r.status === 'Absent').length;
+
+      const updatedSubmission: RoomAttendanceSubmission = existingSub
+        ? {
+            ...existingSub,
+            presentCount,
+            absentCount,
+            records: updatedRecords,
+          }
+        : {
+            id: `sub-edit-${selectedSession.id}-${editRoomNo}-${Date.now()}`,
+            dutyId: `duty-edit-${selectedSession.id}-${editRoomNo}`,
+            examinationId: selectedSession.id,
+            examName,
+            subjectName: editRoomCard?.subject || selectedSession.subjects.join(', ') || 'Examination',
+            date: selectedSession.date || examDate,
+            sessionTime: examTimings,
+            roomNo: editRoomNo,
+            invigilatorId: user?.id || 'admin-edit',
+            invigilatorName: editRoomRequestedBy || 'Allocated Invigilator',
+            totalStudents: updatedRecords.length,
+            presentCount,
+            absentCount,
+            submittedAt: now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+            submittedTimestamp: now.toISOString(),
+            isLocked: true,
+            source: 'Admin',
+            records: updatedRecords,
+          };
+
+      saveAttendanceSubmission(updatedSubmission, user?.id);
+
+      const invigilatorEmail = resolveInvigilatorEmail(editRoomRequestedBy);
+      const auditRes = await fetch('/api/attendance-edits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user?.id || '',
+          sessionId: selectedSession.id,
+          examName,
+          examDate,
+          sessionTime: examTimings,
+          roomNo: editRoomNo,
+          bench: selectedEditStudent.bench,
+          studentName: selectedEditStudent.name,
+          rollNo: selectedEditStudent.rollNo,
+          section: selectedEditStudent.section,
+          subject: selectedEditStudent.subject,
+          initialStatus,
+          finalStatus,
+          reason: trimmedReason,
+          requestedBy: editRoomRequestedBy || 'Allocated Invigilator',
+          requestedByEmail: invigilatorEmail,
+        }),
+      });
+      const auditJson = await auditRes.json().catch(() => null);
+
+      await loadSubmissions();
+      await loadAttendanceEdits(selectedSession.id);
+
+      setIsEditModalOpen(false);
+      setEditResultModal({
+        open: true,
+        success: true,
+        message: 'Edited Attendance Submitted',
+      });
+    } catch (err: any) {
+      setEditResultModal({
+        open: true,
+        success: false,
+        message: err?.message || 'Failed to save attendance edit. Please try again.',
+      });
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   // PDF Export (exports exact filtered/selected session's rooms & submissions)
   const handleGeneratePdfReport = async () => {
     if (!selectedSession || filteredRooms.length === 0) {
@@ -330,6 +591,7 @@ export default function AttendanceStatusPage() {
         sessionTime: examTimings,
         items: filteredRooms,
         submissions: filteredSubs,
+        edits: attendanceEdits,
         signatory,
         paletteId: pdfPaletteId,
       });
@@ -410,9 +672,7 @@ export default function AttendanceStatusPage() {
   };
 
   return (
-    <div className="space-y-6 pb-20 max-w-7xl mx-auto">
-      {/* 4-Branch Navigation Switcher */}
-      <RoomAttendanceTabs />
+    <div className="space-y-4 sm:space-y-5 pb-20 max-w-7xl mx-auto">
 
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -425,9 +685,6 @@ export default function AttendanceStatusPage() {
               <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
                 Attendance Status
               </h1>
-              <Badge className="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 text-xs font-bold px-2.5 py-0.5 rounded-full">
-                Single Source of Truth
-              </Badge>
             </div>
           </div>
         </div>
@@ -799,6 +1056,337 @@ export default function AttendanceStatusPage() {
           </div>
         )}
       </div>
+
+      {/* Section 3: ATTENDANCE EDIT REQUESTED (Always visible on-screen) */}
+      {selectedSession && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
+          <div className="px-4 py-3 bg-[#1B365D] text-white flex items-center justify-between gap-2">
+            <h2 className="font-headline font-black text-xs sm:text-sm uppercase tracking-wider">
+              3. ATTENDANCE EDIT REQUESTED ({attendanceEdits.length} Candidates)
+            </h2>
+            <Badge className="bg-white/15 text-white border-white/25 text-[10px] font-bold">
+              Audit Logged
+            </Badge>
+          </div>
+          {attendanceEdits.length === 0 ? (
+            <div className="px-4 py-5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+              No edit requested.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-[10.5px] uppercase font-bold text-slate-600 dark:text-slate-300">
+                <tr>
+                  <th className="py-2.5 px-3 text-center w-10">#</th>
+                  <th className="py-2.5 px-3">Student Name</th>
+                  <th className="py-2.5 px-2 text-center">Section</th>
+                  <th className="py-2.5 px-2.5 text-center">Roll No.</th>
+                  <th className="py-2.5 px-3">Subject</th>
+                  <th className="py-2.5 px-2.5 text-center">Room No.</th>
+                  <th className="py-2.5 px-2 text-center">Bench</th>
+                  <th className="py-2.5 px-2.5 text-center">Initial Status</th>
+                  <th className="py-2.5 px-2.5 text-center">Final Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {attendanceEdits.map((ed, idx) => (
+                  <React.Fragment key={ed.id}>
+                    <tr className="bg-white dark:bg-slate-900">
+                      <td className="py-2.5 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{ed.studentName}</td>
+                      <td className="py-2.5 px-2 text-center font-semibold text-slate-600 dark:text-slate-300">{ed.section || '—'}</td>
+                      <td className="py-2.5 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-white">{ed.rollNo}</td>
+                      <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{ed.subject || '—'}</td>
+                      <td className="py-2.5 px-2.5 text-center font-bold text-slate-800 dark:text-slate-200">Room {ed.roomNo}</td>
+                      <td className="py-2.5 px-2 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">{ed.bench || '—'}</td>
+                      <td className="py-2.5 px-2.5 text-center">
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                            ed.initialStatus === 'Present'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          )}
+                        >
+                          {ed.initialStatus}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-2.5 text-center">
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                            ed.finalStatus === 'Present'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          )}
+                        >
+                          {ed.finalStatus}
+                        </span>
+                      </td>
+                    </tr>
+                    <tr className="bg-slate-50/80 dark:bg-slate-800/40">
+                      <td colSpan={9} className="py-1.5 px-6 text-[11px] text-slate-700 dark:text-slate-300 italic">
+                        <strong className="not-italic font-bold text-slate-900 dark:text-white mr-1">Reason:</strong>
+                        {ed.reason}
+                      </td>
+                    </tr>
+                  </React.Fragment>
+                ))}
+              </tbody>
+            </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Bottom Edit Attendance Button */}
+      {selectedSession && roomStatusItems.length > 0 && (
+        <div className="flex justify-center pt-2">
+          <Button
+            type="button"
+            onClick={handleOpenEditModal}
+            className="bg-[#1E2A5E] hover:bg-[#151D42] text-white font-bold text-xs h-10 px-6 rounded-xl gap-2 shadow-md cursor-pointer"
+          >
+            <PencilLine className="w-4 h-4" />
+            <span>Edit Attendance</span>
+          </Button>
+        </div>
+      )}
+
+      {/* Edit Attendance Modal */}
+      <Dialog open={isEditModalOpen} onOpenChange={setIsEditModalOpen}>
+        <DialogContent className="sm:max-w-lg w-[calc(100vw-24px)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl">
+          <DialogHeader>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                <PencilLine className="w-4 h-4" />
+              </div>
+              <div>
+                <DialogTitle className="font-headline text-base font-bold text-slate-900 dark:text-white">
+                  Edit Attendance
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
+                  All edits are audit-logged and emailed to the allocated invigilator.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-3.5 py-1">
+            {/* 1. Select Room No. */}
+            <div className="space-y-1">
+              <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Select Room No.
+              </Label>
+              <Select
+                value={editRoomNo}
+                onValueChange={(val) => {
+                  setEditRoomNo(val);
+                  setEditStudentRoll('');
+                }}
+              >
+                <SelectTrigger className="h-10 text-xs font-semibold bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700">
+                  <SelectValue placeholder="Choose room..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {roomStatusItems.map((r) => (
+                    <SelectItem key={r.roomNo} value={r.roomNo} className="text-xs">
+                      Room {r.roomNo} ({r.totalStudents} Students)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* 2. Edit Requested By (Auto-populated Read-only) */}
+            <div className="space-y-1">
+              <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Edit Requested By
+              </Label>
+              <Input
+                value={editRoomRequestedBy || 'Select a room'}
+                readOnly
+                className="h-10 text-xs font-bold bg-slate-100 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-not-allowed"
+              />
+            </div>
+
+            {/* 3. Edit Attendance for Student (Color-coded Present=Green / Absent=Red) */}
+            <div className="space-y-1">
+              <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Edit Attendance for Student
+              </Label>
+              <Select
+                value={editStudentRoll}
+                onValueChange={setEditStudentRoll}
+                disabled={!editRoomNo || editRoomStudents.length === 0}
+              >
+                <SelectTrigger className="h-10 text-xs font-semibold bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700">
+                  <SelectValue placeholder="Select student..." />
+                </SelectTrigger>
+                <SelectContent className="max-h-64">
+                  {editRoomStudents.map((st) => (
+                    <SelectItem key={st.rollNo} value={st.rollNo} className="text-xs">
+                      <span className="font-mono font-bold mr-1.5">{st.rollNo}</span>
+                      <span className="mr-2">{st.name}</span>
+                      <span
+                        className={cn(
+                          'font-bold text-[10px] px-1.5 py-0.5 rounded-full',
+                          st.status === 'Present'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                        )}
+                      >
+                        {st.status}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* 4. Bidirectional Status Toggle */}
+            {selectedEditStudent && (
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 flex items-center justify-between gap-2">
+                <div className="text-xs space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Status Change
+                  </span>
+                  <div className="flex items-center gap-2 font-bold">
+                    <span
+                      className={cn(
+                        'px-2 py-0.5 rounded-full text-[11px]',
+                        selectedEditStudent.status === 'Present'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                      )}
+                    >
+                      {selectedEditStudent.status}
+                    </span>
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400" />
+                    <span
+                      className={cn(
+                        'px-2 py-0.5 rounded-full text-[11px]',
+                        editTargetStatus === 'Present'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-rose-600 text-white'
+                      )}
+                    >
+                      {editTargetStatus}
+                    </span>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setEditTargetStatus((cur) => (cur === 'Present' ? 'Absent' : 'Present'))
+                  }
+                  className="text-xs h-8 font-bold cursor-pointer"
+                >
+                  Toggle to {editTargetStatus === 'Present' ? 'Absent' : 'Present'}
+                </Button>
+              </div>
+            )}
+
+            {/* 5. Mandatory Reason for Change */}
+            <div className="space-y-1">
+              <Label htmlFor="edit-att-reason" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Reason for Change <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="edit-att-reason"
+                value={editReason}
+                onChange={(e) => {
+                  setEditReason(e.target.value);
+                  if (editReasonError && e.target.value.trim()) {
+                    setEditReasonError(null);
+                  }
+                }}
+                placeholder="e.g. Late Coming, Invigilator Marked by Mistake..."
+                className={cn(
+                  'h-10 text-xs bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700',
+                  editReasonError && 'border-rose-500 focus-visible:ring-rose-500'
+                )}
+              />
+              {editReasonError && (
+                <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1 pt-0.5">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>{editReasonError}</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 flex-row justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEditModalOpen(false)}
+              className="text-xs h-9"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSavingEdit || !selectedEditStudent}
+              onClick={handleSubmitAttendanceEdit}
+              className="bg-[#1E2A5E] hover:bg-[#151D42] text-white font-bold text-xs h-9 px-5 cursor-pointer"
+            >
+              {isSavingEdit ? 'Submitting...' : 'Submit'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edited Attendance Confirmation Popup */}
+      <Dialog
+        open={editResultModal.open}
+        onOpenChange={(open) => setEditResultModal((prev) => ({ ...prev, open }))}
+      >
+        <DialogContent className="sm:max-w-sm w-[calc(100vw-24px)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl text-center">
+          <DialogHeader className="items-center space-y-2">
+            <div
+              className={cn(
+                'w-12 h-12 rounded-full flex items-center justify-center border',
+                editResultModal.success
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-800'
+              )}
+            >
+              {editResultModal.success ? (
+                <CheckCircle2 className="w-6 h-6" />
+              ) : (
+                <AlertCircle className="w-6 h-6" />
+              )}
+            </div>
+            <DialogTitle className="font-headline text-base font-black text-slate-900 dark:text-white">
+              {editResultModal.success ? 'Edited Attendance Submitted' : 'Edit Failed'}
+            </DialogTitle>
+            {!editResultModal.success && (
+              <DialogDescription className="text-xs text-slate-600 dark:text-slate-300">
+                {editResultModal.message}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+          <DialogFooter className="sm:justify-center pt-2">
+            <Button
+              type="button"
+              onClick={() => setEditResultModal((prev) => ({ ...prev, open: false }))}
+              className={cn(
+                'h-9 px-8 rounded-xl text-xs font-bold text-white cursor-pointer',
+                editResultModal.success
+                  ? 'bg-[#14532D] hover:bg-[#0F3F22] border border-[#166534]'
+                  : 'bg-rose-600 hover:bg-rose-700'
+              )}
+            >
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* View Student Roster Dialog (Read-Only) */}
       <Dialog open={Boolean(selectedSub)} onOpenChange={(open) => !open && setSelectedSub(null)}>

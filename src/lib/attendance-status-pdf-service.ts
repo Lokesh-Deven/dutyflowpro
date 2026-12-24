@@ -16,6 +16,21 @@ export interface RoomStatusReportItem {
   submittedAt?: string;
 }
 
+export interface AttendanceEditReportItem {
+  id: string;
+  studentName: string;
+  section: string;
+  rollNo: string;
+  subject: string;
+  roomNo: string;
+  bench: string;
+  initialStatus: 'Present' | 'Absent';
+  finalStatus: 'Present' | 'Absent';
+  reason: string;
+  requestedBy: string;
+  editedAt: string;
+}
+
 export interface GenerateAttendanceStatusPdfOptions {
   institutionName: string;
   examName: string;
@@ -23,6 +38,7 @@ export interface GenerateAttendanceStatusPdfOptions {
   sessionTime: string;
   items: RoomStatusReportItem[];
   submissions: RoomAttendanceSubmission[];
+  edits?: AttendanceEditReportItem[];
   signatory?: SignatoryInfo;
   paletteId?: PaletteId;
 }
@@ -34,6 +50,7 @@ export async function generateAttendanceStatusPdf({
   sessionTime,
   items,
   submissions,
+  edits = [],
   signatory,
   paletteId = DEFAULT_PALETTE_ID,
 }: GenerateAttendanceStatusPdfOptions): Promise<void> {
@@ -267,6 +284,90 @@ export async function generateAttendanceStatusPdf({
         5: { halign: 'center', cellWidth: 18 },
         6: { halign: 'center', cellWidth: 16 },
         7: { halign: 'center', fontStyle: 'bold', textColor: [225, 29, 72], cellWidth: 14 },
+      },
+      margin: { left: leftMargin, right: rightMargin },
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 8;
+  }
+
+  // 5b. Section 3: ATTENDANCE EDIT REQUESTED (Always rendered in PDF)
+  if (currentY > pageHeight - 60) {
+    doc.addPage();
+    currentY = 16;
+  }
+
+  const editCount = edits ? edits.length : 0;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 58, 138); // dark blue
+  doc.text(`3. ATTENDANCE EDIT REQUESTED (${editCount} Candidates)`, leftMargin, currentY);
+  currentY += 2;
+
+  if (editCount === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No edit requested.', leftMargin, currentY + 5);
+    currentY += 12;
+  } else {
+    const editTableBody: any[] = [];
+    edits.forEach((ed, idx) => {
+      editTableBody.push([
+        idx + 1,
+        ed.studentName,
+        ed.section || '—',
+        ed.rollNo,
+        ed.subject || '—',
+        `Room ${ed.roomNo}`,
+        ed.bench || '—',
+        ed.initialStatus,
+        ed.finalStatus,
+      ]);
+      editTableBody.push([
+        {
+          content: `Reason: ${ed.reason}`,
+          colSpan: 9,
+          styles: {
+            fillColor: [248, 250, 252],
+            textColor: [51, 65, 85],
+            fontStyle: 'italic',
+            fontSize: 7.5,
+            cellPadding: { top: 1.8, right: 3, bottom: 1.8, left: 10 },
+          },
+        },
+      ]);
+    });
+
+    (doc as any).autoTable({
+      startY: currentY,
+      head: [
+        ['#', 'Student Name', 'Section', 'Roll No.', 'Subject', 'Room No.', 'Bench', 'Initial Status', 'Final Status'],
+      ],
+      body: editTableBody,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [27, 54, 93],
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        fontStyle: 'bold',
+        halign: 'center',
+      },
+      bodyStyles: {
+        fontSize: 7.5,
+        textColor: [30, 41, 59],
+        cellPadding: 1.8,
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { fontStyle: 'bold', cellWidth: 34 },
+        2: { halign: 'center', cellWidth: 14 },
+        3: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
+        4: { cellWidth: 30 },
+        5: { halign: 'center', cellWidth: 18 },
+        6: { halign: 'center', cellWidth: 14 },
+        7: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
+        8: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
       },
       margin: { left: leftMargin, right: rightMargin },
     });

@@ -17,6 +17,60 @@ export async function generateQuestionPaperDistributionPdf({
   paletteId = DEFAULT_PALETTE_ID,
 }: GenerateQPDistributionPdfOptions): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  renderQuestionPaperDistributionOnDoc(doc, { data, signatory, paletteId });
+  if (typeof (doc as any).putTotalPages === 'function') {
+    (doc as any).putTotalPages('{total_pages_count_string}');
+  }
+  const safeFilename = `${data.examinationName.replace(/[^a-z0-9]/gi, '_')}_Question_Paper_Distribution.pdf`;
+  doc.save(safeFilename);
+}
+
+/**
+ * Compiles multiple sessions into a single unified PDF, inserting a fresh page break
+ * before each subsequent session while preserving the exact single-session layout.
+ */
+export async function generateAllQuestionPaperDistributionsPdf({
+  sessions,
+  examinationName,
+  signatory,
+  paletteId = DEFAULT_PALETTE_ID,
+}: {
+  sessions: QuestionPaperDistributionResult[];
+  examinationName?: string;
+  signatory?: SignatoryInfo;
+  paletteId?: PaletteId;
+}): Promise<void> {
+  const validSessions = (sessions || []).filter((s) => s && s.rooms && s.rooms.length > 0);
+  if (validSessions.length === 0) {
+    throw new Error('No allocated sessions found to export.');
+  }
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  validSessions.forEach((sessionData, idx) => {
+    if (idx > 0) doc.addPage();
+    renderQuestionPaperDistributionOnDoc(doc, {
+      data: sessionData,
+      signatory,
+      paletteId,
+    });
+  });
+
+  if (typeof (doc as any).putTotalPages === 'function') {
+    (doc as any).putTotalPages('{total_pages_count_string}');
+  }
+
+  const baseName = (examinationName || validSessions[0]?.examinationName || 'Examination').replace(/[^a-z0-9]/gi, '_');
+  doc.save(`${baseName}_All_Sessions_Question_Paper_Distribution.pdf`);
+}
+
+function renderQuestionPaperDistributionOnDoc(
+  doc: jsPDF,
+  {
+    data,
+    signatory,
+    paletteId = DEFAULT_PALETTE_ID,
+  }: GenerateQPDistributionPdfOptions
+): void {
   const palette = getPdfPalette(paletteId);
 
   const pageWidth = doc.internal.pageSize.getWidth(); // 210 mm
@@ -271,11 +325,4 @@ export async function generateQuestionPaperDistributionPdf({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.text(signatory?.designation || 'Controller of Examinations', rightSignX, signY + 4.5);
-
-  if (typeof (doc as any).putTotalPages === 'function') {
-    (doc as any).putTotalPages('{total_pages_count_string}');
-  }
-
-  const safeFilename = `${data.examinationName.replace(/[^a-z0-9]/gi, '_')}_Question_Paper_Distribution.pdf`;
-  doc.save(safeFilename);
 }

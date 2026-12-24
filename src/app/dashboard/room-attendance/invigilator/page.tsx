@@ -23,7 +23,6 @@ import {
   AttendanceExamGroup,
   AttendanceSessionItem,
 } from '@/lib/room-attendance-sync';
-import { RoomAttendanceTabs } from '@/components/dashboard/room-attendance/room-attendance-tabs';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -281,9 +280,7 @@ export default function InvigilatorAttendancePage() {
   );
 
   return (
-    <div className="space-y-5 pb-20 max-w-7xl mx-auto">
-      {/* 4-Branch Navigation Switcher */}
-      <RoomAttendanceTabs />
+    <div className="space-y-4 sm:space-y-5 pb-20 max-w-7xl mx-auto">
 
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -24,7 +24,6 @@ import {
   AttendanceSessionItem,
   AttendanceRoomRow,
 } from '@/lib/room-attendance-sync';
-import { RoomAttendanceTabs } from '@/components/dashboard/room-attendance/room-attendance-tabs';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -782,9 +781,7 @@ export default function RoomAttendanceManualPage() {
       `}</style>
 
       {/* Screen-Only Header & Top Controls */}
-      <div className="screen-only-controls space-y-6">
-        {/* 4-Branch Navigation Switcher */}
-        <RoomAttendanceTabs />
+      <div className="screen-only-controls space-y-4 sm:space-y-5">
 
         {/* Breadcrumb & Title */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
