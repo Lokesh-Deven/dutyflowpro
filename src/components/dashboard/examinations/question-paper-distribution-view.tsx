@@ -132,18 +132,82 @@ export function QuestionPaperDistributionView({
     });
   }, [allocations]);
 
-  // Per-day chronological session code (S1, S2, S3...) resetting at each new examination date
-  const sessionTagByAllocId = useMemo(() => {
-    const countsByDate: Record<string, number> = {};
-    const tagMap: Record<string, string> = {};
+  // Group sortedAllocations strictly by Examination Title (most recent / active exam first)
+  // Sessions inside each group are sorted chronologically by date & start time with S1–S3 per day scoped to that exam.
+  const groupedAllocationsByExam = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        examTitle: string;
+        latestTimestamp: number;
+        allocations: SeatingAllocationRecord[];
+        sessionTags: Record<string, string>;
+      }
+    >();
+
     for (const alloc of sortedAllocations) {
-      const dateKey = alloc.examination?.date ? formatAppDate(alloc.examination.date) : 'No Date';
-      const nextNum = (countsByDate[dateKey] || 0) + 1;
-      countsByDate[dateKey] = nextNum;
-      tagMap[alloc.id] = `S${nextNum}`;
+      const rawTitle = (alloc.examination?.examName || alloc.name || 'Examination').trim();
+      const key = rawTitle.toLowerCase().replace(/\s+/g, ' ');
+      const ts = getAllocationSortTimestamp(alloc);
+      const createdTs = alloc.createdAt ? new Date(alloc.createdAt).getTime() : 0;
+      const recencyTs = Math.max(ts === Number.MAX_SAFE_INTEGER ? 0 : ts, isNaN(createdTs) ? 0 : createdTs);
+
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          examTitle: rawTitle,
+          latestTimestamp: recencyTs,
+          allocations: [],
+          sessionTags: {},
+        });
+      }
+      const g = groups.get(key)!;
+      g.allocations.push(alloc);
+      if (recencyTs > g.latestTimestamp) {
+        g.latestTimestamp = recencyTs;
+      }
+    }
+
+    const result = Array.from(groups.values()).map((g) => {
+      g.allocations.sort((a, b) => {
+        const tsA = getAllocationSortTimestamp(a);
+        const tsB = getAllocationSortTimestamp(b);
+        if (tsA !== tsB) return tsA - tsB;
+        const endA = parseTimeToMinutes(a.examination?.endTime);
+        const endB = parseTimeToMinutes(b.examination?.endTime);
+        if (endA !== endB) return endA - endB;
+        return (a.name || '').localeCompare(b.name || '');
+      });
+
+      const countsByDate: Record<string, number> = {};
+      for (const alloc of g.allocations) {
+        const dateKey = alloc.examination?.date ? formatAppDate(alloc.examination.date) : 'No Date';
+        const nextNum = (countsByDate[dateKey] || 0) + 1;
+        countsByDate[dateKey] = nextNum;
+        g.sessionTags[alloc.id] = `S${nextNum}`;
+      }
+      return g;
+    });
+
+    result.sort((a, b) => {
+      const aHasActive = activeAllocation && a.allocations.some((x) => x.id === activeAllocation.id) ? 1 : 0;
+      const bHasActive = activeAllocation && b.allocations.some((x) => x.id === activeAllocation.id) ? 1 : 0;
+      if (aHasActive !== bHasActive) return bHasActive - aHasActive;
+      return b.latestTimestamp - a.latestTimestamp;
+    });
+
+    return result;
+  }, [sortedAllocations, activeAllocation]);
+
+  // Per-day chronological session code (S1, S2, S3...) scoped within each examination group
+  const sessionTagByAllocId = useMemo(() => {
+    const tagMap: Record<string, string> = {};
+    for (const g of groupedAllocationsByExam) {
+      Object.assign(tagMap, g.sessionTags);
     }
     return tagMap;
-  }, [sortedAllocations]);
+  }, [groupedAllocationsByExam]);
 
   // Determine current active allocation to use
   const currentAllocation = useMemo(() => {
@@ -357,116 +421,144 @@ export function QuestionPaperDistributionView({
             </div>
           </div>
 
-          {sortedAllocations.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
-              {sortedAllocations.map((alloc) => {
-                const isSelected = currentAllocation?.id === alloc.id;
-                const examDate = alloc.examination?.date;
-                const dateDisplay = examDate ? formatAppDate(examDate) : 'No Date';
+          {groupedAllocationsByExam.length > 0 ? (
+            <div className="space-y-4">
+              {groupedAllocationsByExam.map((group) => (
+                <div
+                  key={group.key}
+                  className="rounded-2xl bg-black/20 border border-white/20 p-3.5 space-y-3 shadow-inner"
+                >
+                  {/* Prominent High-Contrast Examination Title Header */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/15">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="h-7 w-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+                        <FileText className="w-3.5 h-3.5 text-sky-300" />
+                      </div>
+                      <h2 className="font-headline font-black text-sm sm:text-base tracking-wide text-white uppercase leading-snug break-words">
+                        {group.examTitle}
+                      </h2>
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="self-start sm:self-center shrink-0 bg-white/10 text-sky-200 border-white/25 text-[10.5px] font-bold px-2.5 py-0.5"
+                    >
+                      {group.allocations.length} {group.allocations.length === 1 ? 'Session' : 'Sessions'}
+                    </Badge>
+                  </div>
 
-                const subjectNames =
-                  alloc.subjectStats && alloc.subjectStats.length > 0
-                    ? alloc.subjectStats.map((s) => s.subjectName).join(', ')
-                    : alloc.examination?.examName || alloc.name || 'Examination';
+                  {/* 5-per-row session buttons strictly isolated to this examination */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                    {group.allocations.map((alloc) => {
+                      const isSelected = currentAllocation?.id === alloc.id;
+                      const examDate = alloc.examination?.date;
+                      const dateDisplay = examDate ? formatAppDate(examDate) : 'No Date';
 
-                let timingStr = '';
-                if (alloc.examination?.startTime && alloc.examination?.endTime) {
-                  timingStr = formatTimingRange12Hour(alloc.examination.startTime, alloc.examination.endTime, '–');
-                } else if (alloc.examination?.startTime) {
-                  timingStr = alloc.examination.startTime;
-                } else {
-                  timingStr = 'Session Exam';
-                }
+                      const subjectNames =
+                        alloc.subjectStats && alloc.subjectStats.length > 0
+                          ? alloc.subjectStats.map((s) => s.subjectName).join(', ')
+                          : alloc.examination?.examName || alloc.name || 'Examination';
 
-                const totalPapers =
-                  alloc.summary?.totalStudents ??
-                  (alloc.subjectStats?.reduce((sum, s) => sum + (s.allocatedCount || s.totalStudents || 0), 0) ?? 0);
+                      let timingStr = '';
+                      if (alloc.examination?.startTime && alloc.examination?.endTime) {
+                        timingStr = formatTimingRange12Hour(alloc.examination.startTime, alloc.examination.endTime, '–');
+                      } else if (alloc.examination?.startTime) {
+                        timingStr = alloc.examination.startTime;
+                      } else {
+                        timingStr = 'Session Exam';
+                      }
 
-                return (
-                  <button
-                    key={alloc.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedAllocationId(alloc.id);
-                      setActiveAllocation(alloc);
-                    }}
-                    className={cn(
-                      "text-left p-2.5 rounded-xl border transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between gap-1.5 min-w-0 shadow-xs group",
-                      isSelected
-                        ? "bg-white text-slate-900 border-2 border-sky-400 shadow-md ring-2 ring-sky-400/40"
-                        : "bg-white/10 hover:bg-white/15 text-white border-white/20 hover:border-white/40"
-                    )}
-                  >
-                    {/* Top Accent Strip */}
-                    <div
-                      className={cn(
-                        "absolute top-0 left-0 right-0 h-1",
-                        isSelected ? "bg-sky-500" : "bg-white/20 group-hover:bg-white/40"
-                      )}
-                    />
+                      const totalPapers =
+                        alloc.summary?.totalStudents ??
+                        (alloc.subjectStats?.reduce((sum, s) => sum + (s.allocatedCount || s.totalStudents || 0), 0) ?? 0);
 
-                    {/* Row 1: Date & Session Tag + Papers Count Badge */}
-                    <div className="flex items-start justify-between gap-1.5 pt-0.5">
-                      <span
-                        className={cn(
-                          "text-[11px] font-bold flex items-center gap-1 min-w-0",
-                          isSelected ? "text-indigo-700" : "text-sky-300"
-                        )}
-                      >
-                        <Calendar className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{dateDisplay}</span>
-                        <span className={cn("shrink-0", isSelected ? "text-slate-400" : "text-white/40")}>•</span>
-                        <span
+                      return (
+                        <button
+                          key={alloc.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedAllocationId(alloc.id);
+                            setActiveAllocation(alloc);
+                          }}
                           className={cn(
-                            "px-1.5 py-0.5 rounded text-[9.5px] font-extrabold leading-none shrink-0 border",
+                            "text-left p-2.5 rounded-xl border transition-all cursor-pointer relative overflow-hidden flex flex-col justify-between gap-1.5 min-w-0 shadow-xs group",
                             isSelected
-                              ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                              : "bg-white/15 text-white border-white/25"
+                              ? "bg-white text-slate-900 border-2 border-sky-400 shadow-md ring-2 ring-sky-400/40"
+                              : "bg-white/10 hover:bg-white/15 text-white border-white/20 hover:border-white/40"
                           )}
                         >
-                          {sessionTagByAllocId[alloc.id] || 'S1'}
-                        </span>
-                      </span>
+                          {/* Top Accent Strip */}
+                          <div
+                            className={cn(
+                              "absolute top-0 left-0 right-0 h-1",
+                              isSelected ? "bg-sky-500" : "bg-white/20 group-hover:bg-white/40"
+                            )}
+                          />
 
-                      <Badge
-                        variant={isSelected ? "default" : "outline"}
-                        className={cn(
-                          "h-4 text-[9.5px] font-bold px-1.5 shrink-0 shadow-3xs",
-                          isSelected
-                            ? "bg-emerald-600 text-white border-transparent"
-                            : "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
-                        )}
-                      >
-                        {totalPapers} Papers
-                      </Badge>
-                    </div>
+                          {/* Row 1: Date & Session Tag + Papers Count Badge */}
+                          <div className="flex items-start justify-between gap-1.5 pt-0.5">
+                            <span
+                              className={cn(
+                                "text-[11px] font-bold flex items-center gap-1 min-w-0",
+                                isSelected ? "text-indigo-700" : "text-sky-300"
+                              )}
+                            >
+                              <Calendar className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{dateDisplay}</span>
+                              <span className={cn("shrink-0", isSelected ? "text-slate-400" : "text-white/40")}>•</span>
+                              <span
+                                className={cn(
+                                  "px-1.5 py-0.5 rounded text-[9.5px] font-extrabold leading-none shrink-0 border",
+                                  isSelected
+                                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                    : "bg-white/15 text-white border-white/25"
+                                )}
+                              >
+                                {sessionTagByAllocId[alloc.id] || 'S1'}
+                              </span>
+                            </span>
 
-                    {/* Row 2: Subject Title */}
-                    <div
-                      className={cn(
-                        "font-headline font-bold text-xs truncate leading-snug",
-                        isSelected ? "text-slate-900" : "text-white"
-                      )}
-                      title={subjectNames}
-                    >
-                      {subjectNames}
-                    </div>
+                            <Badge
+                              variant={isSelected ? "default" : "outline"}
+                              className={cn(
+                                "h-4 text-[9.5px] font-bold px-1.5 shrink-0 shadow-3xs",
+                                isSelected
+                                  ? "bg-emerald-600 text-white border-transparent"
+                                  : "bg-emerald-500/20 text-emerald-300 border-emerald-400/40"
+                              )}
+                            >
+                              {totalPapers} Papers
+                            </Badge>
+                          </div>
 
-                    {/* Row 3: Timings */}
-                    <div
-                      className={cn(
-                        "flex items-center gap-1 text-[10px] font-medium truncate pt-1 border-t",
-                        isSelected
-                          ? "text-slate-500 border-slate-100"
-                          : "text-indigo-200/80 border-white/10"
-                      )}
-                    >
-                      <Clock className="w-2.5 h-2.5 shrink-0 opacity-80" />
-                      <span className="truncate">{timingStr}</span>
-                    </div>
-                  </button>
-                );
-              })}
+                          {/* Row 2: Subject Title */}
+                          <div
+                            className={cn(
+                              "font-headline font-bold text-xs truncate leading-snug",
+                              isSelected ? "text-slate-900" : "text-white"
+                            )}
+                            title={subjectNames}
+                          >
+                            {subjectNames}
+                          </div>
+
+                          {/* Row 3: Timings */}
+                          <div
+                            className={cn(
+                              "flex items-center gap-1 text-[10px] font-medium truncate pt-1 border-t",
+                              isSelected
+                                ? "text-slate-500 border-slate-100"
+                                : "text-indigo-200/80 border-white/10"
+                            )}
+                          >
+                            <Clock className="w-2.5 h-2.5 shrink-0 opacity-80" />
+                            <span className="truncate">{timingStr}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-white/10 border border-white/15">
