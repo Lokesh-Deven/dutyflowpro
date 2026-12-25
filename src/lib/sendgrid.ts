@@ -42,11 +42,11 @@ export function formatSalutationName(rawName: string): string {
 
 /**
  * Generate plain text email body matching exact specification:
- * "Greetings! [Invigilator Name], Your examination duties have been assigned. Please find the attached Duty Summary for your reference. Regards DutyFlow - Examination Duty Management Platform"
+ * "Warm greetings, [Invigilator Name], Your examination duties have been assigned. Please find the attached Duty Summary for your reference. Regards DutyFlow - Examination Duty Management Platform"
  */
 export function generatePlainTextEmail(invigilatorName: string): string {
   const salutationName = formatSalutationName(invigilatorName);
-  return `Greetings! ${salutationName},\n\nYour examination duties have been assigned. Please find the attached Duty Summary for your reference.\n\nRegards,\nDutyFlow`;
+  return `Warm greetings, ${salutationName},\n\nYour examination duties have been assigned. Please find the attached Duty Summary for your reference.\n\nRegards,\nDutyFlow`;
 }
 
 /**
@@ -137,7 +137,7 @@ export function generateHtmlEmail(invigilatorName: string, examName?: string, co
           <tr>
             <td style="padding:26px 24px 24px 24px;">
               <p class="df-body-text" style="margin:0 0 10px 0; font-size:15.5px; color:#1e293b; line-height:1.5;">
-                Greetings! <strong>${salutationName}</strong>,
+                Warm greetings, <strong>${salutationName}</strong>,
               </p>
               <p class="df-body-text" style="margin:0 0 20px 0; font-size:14.5px; color:#334155; line-height:1.6;">
                 Your examination duties have been assigned. Please find the attached Duty Summary for your reference.
@@ -401,7 +401,7 @@ export function generateDutyReminderPlainText(item: DutyReminderEmailItem, colle
     'Please report to the Examination Cell / Control Room at least 30 minutes before the session commencement.';
 
   return [
-    `Greetings! ${salutation},`,
+    `Warm greetings, ${salutation},`,
     '',
     `This is an automated reminder for your upcoming examination ${item.role} duty at ${inst}:`,
     '',
@@ -512,7 +512,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
           <tr>
             <td style="padding:24px 24px 22px 24px;">
               <p class="df-body-text" style="margin:0 0 8px 0; font-size:15px; color:#1e293b; line-height:1.5;">
-                Greetings! <strong>${salutation}</strong>,
+                Warm greetings, <strong>${salutation}</strong>,
               </p>
               <p class="df-body-text" style="margin:0 0 18px 0; font-size:14px; color:#334155; line-height:1.55;">
                 This is a reminder for your scheduled examination duty. Please review your assignment details below:
