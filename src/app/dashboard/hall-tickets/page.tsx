@@ -64,53 +64,18 @@ export default function HallTicketsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-      {/* Sub-Branch Navigation Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-1.5 shadow-xs flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-1.5 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => switchTab('directory')}
-            className={cn(
-              "flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer",
-              activeTab === 'directory'
-                ? "bg-[#6342e8] text-white shadow-md shadow-indigo-600/20"
-                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70"
-            )}
-          >
-            <Users className="w-4 h-4 shrink-0" />
-            <span>Student Profile</span>
-            <span className="hidden md:inline-block text-[11px] font-normal opacity-80">
-              (Data & Photos)
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab('generator')}
-            className={cn(
-              "flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer",
-              activeTab === 'generator'
-                ? "bg-[#6342e8] text-white shadow-md shadow-indigo-600/20"
-                : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70"
-            )}
-          >
-            <Ticket className="w-4 h-4 shrink-0" />
-            <span>Admission Tickets</span>
-            <span className="hidden md:inline-block text-[11px] font-normal opacity-80">
-              (Live Timetable)
-            </span>
-          </button>
-
-          <Link
-            href="/dashboard/marks-upload"
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70"
-          >
-            <Trophy className="w-4 h-4 shrink-0" />
-            <span>Marks & Results</span>
-          </Link>
+    <div className="space-y-4 max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5">
+      {/* Clean Page Title (redundant top 3-button bar removed; navigation lives in sidebar) */}
+      {activeTab === 'directory' && (
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400 shrink-0">
+            <Users className="w-5 h-5" />
+          </div>
+          <h1 className="font-headline text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+            Student Profile
+          </h1>
         </div>
-      </div>
+      )}
 
       {/* Tab Panels */}
       {activeTab === 'directory' ? (

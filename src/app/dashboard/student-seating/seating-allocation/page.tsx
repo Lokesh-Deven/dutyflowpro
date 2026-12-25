@@ -3745,9 +3745,6 @@ function SeatingAllocationWizardContent() {
                     <span className="font-headline font-bold text-xs text-[#1E2A5E] uppercase tracking-wider">
                       3-Column Room Configuration Applied
                     </span>
-                    <p className="text-[11px] text-slate-600">
-                      Covers Left Side Benches, Middle Benches ({activeAllocation.threeColumnConfig.middlePattern || 'All Three Seats'}), and Right Side Benches for 3-column rooms.
-                    </p>
                   </div>
                 </div>
                 <Badge variant="outline" className="bg-white text-purple-700 border-purple-200 text-[10px] font-bold self-start sm:self-auto">
@@ -3945,21 +3942,6 @@ function SeatingAllocationWizardContent() {
 
               <Button
                 size="sm"
-                onClick={() => {
-                  setActiveAllocation(null);
-                  setCurrentStep(1);
-                  if (typeof window !== 'undefined') {
-                    window.history.replaceState({}, '', '/dashboard/student-seating/seating-allocation');
-                  }
-                }}
-                className="h-9 text-xs font-bold px-4 gap-2 bg-[#6342e8] hover:bg-[#5130d8] text-white shadow-md shadow-purple-900/20 ring-2 ring-purple-300/40 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                New Allocation
-              </Button>
-
-              <Button
-                size="sm"
                 variant="outline"
                 onClick={handleDownloadIndexPdf}
                 disabled={isDownloadingPdf}
@@ -3987,7 +3969,7 @@ function SeatingAllocationWizardContent() {
                 className="h-9 text-xs font-bold px-3.5 gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>{isDownloadingZip ? `Bundling ${zipProgress}...` : 'Download PDFs (ZIP)'}</span>
+                <span>{isDownloadingZip ? `Bundling ${zipProgress}...` : 'Download Section Wise PDFs (Zip)'}</span>
               </Button>
             </div>
           </div>

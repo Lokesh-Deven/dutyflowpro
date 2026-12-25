@@ -541,7 +541,10 @@ export async function generateRoomSeatingPlanPdf(
 }
 
 /**
- * 1b. Generate Individual Room PDFs Named "<RoomNo>,<Sec1>,<Sec2>....pdf" and Bundle into a .ZIP Archive
+ * 1b. Group & Merge Rooms by Section into Section-Named PDFs ("2A.pdf", "2B.pdf", ...)
+ * and Bundle into a Single .ZIP Archive.
+ * If a room is shared by multiple sections (e.g. 2A and 2F in Room 106), its seating plan
+ * page is included in EVERY matching section's PDF so each section PDF is 100% complete.
  */
 export async function downloadRoomSeatingPlansZip(
   options: Omit<GenerateRoomSeatingPdfOptions, 'roomPlan'> & {
@@ -550,34 +553,103 @@ export async function downloadRoomSeatingPlansZip(
 ): Promise<{ total: number; fileName: string }> {
   const { allocation, onProgress, ...rest } = options;
   const plans = allocation.roomPlans || [];
+  const natSort = (a: string, b: string) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+  // Build Section -> Set of roomPlans containing >= 1 student from that section
+  const sectionRoomsMap = new Map<string, RoomSeatingPlan[]>();
+  const sectionSeenRoomIds = new Map<string, Set<string>>();
+
+  for (const plan of plans) {
+    const sectionsInRoom = new Set<string>();
+    for (const bench of plan.benches || []) {
+      for (const seat of bench.seats || []) {
+        const rawSec = seat?.student?.section?.trim();
+        if (rawSec) sectionsInRoom.add(rawSec);
+      }
+    }
+
+    const roomKey = String(plan.roomId || plan.roomNo || '').trim().toLowerCase();
+    for (const sec of sectionsInRoom) {
+      if (!sectionRoomsMap.has(sec)) {
+        sectionRoomsMap.set(sec, []);
+        sectionSeenRoomIds.set(sec, new Set());
+      }
+      const seen = sectionSeenRoomIds.get(sec)!;
+      if (!seen.has(roomKey)) {
+        seen.add(roomKey);
+        sectionRoomsMap.get(sec)!.push(plan);
+      }
+    }
+  }
+
+  // Sort sections naturally (1A, 1B, 2A, 2B, 2D, 2E, 2F...)
+  const sectionEntries = Array.from(sectionRoomsMap.entries()).sort(([a], [b]) =>
+    natSort(a, b)
+  );
+
+  // Fallback to per-room PDFs only if no section labels exist on students
   const zip = new JSZip();
   const usedNames = new Set<string>();
 
-  for (let i = 0; i < plans.length; i++) {
-    const plan = plans[i];
-    const doc = await buildRoomSeatingPlanDoc({
-      ...rest,
-      allocation,
-      roomPlan: plan,
-    });
-    const arrayBuffer = doc.output('arraybuffer');
-
-    let fileName = getRoomPdfFileName(plan);
-    if (usedNames.has(fileName.toLowerCase())) {
-      const base = fileName.replace(/\.pdf$/i, '');
-      let idx = 2;
-      while (usedNames.has(`${base}_${idx}.pdf`.toLowerCase())) idx++;
-      fileName = `${base}_${idx}.pdf`;
+  if (sectionEntries.length === 0) {
+    for (let i = 0; i < plans.length; i++) {
+      const plan = plans[i];
+      const doc = await buildRoomSeatingPlanDoc({
+        ...rest,
+        allocation,
+        roomPlan: plan,
+      });
+      const arrayBuffer = doc.output('arraybuffer');
+      let fileName = getRoomPdfFileName(plan);
+      if (usedNames.has(fileName.toLowerCase())) {
+        const base = fileName.replace(/\.pdf$/i, '');
+        let idx = 2;
+        while (usedNames.has(`${base}_${idx}.pdf`.toLowerCase())) idx++;
+        fileName = `${base}_${idx}.pdf`;
+      }
+      usedNames.add(fileName.toLowerCase());
+      zip.file(fileName, arrayBuffer);
+      if (onProgress) onProgress(i + 1, plans.length);
+      if ((i + 1) % 5 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    usedNames.add(fileName.toLowerCase());
-    zip.file(fileName, arrayBuffer);
+  } else {
+    for (let i = 0; i < sectionEntries.length; i++) {
+      const [sectionName, sectionRooms] = sectionEntries[i];
 
-    if (onProgress) {
-      onProgress(i + 1, plans.length);
-    }
+      // Sort collected rooms for this section in natural ascending room-number order
+      const sortedRooms = [...sectionRooms].sort((a, b) =>
+        natSort(String(a.roomNo || ''), String(b.roomNo || ''))
+      );
 
-    if ((i + 1) % 5 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Merge all room seating plan pages for this section using the exact existing room PDF design
+      const doc = await buildRoomSeatingPlanDoc({
+        ...rest,
+        allocation: {
+          ...allocation,
+          roomPlans: sortedRooms,
+        },
+      });
+      const arrayBuffer = doc.output('arraybuffer');
+
+      const safeSection = sectionName.replace(/[/\\:*?"<>|]/g, '_').trim() || `Section_${i + 1}`;
+      let fileName = `${safeSection}.pdf`;
+      if (usedNames.has(fileName.toLowerCase())) {
+        const base = fileName.replace(/\.pdf$/i, '');
+        let idx = 2;
+        while (usedNames.has(`${base}_${idx}.pdf`.toLowerCase())) idx++;
+        fileName = `${base}_${idx}.pdf`;
+      }
+      usedNames.add(fileName.toLowerCase());
+      zip.file(fileName, arrayBuffer);
+
+      if (onProgress) {
+        onProgress(i + 1, sectionEntries.length);
+      }
+
+      if ((i + 1) % 3 === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
     }
   }
 
@@ -598,7 +670,7 @@ export async function downloadRoomSeatingPlansZip(
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  return { total: plans.length, fileName: zipFileName };
+  return { total: sectionEntries.length || plans.length, fileName: zipFileName };
 }
 
 /**
