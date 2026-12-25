@@ -502,21 +502,17 @@ export async function generateMasterRoomAllocationsPdf({
 
 /**
  * 3. Generate Reliever's Duty Slips PDF
- * Exactly 2 Slips Per Page designed specifically for printing and cutting.
+ * Print-friendly Classic Academic (Monochrome) layout — exactly 2 slips per A4 portrait page.
  */
 export async function generateRelieverDutySlipsPdf({
   examination,
   allocation,
   institutionName = 'Institution Name',
   examName = 'Examination',
-  signatory,
-  paletteId = DEFAULT_PALETTE_ID,
 }: GenerateRoomPdfOptions): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const palette = getPdfPalette(paletteId);
 
   const pageWidth = doc.internal.pageSize.getWidth(); // 210 mm
-  const pageHeight = doc.internal.pageSize.getHeight(); // 297 mm
   const leftMargin = 12;
   const rightMargin = 12;
   const contentWidth = pageWidth - leftMargin - rightMargin; // 186 mm
@@ -533,13 +529,38 @@ export async function generateRelieverDutySlipsPdf({
   });
 
   const formattedDate = formatAppDateWithDay(examination.date, 'Examination Date');
+  const formattedTimings = formatTimingRange12Hour(examination.startTime, examination.endTime);
 
-  // Height allocated for each slip is exactly half page (~134mm)
-  const slipHeight = 132;
+  // Fixed A4 layout: 10mm top margin, 131mm slip 1, 11mm cut guide, 131mm slip 2
+  const slipHeight = 131;
   const slipPositions = [
-    { startY: 8 },    // Top slip
-    { startY: 150 },  // Bottom slip
+    { startY: 10 },   // Top slip (10 -> 141mm)
+    { startY: 152 },  // Bottom slip (152 -> 283mm)
   ];
+  const padX = 6.5;
+  const padY = 4.5;
+  const innerLeft = leftMargin + padX;
+  const innerRight = pageWidth - rightMargin - padX;
+  const innerWidth = contentWidth - padX * 2; // 173 mm
+
+  // Exact column widths: 9% | 23% | 28% | 20% | 20%
+  const colW0 = innerWidth * 0.09;
+  const colW1 = innerWidth * 0.23;
+  const colW2 = innerWidth * 0.28;
+  const colW3 = innerWidth * 0.20;
+  const colW4 = innerWidth * 0.20;
+
+  // Small crisp vector scissor icon for the cut guide
+  const drawScissorIcon = (cx: number, cy: number) => {
+    doc.setDrawColor(75, 85, 99); // #4b5563
+    doc.setLineWidth(0.28);
+    // Two handle rings
+    doc.circle(cx - 1.3, cy - 0.85, 0.55, 'S');
+    doc.circle(cx - 1.3, cy + 0.85, 0.55, 'S');
+    // Crossing blades
+    doc.line(cx - 0.8, cy - 0.55, cx + 1.8, cy + 0.9);
+    doc.line(cx - 0.8, cy + 0.55, cx + 1.8, cy - 0.9);
+  };
 
   relievers.forEach((reliever, idx) => {
     const slotInPage = idx % 2;
@@ -549,77 +570,141 @@ export async function generateRelieverDutySlipsPdf({
 
     const { startY } = slipPositions[slotInPage];
 
-    // Outer Slip Border
-    doc.setDrawColor(180, 190, 205);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(leftMargin, startY, contentWidth, slipHeight, 2, 2, 'S');
+    // Pure white slip background + crisp 1.25pt (0.44mm) solid #1f2937 square border
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(31, 41, 55); // #1f2937
+    doc.setLineWidth(0.44);
+    doc.rect(leftMargin, startY, contentWidth, slipHeight, 'FD');
 
-    // Slip Header Box
-    const headerH = 18;
-    doc.setFillColor(palette.rgb.primary[0], palette.rgb.primary[1], palette.rgb.primary[2]);
-    doc.rect(leftMargin, startY, contentWidth, headerH, 'F');
+    // ================= MONOCHROME HEADER =================
+    let cursorY = startY + padY + 4.2;
 
-    // Institution Name
+    // 1. College Name: Bold Serif, 14pt, #111827, subtle letter-spacing
+    doc.setFont('times', 'bold');
+    doc.setFontSize(14);
+    doc.setTextColor(17, 24, 39); // #111827
+    doc.text(institutionName.toUpperCase(), pageWidth / 2, cursorY, {
+      align: 'center',
+      charSpace: 0.2,
+    });
+    cursorY += 4.8;
+
+    // 2. Exam / Session Subtitle: Serif, 10pt, #374151
+    doc.setFont('times', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(55, 65, 81); // #374151
+    doc.text(examName, pageWidth / 2, cursorY, { align: 'center' });
+    cursorY += 3.0;
+
+    // 3. RELIEVER'S DUTY SLIP Title framed by 0.75pt (0.26mm) solid #4b5563 top/bottom rules
+    const titleText = "RELIEVER'S DUTY SLIP";
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(255, 255, 255);
-    doc.text(institutionName.toUpperCase(), pageWidth / 2, startY + 6, { align: 'center' });
+    doc.setFontSize(10.5);
+    doc.setTextColor(17, 24, 39); // #111827
+    const titleW = doc.getTextWidth(titleText) + 11; // ~5.5mm padding left & right
+    const titleRuleTopY = cursorY;
+    const titleBaselineY = titleRuleTopY + 4.0;
+    const titleRuleBotY = titleRuleTopY + 5.2;
 
-    // Examination Name
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(226, 232, 240);
-    doc.text(examName, pageWidth / 2, startY + 11, { align: 'center' });
+    doc.setDrawColor(75, 85, 99); // #4b5563
+    doc.setLineWidth(0.26);
+    doc.line(pageWidth / 2 - titleW / 2, titleRuleTopY, pageWidth / 2 + titleW / 2, titleRuleTopY);
+    doc.line(pageWidth / 2 - titleW / 2, titleRuleBotY, pageWidth / 2 + titleW / 2, titleRuleBotY);
+    doc.text(titleText, pageWidth / 2, titleBaselineY, { align: 'center', charSpace: 0.25 });
 
-    // Title: RELIEVER'S DUTY SLIP
+    // Double bottom rule (2pt visual weight) separating header from metadata
+    const headerDoubleY = titleRuleBotY + 2.4;
+    doc.setDrawColor(31, 41, 55); // #1f2937
+    doc.setLineWidth(0.32);
+    doc.line(innerLeft, headerDoubleY, innerRight, headerDoubleY);
+    doc.line(innerLeft, headerDoubleY + 0.85, innerRight, headerDoubleY + 0.85);
+
+    // ================= METADATA SECTION (2-Row Layout) =================
+    const metaRow1Y = headerDoubleY + 5.4;
+
+    // Row 1: Reliever's Name (left, bold #111827) | Designation (right-aligned)
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.setTextColor(255, 255, 255);
-    doc.text("RELIEVER'S DUTY SLIP", pageWidth / 2, startY + 16, { align: 'center' });
-
-    // Reliever Information Grid
-    const infoY = startY + headerH + 3;
+    doc.setTextColor(75, 85, 99); // #4b5563
+    doc.text("Reliever's Name: ", innerLeft, metaRow1Y);
+    const rnLabelW = doc.getTextWidth("Reliever's Name: ");
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(10.2);
+    doc.setTextColor(17, 24, 39); // #111827
+    doc.text(reliever.relieverName, innerLeft + rnLabelW, metaRow1Y);
 
-    // Row 1
-    doc.text("Reliever's Name:", leftMargin + 4, infoY + 3.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(79, 70, 229);
-    doc.text(reliever.relieverName, leftMargin + 28, infoY + 3.5);
-
-    doc.setTextColor(30, 41, 59);
-    doc.setFont('helvetica', 'bold');
-    doc.text("Designation:", leftMargin + 105, infoY + 3.5);
+    const desigVal = reliever.designation || 'Lecturer';
     doc.setFont('helvetica', 'normal');
-    doc.text(reliever.designation || 'Lecturer', leftMargin + 125, infoY + 3.5);
-
-    // Row 2
+    doc.setFontSize(10.2);
+    const desigValW = doc.getTextWidth(desigVal);
+    doc.setTextColor(17, 24, 39);
+    doc.text(desigVal, innerRight, metaRow1Y, { align: 'right' });
     doc.setFont('helvetica', 'bold');
-    doc.text("Date:", leftMargin + 4, infoY + 8.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(formattedDate, leftMargin + 14, infoY + 8.5);
+    doc.setFontSize(9.5);
+    doc.setTextColor(75, 85, 99);
+    doc.text('Designation: ', innerRight - desigValW, metaRow1Y, { align: 'right' });
+
+    // Row 2: Date (left) | Timings (centered) | Subject (right-aligned, bold #111827)
+    const metaRow2Y = metaRow1Y + 5.2;
 
     doc.setFont('helvetica', 'bold');
-    doc.text("Timings:", leftMargin + 66, infoY + 8.5);
+    doc.setFontSize(9.5);
+    doc.setTextColor(75, 85, 99);
+    doc.text('Date: ', innerLeft, metaRow2Y);
+    const dateLabelW = doc.getTextWidth('Date: ');
     doc.setFont('helvetica', 'normal');
-    doc.text(formatTimingRange12Hour(examination.startTime, examination.endTime), leftMargin + 79, infoY + 8.5);
+    doc.setFontSize(10.2);
+    doc.setTextColor(17, 24, 39);
+    doc.text(formattedDate, innerLeft + dateLabelW, metaRow2Y);
 
+    // Centered Timings
+    const timLabel = 'Timings: ';
     doc.setFont('helvetica', 'bold');
-    doc.text("Subject:", leftMargin + 130, infoY + 8.5);
+    doc.setFontSize(9.5);
+    const timLabelW = doc.getTextWidth(timLabel);
     doc.setFont('helvetica', 'normal');
-    doc.text(examination.subject, leftMargin + 143, infoY + 8.5);
+    doc.setFontSize(10.2);
+    const timValW = doc.getTextWidth(formattedTimings);
+    const timStartX = pageWidth / 2 - (timLabelW + timValW) / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(75, 85, 99);
+    doc.text(timLabel, timStartX, metaRow2Y);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10.2);
+    doc.setTextColor(17, 24, 39);
+    doc.text(formattedTimings, timStartX + timLabelW, metaRow2Y);
 
-    // Table of Assigned Rooms
-    const tableStartY = infoY + 12;
+    // Right-aligned Subject (bold value)
+    const subjVal = examination.subject || '';
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.2);
+    const subjValW = doc.getTextWidth(subjVal);
+    doc.setTextColor(17, 24, 39);
+    doc.text(subjVal, innerRight, metaRow2Y, { align: 'right' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(75, 85, 99);
+    doc.text('Subject: ', innerRight - subjValW, metaRow2Y, { align: 'right' });
+
+    // Thin divider below metadata (0.75pt solid #d1d5db)
+    const metaBottomY = metaRow2Y + 2.4;
+    doc.setDrawColor(209, 213, 219); // #d1d5db
+    doc.setLineWidth(0.26);
+    doc.line(innerLeft, metaBottomY, innerRight, metaBottomY);
+
+    // ================= DUTY TABLE =================
+    const tableStartY = metaBottomY + 3.0;
     const roomRows = reliever.rooms.map((rm, rIdx) => [
       (rIdx + 1).toString(),
       rm,
       roomToInvigilatorMap[rm] || 'Invigilator',
-      '', // Blank for handwritten timings
-      '', // Blank for handwritten signature
+      '', // Blank write-in Timings
+      '', // Blank write-in Invigilator's Sign
     ]);
+
+    // Scale vertical padding slightly only if a slip has 6+ rows so the footer stays anchored inside 131mm
+    const rowVertPad = reliever.rooms.length >= 6 ? 1.5 : 2.2;
 
     (doc as any).autoTable({
       startY: tableStartY,
@@ -627,54 +712,87 @@ export async function generateRelieverDutySlipsPdf({
       body: roomRows,
       theme: 'grid',
       headStyles: {
-        fillColor: [241, 245, 249],
-        textColor: [30, 41, 59],
-        fontSize: 7.5,
+        fillColor: [243, 244, 246], // #f3f4f6
+        textColor: [17, 24, 39],    // #111827
+        fontSize: 9.8,
         fontStyle: 'bold',
         halign: 'center',
         valign: 'middle',
-        minCellHeight: 6,
+        lineColor: [55, 65, 81],    // #374151
+        lineWidth: 0.30,            // 0.85pt
+        cellPadding: { top: 2.0, right: 1.5, bottom: 2.0, left: 1.5 },
       },
       bodyStyles: {
-        fontSize: 8,
-        textColor: [30, 41, 59],
+        fillColor: [255, 255, 255],
+        fontSize: 10.2,
+        textColor: [17, 24, 39],    // #111827
         valign: 'middle',
-        minCellHeight: 7.5,
+        lineColor: [107, 114, 128], // #6b7280
+        lineWidth: 0.26,            // 0.75pt
+        cellPadding: { top: rowVertPad, right: 2.0, bottom: rowVertPad, left: 2.0 },
       },
       columnStyles: {
-        0: { cellWidth: 14, halign: 'center' },
-        1: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
-        2: { cellWidth: 64, halign: 'left' },
-        3: { cellWidth: 40, halign: 'center' },
-        4: { cellWidth: 34, halign: 'center' },
+        0: { cellWidth: colW0, halign: 'center' },
+        1: { cellWidth: colW1, halign: 'center', fontStyle: 'bold' },
+        2: { cellWidth: colW2, halign: 'left' },
+        3: { cellWidth: colW3, halign: 'center' },
+        4: { cellWidth: colW4, halign: 'center' },
       },
-      margin: { left: leftMargin + 4, right: rightMargin + 4 },
-      tableWidth: contentWidth - 8,
+      margin: { left: innerLeft, right: rightMargin + padX },
+      tableWidth: innerWidth,
+      pageBreak: 'avoid',
     });
 
-    // Slip Bottom: Reliever Signature
-    const slipBottomY = startY + slipHeight - 11;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(71, 85, 105);
-    doc.text("Verified & Relieved as noted above", leftMargin + 6, slipBottomY + 4);
+    // ================= FOOTER & SIGNATURE BLOCK (Anchored Inside Bottom Border) =================
+    const slipBottomContentY = startY + slipHeight - padY; // 4.5mm above bottom border
+    const sigSubY = slipBottomContentY - 0.5;
+    const sigLabelY = sigSubY - 4.0;
+    const sigLineY = sigLabelY - 3.6;
+
+    // Left: Verified & Relieved as noted above (italic Serif, 9.8pt, #374151)
+    doc.setFont('times', 'italic');
+    doc.setFontSize(9.8);
+    doc.setTextColor(55, 65, 81); // #374151
+    doc.text('Verified & Relieved as noted above', innerLeft, sigLabelY);
+
+    // Right: Centered signature block (min-width 50mm)
+    const sigBlockW = 54;
+    const sigCenterX = innerRight - sigBlockW / 2;
+    doc.setDrawColor(55, 65, 81); // #374151
+    doc.setLineWidth(0.30);       // 0.85pt
+    doc.line(innerRight - sigBlockW, sigLineY, innerRight, sigLineY);
 
     doc.setFont('helvetica', 'bold');
-    doc.text("Signature of the Reliever:", pageWidth - rightMargin - 52, slipBottomY);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`(${reliever.relieverName})`, pageWidth - rightMargin - 40, slipBottomY + 5, { align: 'center' });
+    doc.setFontSize(9.5);
+    doc.setTextColor(17, 24, 39); // #111827
+    doc.text('Signature of the Reliever', sigCenterX, sigLabelY, { align: 'center' });
 
-    // Draw dotted cut line between Slip 1 and Slip 2 if on top slot
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(55, 65, 81); // #374151
+    doc.text(`(${reliever.relieverName})`, sigCenterX, sigSubY, { align: 'center' });
+
+    // ================= 11mm CUT GUIDE BETWEEN SLIP 1 & SLIP 2 =================
     if (slotInPage === 0 && idx + 1 < relievers.length) {
-      const cutLineY = 144;
-      doc.setDrawColor(160, 174, 192);
+      const cutLineY = 146.5; // midpoint between 141mm and 152mm
+      doc.setDrawColor(107, 114, 128); // #6b7280
+      doc.setLineWidth(0.35);          // 1pt
       doc.setLineDashPattern([2, 2], 0);
       doc.line(leftMargin, cutLineY, pageWidth - rightMargin, cutLineY);
+      doc.setLineDashPattern([], 0);
+
+      // Clean white mask centered on cut line for scissor icon + text
+      const cutText = 'Cut along this line';
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
-      doc.setTextColor(148, 163, 184);
-      doc.text("✂ - - - - - - - - - - - - - - - - - - - - - - - - - Cut along this line - - - - - - - - - - - - - - - - - - - - - - - - - ✂", pageWidth / 2, cutLineY - 0.5, { align: 'center' });
-      doc.setLineDashPattern([], 0); // reset line dash
+      doc.setFontSize(9.5);
+      const cutTextW = doc.getTextWidth(cutText);
+      const maskW = cutTextW + 10;
+      doc.setFillColor(255, 255, 255);
+      doc.rect(pageWidth / 2 - maskW / 2, cutLineY - 2.4, maskW, 4.8, 'F');
+
+      drawScissorIcon(pageWidth / 2 - cutTextW / 2 - 2.4, cutLineY);
+      doc.setTextColor(75, 85, 99); // #4b5563
+      doc.text(cutText, pageWidth / 2 + 1.8, cutLineY + 1.1, { align: 'center' });
     }
   });
 
