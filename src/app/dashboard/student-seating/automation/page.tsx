@@ -393,7 +393,7 @@ export default function StudentSeatingAutomationPage() {
         const msg = `Synced Room No. for ${res.record.syncedStudentCount} students — ${activeCandidate.examName}, ${activeCandidate.dateDDMMYYYY}, ${activeCandidate.sessionLabel}`;
         setLastBanner({ type: 'success', message: msg });
         toast({
-          title: 'Room No. Synced to Hall Tickets',
+          title: 'Room Number Synced to Admission Tickets',
           description: msg,
         });
       } else {
@@ -457,7 +457,7 @@ export default function StudentSeatingAutomationPage() {
               <span>Student Seating • Automation</span>
             </div>
             <h1 className="font-headline text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Sync Room No. to Hall Tickets
+              Sync Room Number to Admission Tickets
             </h1>
             <p className="text-sm text-slate-400 max-w-2xl">
               Room and bench numbers stay hidden (<span className="font-mono text-slate-200">—</span>) on Hall Tickets and the Student Portal until you explicitly sync an exact <strong className="text-slate-200">Exam + Date + Session</strong> here.
@@ -625,7 +625,7 @@ export default function StudentSeatingAutomationPage() {
                 )}
               </>
             ) : (
-              <span>Select an examination session above to sync Room No. to Hall Tickets.</span>
+              <span>Select an examination session above to sync Room Number to Admission Tickets.</span>
             )}
           </div>
 

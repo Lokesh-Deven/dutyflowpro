@@ -153,20 +153,20 @@ function renderQuestionPaperDistributionOnDoc(
   const truncSubjects = subjectBreakdownText.length > 110 ? subjectBreakdownText.substring(0, 107) + '...' : subjectBreakdownText;
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
+  doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
   doc.text(
-    `Rule: 1 Student = 1 Question Paper  |  Subject Breakdown: ${truncSubjects}`,
+    `Subject Breakdown: ${truncSubjects}`,
     pageWidth / 2,
     summaryY + 16,
     { align: 'center' }
   );
 
-  // Build Table Rows
-  // Flatten rooms and their items
+  // Build Table Rows & track exact last row index of each room (for thick room-separator lines)
   const tableRows: any[] = [];
+  const roomEndRowIndices = new Set<number>();
 
-  data.rooms.forEach((room) => {
+  data.rooms.forEach((room, roomIdx) => {
     const isMultiSubject = room.items.length > 1;
 
     room.items.forEach((item, index) => {
@@ -184,15 +184,25 @@ function renderQuestionPaperDistributionOnDoc(
         }
       }
 
-      const rowData: any[] = [
-        index === 0 ? room.roomNo : '', // Only print room name once per room block
+      const rowData: any[] = [];
+
+      // Vertically merge ONLY the Room column cell across all rows of this room
+      if (index === 0) {
+        rowData.push({
+          content: room.roomNo,
+          rowSpan: room.items.length,
+          styles: { halign: 'center', valign: 'middle', fontStyle: 'bold' },
+        });
+      }
+
+      rowData.push(
         item.subjectName,
         item.section,
         item.regNoFrom,
         item.regNoTo,
         item.studentCount.toString(),
-        item.questionPapersRequired.toString(),
-      ];
+        item.questionPapersRequired.toString()
+      );
 
       // Render total subject papers ONLY ONCE per subject within this room (row-spanned across its sections)
       if (isFirstOfSubject) {
@@ -206,21 +216,28 @@ function renderQuestionPaperDistributionOnDoc(
       tableRows.push(rowData);
     });
 
-    // If multiple subjects in this room, add a subtotal row for the room
+    // If multiple subjects/sections in this room, add a concise merged subtotal row
     if (isMultiSubject) {
       tableRows.push([
         {
-          content: `${room.roomNo} Total: ${room.totalStudents} Students  →  ${room.totalQuestionPapers} Question Papers`,
+          content: `${room.roomNo} Total: ${room.totalQuestionPapers} Question Papers`,
           colSpan: 8,
           styles: {
             fontStyle: 'bold',
-            halign: 'center',
+            halign: 'right',
+            valign: 'middle',
             fillColor: [241, 245, 249],
             textColor: [palette.rgb.primary[0], palette.rgb.primary[1], palette.rgb.primary[2]],
-            fontSize: 7.5,
+            fontSize: 11.0,
+            cellPadding: { top: 2.0, right: 3.5, bottom: 2.0, left: 3.5 },
           },
         },
       ]);
+    }
+
+    // Mark the boundary strictly between different rooms (thick line after each room except the final room before Grand Total)
+    if (roomIdx < data.rooms.length - 1) {
+      roomEndRowIndices.add(tableRows.length - 1);
     }
   });
 
@@ -234,13 +251,14 @@ function renderQuestionPaperDistributionOnDoc(
         halign: 'center',
         fillColor: [palette.rgb.primary[0], palette.rgb.primary[1], palette.rgb.primary[2]],
         textColor: [255, 255, 255],
-        fontSize: 8.5,
+        fontSize: 12,
       },
     },
   ]);
 
   (doc as any).autoTable({
     startY: summaryY + summaryHeight + 3.5,
+    showHead: 'everyPage',
     head: [
       [
         'Room',
@@ -258,28 +276,45 @@ function renderQuestionPaperDistributionOnDoc(
     headStyles: {
       fillColor: [palette.rgb.primary[0], palette.rgb.primary[1], palette.rgb.primary[2]],
       textColor: [255, 255, 255],
-      fontSize: 7.5,
+      fontSize: 9.0,
       fontStyle: 'bold',
       halign: 'center',
       valign: 'middle',
+      overflow: 'linebreak',
+      cellPadding: { top: 2.2, right: 1.0, bottom: 2.2, left: 1.0 },
     },
     bodyStyles: {
-      fontSize: 7.5,
+      fontSize: 11.0,
       textColor: [30, 41, 59],
       valign: 'middle',
-      minCellHeight: 6,
+      overflow: 'linebreak',
+      minCellHeight: 7.5,
+      lineColor: [203, 213, 225],
+      lineWidth: 0.18,
+      cellPadding: { top: 2.0, right: 1.3, bottom: 2.0, left: 1.3 },
     },
+    tableWidth: contentWidth,
     columnStyles: {
       0: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
-      1: { cellWidth: 38, halign: 'left', fontStyle: 'bold' },
-      2: { cellWidth: 14, halign: 'center' },
+      1: { cellWidth: 36, halign: 'left', fontStyle: 'bold' },
+      2: { cellWidth: 16, halign: 'center' },
       3: { cellWidth: 24, halign: 'center' },
       4: { cellWidth: 24, halign: 'center' },
-      5: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
-      6: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
-      7: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
+      5: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+      6: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
+      7: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
     },
     margin: { left: leftMargin, right: rightMargin, bottom: 25 },
+    didDrawCell: (dataHook: any) => {
+      // Draw a thick solid black horizontal line strictly between different rooms
+      if (dataHook.section === 'body' && roomEndRowIndices.has(dataHook.row.index)) {
+        const cell = dataHook.cell;
+        const bottomY = cell.y + cell.height;
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.7); // ~2–2.5px solid black
+        doc.line(cell.x, bottomY, cell.x + cell.width, bottomY);
+      }
+    },
     didDrawPage: (dataHook: any) => {
       // Footer page numbering
       const totalPagesExp = '{total_pages_count_string}';

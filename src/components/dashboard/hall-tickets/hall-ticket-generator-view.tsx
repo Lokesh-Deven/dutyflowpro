@@ -661,7 +661,7 @@ export function HallTicketGeneratorView({
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white font-headline">
-              Hall Tickets & Admit Cards
+              Admission Tickets
             </h2>
           </div>
 

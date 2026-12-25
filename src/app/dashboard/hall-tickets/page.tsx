@@ -79,7 +79,7 @@ export default function HallTicketsPage() {
             )}
           >
             <Users className="w-4 h-4 shrink-0" />
-            <span>Student Data</span>
+            <span>Student Profile</span>
             <span className="hidden md:inline-block text-[11px] font-normal opacity-80">
               (Data & Photos)
             </span>
@@ -96,7 +96,7 @@ export default function HallTicketsPage() {
             )}
           >
             <Ticket className="w-4 h-4 shrink-0" />
-            <span>Generate Hall Tickets</span>
+            <span>Admission Tickets</span>
             <span className="hidden md:inline-block text-[11px] font-normal opacity-80">
               (Live Timetable)
             </span>

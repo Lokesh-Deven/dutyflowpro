@@ -412,7 +412,7 @@ export default function StudentDataPage() {
               </div>
               <div>
                 <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-slate-100">
-                  Subject Strength
+                  Student Strength
                 </h1>
               </div>
             </div>
