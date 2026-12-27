@@ -205,7 +205,7 @@ Deno.serve(async (req) => {
                 content: [
                   {
                     type: 'text/plain',
-                    value: `Greetings ${salutation},\n\nThis is a reminder of your examination duty. Kindly review your allocated examination room details below.\n\n• Assigned Room Number: ${person.roomNo}\n• Session Timings: ${timings}\n• Date and Day: ${dateDDMMYYYY}\n• Subject: ${exam.subject || 'As per Timetable'}\n\nRegards,\n${instName} • DutyFlow`,
+                    value: `Greetings ${salutation},\n\nThis is a reminder of your examination duty. Kindly review your allocated examination room details below.\n\n• Allocated Room Number: ${person.roomNo}\n• Session Timings: ${timings}\n• Date and Day: ${dateDDMMYYYY}\n• Subject: ${exam.subject || 'As per Timetable'}\n\nRegards,\n${instName} • DutyFlow`,
                   },
                 ],
               }),

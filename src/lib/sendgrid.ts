@@ -374,7 +374,7 @@ export function generateDutyReminderPlainText(item: DutyReminderEmailItem, colle
     '',
     'This is a reminder of your examination duty. Kindly review your allocated examination room details below.',
     '',
-    `• Assigned Room Number: ${item.roomNo || 'TBA'}`,
+    `• Allocated Room Number: ${item.roomNo || 'TBA'}`,
     `• Session Timings: ${item.sessionTimings}`,
     `• Date and Day: ${item.dateDDMMYYYY}${item.day ? ` (${item.day})` : ''}`,
     `• Subject: ${item.subject || 'As per Timetable'}`,
@@ -454,9 +454,8 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
 
           <!-- Soft-Tinted Header Block (Dark-Mode Safe) -->
           <tr>
-            <td class="df-header" align="center" style="background-color:#eef2ff; border-bottom:1px solid #c7d2fe; padding:22px 24px; text-align:center;">
-              <div class="df-title" style="font-size:19px; font-weight:800; color:#1e1b4b; line-height:1.3; margin:0 0 6px 0; text-align:center;">${inst}</div>
-              <div class="df-subtitle" style="font-size:13px; font-weight:600; color:#4338ca; line-height:1.4; margin:0; text-align:center;">Examination Room Allocation</div>
+            <td class="df-header" align="center" style="background-color:#eef2ff; border-bottom:1px solid #c7d2fe; padding:20px 24px; text-align:center;">
+              <div class="df-title" style="font-size:19px; font-weight:800; color:#1e1b4b; line-height:1.3; margin:0; text-align:center;">${inst}</div>
             </td>
           </tr>
 
@@ -474,7 +473,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin-bottom:12px;">
                 <tr>
                   <td width="48.5%" height="78" valign="middle" align="center" class="df-hero-emerald" style="width:48.5%; height:78px; background-color:#d1fae5; border:1.5px solid #34d399; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
-                    <div class="df-hero-emerald-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#047857; line-height:1.25; margin:0 0 6px 0;">ASSIGNED ROOM NUMBER</div>
+                    <div class="df-hero-emerald-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#047857; line-height:1.25; margin:0 0 6px 0;">ALLOCATED ROOM NUMBER</div>
                     <div class="df-hero-emerald-val" style="font-size:14px; font-weight:800; color:#065f46; line-height:1.35; margin:0;">${item.roomNo || 'TBA'}</div>
                   </td>
                   <td width="3%" style="width:3%; font-size:0; line-height:0;">&nbsp;</td>
