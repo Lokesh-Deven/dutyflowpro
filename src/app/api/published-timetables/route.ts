@@ -12,12 +12,20 @@ const NO_CACHE_HEADERS = {
   'Expires': '0',
 };
 
-function getServerDb() {
+function getServerDb(req?: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && serviceKey) {
     return createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const authHeader = req?.headers.get('authorization');
+  if (url && anonKey && authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    return createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authHeader } },
     });
   }
   return supabase;
@@ -160,7 +168,7 @@ export async function POST(req: NextRequest) {
       updated_at: now,
     };
 
-    const db = getServerDb();
+    const db = getServerDb(req);
     const { error } = await db
       .from('published_timetables')
       .upsert(payload, { onConflict: 'id' });
@@ -199,7 +207,7 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const db = getServerDb();
+    const db = getServerDb(req);
     let query = db.from('published_timetables').delete().eq('id', id);
     if (institutionId) {
       query = query.eq('institution_id', institutionId);

@@ -8,6 +8,7 @@ import {
   ExaminationStatus,
 } from './examination-timetable-types';
 import { STANDARD_STUDENT_SUBJECTS } from './student-seating-service';
+import { supabase } from './supabase';
 import {
   isUUID,
   syncExaminationTimetableToDatabase,
@@ -1042,10 +1043,19 @@ export async function publishTimetableToStudentPortal(
     }
     saveLocalPublishedTimetables(institutionId, nextList);
 
-    // 4. Send to API / Supabase
+    // 4. Send to API / Supabase (forward user JWT so RLS recognizes authenticated admin)
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        headers['Authorization'] = `Bearer ${accessToken}`;
+      }
+    } catch (_) {}
+
     const res = await fetch('/api/published-timetables', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         timetable: updated,
         institutionId,
@@ -1122,8 +1132,18 @@ export async function unpublishTimetableFromStudentPortal(
     saveLocalPublishedTimetables(institutionId, filtered);
 
     try {
+      const headers: Record<string, string> = {};
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (accessToken) {
+          headers['Authorization'] = `Bearer ${accessToken}`;
+        }
+      } catch (_) {}
+
       await fetch(`/api/published-timetables?id=${timetableId}&institutionId=${institutionId}`, {
         method: 'DELETE',
+        headers,
       });
     } catch (_) {}
 
