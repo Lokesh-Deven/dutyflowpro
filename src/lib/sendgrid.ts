@@ -110,49 +110,69 @@ export function generateHtmlEmail(
       color: #1e293b;
       -webkit-font-smoothing: antialiased;
     }
+    /* Gmail iOS/Android Dark Mode white-text lock */
+    u + .body .gmail-blend-screen { background: #000000; mix-blend-mode: screen; }
+    u + .body .gmail-blend-diff { background: #000000; mix-blend-mode: difference; }
     @media (prefers-color-scheme: dark) {
       .df-outer { background-color: #0b1120 !important; }
-      .df-card { background-color: #162033 !important; border-color: #2e3f5c !important; }
-      .df-header { background-color: #1e3a8a !important; background-image: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%) !important; border-bottom-color: #f59e0b !important; }
-      .df-title { color: #ffffff !important; }
-      .df-greeting { color: #93c5fd !important; }
-      .df-greeting-name { color: #e0f2fe !important; }
-      .df-body-text { color: #e2e8f0 !important; }
-      .df-footer-strip { background-color: #111a2c !important; border-top-color: #2a3a57 !important; }
+      .df-card { background-color: #151f33 !important; border-color: #2d3e5e !important; }
+      .df-header { background-color: #1e3a8a !important; background-image: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%) !important; }
+      .df-title { color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; }
+      .df-greeting { color: #2dd4bf !important; }
+      .df-greeting-name { color: #5eead4 !important; }
+      .df-msg-card { background-color: rgba(16,185,129,0.13) !important; border-color: rgba(52,211,153,0.32) !important; border-left-color: #10b981 !important; }
+      .df-body-text { color: #f1f5f9 !important; }
+      .df-footer-strip { background-color: #101829 !important; border-top-color: #263654 !important; }
       .df-regards { color: #cbd5e1 !important; }
-      .df-sign { color: #7dd3fc !important; }
+      .df-sign { color: #818cf8 !important; }
     }
   </style>
 </head>
-<body class="df-outer" style="margin:0; padding:0; background-color:#eef2f9; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1e293b;">
+<body class="body df-outer" style="margin:0; padding:0; background-color:#eef2f9; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1e293b;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-outer" style="background-color:#eef2f9; width:100%; padding:28px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-card" style="max-width:560px; width:100%; background-color:#ffffff; border:1px solid #cbd5e1; border-radius:16px; overflow:hidden; box-shadow:0 8px 24px rgba(15,23,42,0.08);">
-          <!-- Colored Deep Navy/Blue Header Banner with Warm Gold Accent Rule -->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-card" style="max-width:560px; width:100%; background-color:#ffffff; border:1px solid #cbd5e1; border-radius:16px; overflow:hidden; box-shadow:0 8px 24px rgba(15,23,42,0.10);">
+          <!-- Deep Navy/Blue Gradient Header Banner with Gmail Dark-Mode White-Text Lock -->
           <tr>
-            <td class="df-header" align="center" style="background-color:#1e3a8a; background-image:linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%); border-bottom:3px solid #f59e0b; padding:24px 24px; text-align:center;">
-              <div class="df-title" style="font-size:19px; font-weight:800; color:#ffffff; line-height:1.35; letter-spacing:0.01em; margin:0; text-align:center;">${institutionTitle}</div>
+            <td class="df-header" align="center" style="background-color:#1e3a8a; background-image:linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); padding:26px 24px; text-align:center;">
+              <div class="gmail-blend-screen">
+                <div class="gmail-blend-diff">
+                  <div class="df-title" style="font-size:19.5px; font-weight:800; color:#ffffff; -webkit-text-fill-color:#ffffff; line-height:1.35; letter-spacing:0.015em; margin:0; text-align:center; text-shadow:0 1px 2px rgba(0,0,0,0.28);">${institutionTitle}</div>
+                </div>
+              </div>
             </td>
           </tr>
 
-          <!-- Clean Message Body -->
+          <!-- 4px Vibrant Amber/Gold Accent Stripe -->
           <tr>
-            <td style="padding:28px 26px 26px 26px;">
-              <p class="df-greeting" style="margin:0 0 14px 0; font-size:16px; font-weight:600; color:#1e3a8a; line-height:1.5;">
-                Greetings <strong class="df-greeting-name" style="font-weight:800; color:#172554;">${salutationName}</strong>,
+            <td style="height:4px; font-size:0; line-height:0; background-color:#f59e0b; background-image:linear-gradient(90deg, #f59e0b 0%, #fbbf24 50%, #10b981 100%);">&nbsp;</td>
+          </tr>
+
+          <!-- Clean Message Body with Multi-Color Accents -->
+          <tr>
+            <td style="padding:26px 24px 24px 24px;">
+              <p class="df-greeting" style="margin:0 0 16px 0; font-size:16.5px; font-weight:700; color:#0d9488; line-height:1.45;">
+                Greetings <strong class="df-greeting-name" style="font-weight:800; color:#0f766e;">${salutationName}</strong>,
               </p>
-              <p class="df-body-text" style="margin:0; font-size:14.5px; color:#334155; line-height:1.65;">
-                Your examination duties have been assigned. Please find the attached duty summary for your reference.
-              </p>
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td class="df-msg-card" style="background-color:#ecfdf5; border:1px solid #a7f3d0; border-left:4px solid #10b981; border-radius:10px; padding:16px 18px;">
+                    <p class="df-body-text" style="margin:0; font-size:14.5px; color:#1e293b; line-height:1.65; font-weight:500;">
+                      Your examination duties have been assigned. Please find the attached duty summary for your reference.
+                    </p>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
           <!-- Clean Sign-Off Footer Strip -->
           <tr>
-            <td class="df-footer-strip" style="background-color:#f1f5f9; border-top:1px solid #e2e8f0; padding:16px 26px;">
+            <td class="df-footer-strip" style="background-color:#f1f5f9; border-top:1px solid #e2e8f0; padding:16px 24px;">
               <div class="df-regards" style="font-size:13.5px; color:#475569; line-height:1.4;">Regards,</div>
-              <div class="df-sign" style="font-size:15px; font-weight:800; color:#1e3a8a; line-height:1.35; margin-top:2px;">DutyFlow</div>
+              <div class="df-sign" style="font-size:15.5px; font-weight:800; color:#4f46e5; line-height:1.35; margin-top:2px; letter-spacing:0.01em;">DutyFlow</div>
             </td>
           </tr>
         </table>
