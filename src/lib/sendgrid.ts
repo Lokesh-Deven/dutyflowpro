@@ -368,21 +368,16 @@ export interface SendDutyReminderSummary {
 export function generateDutyReminderPlainText(item: DutyReminderEmailItem, collegeName?: string): string {
   const salutation = formatSalutationName(item.invigilatorName, item.gender);
   const inst = collegeName?.trim() || 'DutyFlow Examination Cell';
-  const instructions =
-    item.reportingInstructions?.trim() ||
-    'Please report to the Examination Cell / Control Room at least 30 minutes before the session commencement.';
 
   return [
     `Greetings ${salutation},`,
     '',
-    `Examination Room Allocation — ${inst}`,
+    'This is a reminder of your examination duty. Kindly review your allocated examination room details below.',
     '',
     `• Assigned Room Number: ${item.roomNo || 'TBA'}`,
     `• Session Timings: ${item.sessionTimings}`,
     `• Date and Day: ${item.dateDDMMYYYY}${item.day ? ` (${item.day})` : ''}`,
     `• Subject: ${item.subject || 'As per Timetable'}`,
-    '',
-    `Reporting Instructions: ${instructions}`,
     '',
     'Regards,',
     `${inst} • DutyFlow`,
@@ -392,10 +387,6 @@ export function generateDutyReminderPlainText(item: DutyReminderEmailItem, colle
 export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeName?: string): string {
   const inst = collegeName?.trim() || 'DutyFlow Examination Cell';
   const salutation = formatSalutationName(item.invigilatorName, item.gender);
-  const roleBadgeLabel = `${(item.role || 'Invigilator').toUpperCase()} DUTY`;
-  const instructions =
-    item.reportingInstructions?.trim() ||
-    'Please report to the Examination Cell / Control Room at least 30 minutes before the session commencement.';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -476,7 +467,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
                 Greetings <strong>${salutation}</strong>,
               </p>
               <p class="df-body-text" style="margin:0 0 18px 0; font-size:14px; color:#334155; line-height:1.55;">
-                This is a reminder for your scheduled examination duty. Please review your assignment details below:
+                This is a reminder of your examination duty. Kindly review your allocated examination room details below.
               </p>
 
               <!-- UNIFORM 2x2 FIXED-LAYOUT DETAIL GRID (Equal Size, Padding, Label & Value Typography) -->
@@ -494,7 +485,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
                 </tr>
               </table>
 
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin-bottom:14px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin-bottom:20px;">
                 <tr>
                   <td width="48.5%" height="78" valign="middle" align="center" class="df-box-amber" style="width:48.5%; height:78px; background-color:#fef3c7; border:1.5px solid #fcd34d; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
                     <div class="df-box-amber-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#b45309; line-height:1.25; margin:0 0 6px 0;">DATE AND DAY</div>
@@ -504,15 +495,6 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
                   <td width="48.5%" height="78" valign="middle" align="center" class="df-box-violet" style="width:48.5%; height:78px; background-color:#f3e8ff; border:1.5px solid #d8b4fe; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
                     <div class="df-box-violet-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#7e22ce; line-height:1.25; margin:0 0 6px 0;">SUBJECT</div>
                     <div class="df-box-violet-val" style="font-size:14px; font-weight:800; color:#581c87; line-height:1.35; margin:0;">${item.subject || 'As per Timetable'}</div>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Reporting Instructions -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px;">
-                <tr>
-                  <td class="df-box-instructions" style="background-color:#f1f5f9; border:1px solid #cbd5e1; border-left:3.5px solid #0f766e; border-radius:10px; padding:11px 14px; font-size:12.5px; color:#0f172a; line-height:1.5;">
-                    <strong class="df-box-instructions-label" style="color:#0f766e;">Reporting Instructions:</strong> ${instructions}
                   </td>
                 </tr>
               </table>
