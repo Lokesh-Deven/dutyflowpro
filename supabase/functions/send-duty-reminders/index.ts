@@ -201,11 +201,11 @@ Deno.serve(async (req) => {
               body: JSON.stringify({
                 personalizations: [{ to: [{ email }] }],
                 from: { email: fromEmail, name: fromName },
-                subject: 'Examination Duty Reminder',
+                subject: 'Examination Room Allocation',
                 content: [
                   {
                     type: 'text/plain',
-                    value: `Greetings ${salutation},\n\nReminder for your ${person.role} duty:\nDate: ${dateDDMMYYYY}\nSubject: ${exam.subject || 'As per Timetable'}\nTimings: ${timings}\nRoom No.: ${person.roomNo}\n\nPlease report 30 minutes prior.\n\nRegards,\n${instName} • DutyFlow`,
+                    value: `Greetings ${salutation},\n\nExamination Room Allocation — ${instName}\n\n• Assigned Room Number: ${person.roomNo}\n• Session Timings: ${timings}\n• Date and Day: ${dateDDMMYYYY}\n• Subject: ${exam.subject || 'As per Timetable'}\n\nPlease report 30 minutes prior.\n\nRegards,\n${instName} • DutyFlow`,
                   },
                 ],
               }),

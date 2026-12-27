@@ -375,13 +375,12 @@ export function generateDutyReminderPlainText(item: DutyReminderEmailItem, colle
   return [
     `Greetings ${salutation},`,
     '',
-    `This is an automated reminder for your upcoming examination ${item.role} duty at ${inst}:`,
+    `Examination Room Allocation — ${inst}`,
     '',
-    `• Role: ${item.role}`,
-    `• Date: ${item.dateDDMMYYYY}${item.day ? ` (${item.day})` : ''}`,
-    `• Subject: ${item.subject || 'As per Timetable'}`,
+    `• Assigned Room Number: ${item.roomNo || 'TBA'}`,
     `• Session Timings: ${item.sessionTimings}`,
-    `• Assigned Room No.: ${item.roomNo || 'TBA'}`,
+    `• Date and Day: ${item.dateDDMMYYYY}${item.day ? ` (${item.day})` : ''}`,
+    `• Subject: ${item.subject || 'As per Timetable'}`,
     '',
     `Reporting Instructions: ${instructions}`,
     '',
@@ -405,7 +404,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
   <meta name="supported-color-schemes" content="light dark">
-  <title>Examination Duty Reminder</title>
+  <title>Examination Room Allocation</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -466,7 +465,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
           <tr>
             <td class="df-header" align="center" style="background-color:#eef2ff; border-bottom:1px solid #c7d2fe; padding:22px 24px; text-align:center;">
               <div class="df-title" style="font-size:19px; font-weight:800; color:#1e1b4b; line-height:1.3; margin:0 0 6px 0; text-align:center;">${inst}</div>
-              <div class="df-subtitle" style="font-size:13px; font-weight:600; color:#4338ca; line-height:1.4; margin:0; text-align:center;">Examination Duty Reminder</div>
+              <div class="df-subtitle" style="font-size:13px; font-weight:600; color:#4338ca; line-height:1.4; margin:0; text-align:center;">Examination Room Allocation</div>
             </td>
           </tr>
 
@@ -480,32 +479,31 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
                 This is a reminder for your scheduled examination duty. Please review your assignment details below:
               </p>
 
-              <!-- HERO ROW: 38% Room No. (Emerald) | 62% Session Timings (Sky) -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:12px;">
+              <!-- UNIFORM 2x2 FIXED-LAYOUT DETAIL GRID (Equal Size, Padding, Label & Value Typography) -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin-bottom:12px;">
                 <tr>
-                  <td width="38%" valign="middle" align="center" class="df-hero-emerald" style="background-color:#d1fae5; border:1.5px solid #34d399; border-radius:14px; padding:14px 10px;">
-                    <div class="df-hero-emerald-label" style="font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#047857; margin-bottom:4px;">ASSIGNED ROOM NO.</div>
-                    <div class="df-hero-emerald-val" style="font-size:30px; font-weight:900; color:#065f46; line-height:1.05; letter-spacing:-0.01em;">${item.roomNo || 'TBA'}</div>
+                  <td width="48.5%" height="78" valign="middle" align="center" class="df-hero-emerald" style="width:48.5%; height:78px; background-color:#d1fae5; border:1.5px solid #34d399; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
+                    <div class="df-hero-emerald-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#047857; line-height:1.25; margin:0 0 6px 0;">ASSIGNED ROOM NUMBER</div>
+                    <div class="df-hero-emerald-val" style="font-size:14px; font-weight:800; color:#065f46; line-height:1.35; margin:0;">${item.roomNo || 'TBA'}</div>
                   </td>
-                  <td width="3%" style="font-size:0; line-height:0;">&nbsp;</td>
-                  <td width="59%" valign="middle" align="center" class="df-hero-sky" style="background-color:#e0f2fe; border:1.5px solid #38bdf8; border-radius:14px; padding:14px 12px;">
-                    <div class="df-hero-sky-label" style="font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0369a1; margin-bottom:5px;">SESSION TIMINGS</div>
-                    <div class="df-hero-sky-val" style="font-size:16px; font-weight:900; color:#0c4a6e; line-height:1.25;">${item.sessionTimings}</div>
+                  <td width="3%" style="width:3%; font-size:0; line-height:0;">&nbsp;</td>
+                  <td width="48.5%" height="78" valign="middle" align="center" class="df-hero-sky" style="width:48.5%; height:78px; background-color:#e0f2fe; border:1.5px solid #38bdf8; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
+                    <div class="df-hero-sky-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0369a1; line-height:1.25; margin:0 0 6px 0;">SESSION TIMINGS</div>
+                    <div class="df-hero-sky-val" style="font-size:14px; font-weight:800; color:#0c4a6e; line-height:1.35; margin:0;">${item.sessionTimings}</div>
                   </td>
                 </tr>
               </table>
 
-              <!-- SECONDARY ROW: 50% Date & Day (Amber) | 50% Subject (Violet) -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:14px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; margin-bottom:14px;">
                 <tr>
-                  <td width="48.5%" valign="top" class="df-box-amber" style="background-color:#fef3c7; border:1px solid #fcd34d; border-radius:12px; padding:12px 13px;">
-                    <div class="df-box-amber-label" style="font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#b45309; margin-bottom:4px;">DATE &amp; DAY</div>
-                    <div class="df-box-amber-val" style="font-size:13.5px; font-weight:800; color:#78350f; line-height:1.3;">${item.dateDDMMYYYY}${item.day ? ` &bull; ${item.day}` : ''}</div>
+                  <td width="48.5%" height="78" valign="middle" align="center" class="df-box-amber" style="width:48.5%; height:78px; background-color:#fef3c7; border:1.5px solid #fcd34d; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
+                    <div class="df-box-amber-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#b45309; line-height:1.25; margin:0 0 6px 0;">DATE AND DAY</div>
+                    <div class="df-box-amber-val" style="font-size:14px; font-weight:800; color:#78350f; line-height:1.35; margin:0;">${item.dateDDMMYYYY}${item.day ? ` &bull; ${item.day}` : ''}</div>
                   </td>
-                  <td width="3%" style="font-size:0; line-height:0;">&nbsp;</td>
-                  <td width="48.5%" valign="top" class="df-box-violet" style="background-color:#f3e8ff; border:1px solid #d8b4fe; border-radius:12px; padding:12px 13px;">
-                    <div class="df-box-violet-label" style="font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#7e22ce; margin-bottom:4px;">SUBJECT</div>
-                    <div class="df-box-violet-val" style="font-size:13.5px; font-weight:800; color:#581c87; line-height:1.3;">${item.subject || 'As per Timetable'}</div>
+                  <td width="3%" style="width:3%; font-size:0; line-height:0;">&nbsp;</td>
+                  <td width="48.5%" height="78" valign="middle" align="center" class="df-box-violet" style="width:48.5%; height:78px; background-color:#f3e8ff; border:1.5px solid #d8b4fe; border-radius:12px; padding:14px 12px; text-align:center; vertical-align:middle; box-sizing:border-box;">
+                    <div class="df-box-violet-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#7e22ce; line-height:1.25; margin:0 0 6px 0;">SUBJECT</div>
+                    <div class="df-box-violet-val" style="font-size:14px; font-weight:800; color:#581c87; line-height:1.35; margin:0;">${item.subject || 'As per Timetable'}</div>
                   </td>
                 </tr>
               </table>
@@ -599,7 +597,7 @@ export async function sendDutyReminderEmails(
       continue;
     }
 
-    const subjectLine = 'Examination Duty Reminder';
+    const subjectLine = 'Examination Room Allocation';
 
     try {
       await sgMail.send({
