@@ -11,14 +11,19 @@ export async function POST(request: NextRequest) {
     const authHeader = request.headers.get('authorization');
     const token = authHeader?.replace(/^Bearer\s+/i, '');
 
+    let directoryFromDb: any[] = [];
     if (token) {
       const { data: { user }, error: authError } = await supabase.auth.getUser(token);
       if (user && !authError) {
         const { data: profile } = await supabase
           .from('profiles')
-          .select('approval_status, institution_code')
+          .select('approval_status, institution_code, invigilator_directory')
           .eq('id', user.id)
           .maybeSingle();
+
+        if (Array.isArray(profile?.invigilator_directory)) {
+          directoryFromDb = profile.invigilator_directory;
+        }
 
         const status = profile?.approval_status || (profile?.institution_code ? 'approved' : 'pending');
         if (status !== 'approved') {
@@ -81,6 +86,23 @@ export async function POST(request: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    // Server-side gender enrichment from Supabase Invigilator Directory (fallback when missing on item)
+    if (directoryFromDb.length > 0 && Array.isArray(body.items)) {
+      const norm = (v?: string) => (v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      body.items = body.items.map((item) => {
+        if (item.gender === 'M' || item.gender === 'F') return item;
+        const emailKey = norm(item.to);
+        const nameKey = norm(item.invigilatorName);
+        const match =
+          directoryFromDb.find((d) => nameKey && norm(d?.name) === nameKey) ||
+          directoryFromDb.find((d) => emailKey && !emailKey.includes('username@') && norm(d?.email) === emailKey);
+        if (match?.gender === 'M' || match?.gender === 'F') {
+          return { ...item, gender: match.gender };
+        }
+        return item;
+      });
     }
 
     const summary = await sendDutySummaryEmails(body);

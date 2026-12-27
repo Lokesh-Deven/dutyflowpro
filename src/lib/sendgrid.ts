@@ -74,21 +74,19 @@ export function formatSalutationName(rawName: string, gender?: string | null): s
  */
 export function generatePlainTextEmail(invigilatorName: string, gender?: string | null): string {
   const salutationName = formatSalutationName(invigilatorName, gender);
-  return `Greetings ${salutationName},\n\nYour examination duties have been assigned. Please find the attached Duty Summary for your reference.\n\nRegards,\nDutyFlow`;
+  return `Greetings ${salutationName},\n\nYour examination duties have been assigned. Please find the attached duty summary for your reference.\n\nRegards,\nDutyFlow`;
 }
 
 /**
- * Generate rich responsive HTML email body — Version 1: Luminous Accent (Vibrant Edition)
- * Dark-mode-safe for Gmail iOS/Android, Apple Mail, and Outlook.
+ * Generate clean, minimal, dark-mode-safe HTML email for Examination Duty Allotment.
  */
 export function generateHtmlEmail(
   invigilatorName: string,
-  examName?: string,
+  _examName?: string,
   collegeName?: string,
   gender?: string | null
 ): string {
   const institutionTitle = collegeName?.trim() || 'DutyFlow Examination Cell';
-  const examinationSubtitle = examName?.trim() || 'Examination Duty Roster';
   const salutationName = formatSalutationName(invigilatorName, gender);
 
   return `<!DOCTYPE html>
@@ -107,7 +105,7 @@ export function generateHtmlEmail(
     body {
       margin: 0;
       padding: 0;
-      background-color: #eef2ff;
+      background-color: #f8fafc;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       color: #1e293b;
       -webkit-font-smoothing: antialiased;
@@ -117,124 +115,36 @@ export function generateHtmlEmail(
       .df-card { background-color: #151c2c !important; border-color: #2a3650 !important; }
       .df-header { background-color: #1b2540 !important; border-bottom-color: #314066 !important; }
       .df-title { color: #f8fafc !important; }
-      .df-subtitle { color: #7dd3fc !important; }
-      .df-brand { color: #38bdf8 !important; }
       .df-body-text { color: #e2e8f0 !important; }
-      .df-muted { color: #94a3b8 !important; }
-      .df-badge-emerald { background-color: rgba(16,185,129,0.16) !important; border-color: rgba(52,211,153,0.45) !important; color: #34d399 !important; }
-      .df-box-emerald { background-color: rgba(16,185,129,0.16) !important; border-color: rgba(52,211,153,0.45) !important; }
-      .df-box-emerald-label { color: #6ee7b7 !important; }
-      .df-box-emerald-val { color: #34d399 !important; }
-      .df-box-sky { background-color: rgba(14,165,233,0.16) !important; border-color: rgba(56,189,248,0.45) !important; }
-      .df-box-sky-label { color: #7dd3fc !important; }
-      .df-box-sky-val { color: #e0f2fe !important; }
-      .df-box-indigo { background-color: rgba(99,102,241,0.16) !important; border-left-color: #818cf8 !important; }
-      .df-box-indigo-title { color: #f1f5f9 !important; }
-      .df-box-indigo-sub { color: #cbd5e1 !important; }
-      .df-box-amber { background-color: rgba(245,158,11,0.14) !important; border-color: rgba(251,191,36,0.42) !important; color: #fbbf24 !important; }
-      .df-divider { border-top-color: #263149 !important; }
       .df-sign { color: #818cf8 !important; }
-      .df-footer { background-color: #101522 !important; border-top-color: #263149 !important; color: #94a3b8 !important; }
     }
   </style>
 </head>
-<body class="df-outer" style="margin:0; padding:0; background-color:#eef2ff; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1e293b;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-outer" style="background-color:#eef2ff; width:100%; padding:24px 12px;">
+<body class="df-outer" style="margin:0; padding:0; background-color:#f8fafc; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#1e293b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-outer" style="background-color:#f8fafc; width:100%; padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-card" style="max-width:580px; width:100%; background-color:#ffffff; border:1px solid #c7d2fe; border-radius:18px; overflow:hidden; box-shadow:0 8px 24px rgba(30,27,75,0.08);">
-          <!-- 7px Vibrant Gradient Top Ribbon -->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-card" style="max-width:560px; width:100%; background-color:#ffffff; border:1px solid #e2e8f0; border-radius:14px; overflow:hidden;">
+          <!-- Centered Bold Institution Header -->
           <tr>
-            <td style="height:7px; font-size:0; line-height:0; background-color:#4f46e5; background-image:linear-gradient(90deg, #6366f1 0%, #06b6d4 50%, #10b981 100%);">&nbsp;</td>
-          </tr>
-
-          <!-- Soft-Tinted Header Block (Dark-Mode Safe) -->
-          <tr>
-            <td class="df-header" style="background-color:#eef2ff; border-bottom:1px solid #c7d2fe; padding:22px 24px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td align="left" valign="middle" style="padding-bottom:12px;">
-                    <span class="df-badge-emerald" style="display:inline-block; background-color:#ecfdf5; border:1px solid #6ee7b7; color:#047857; font-size:10.5px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; padding:4px 10px; border-radius:999px;">&#10003; DUTY ALLOTMENT</span>
-                  </td>
-                  <td align="right" valign="middle" style="padding-bottom:12px;">
-                    <span class="df-brand" style="font-size:13px; font-weight:800; color:#0369a1; letter-spacing:0.02em;">DutyFlow</span>
-                  </td>
-                </tr>
-              </table>
-              <div class="df-title" style="font-size:19px; font-weight:800; color:#1e1b4b; line-height:1.25; margin:0 0 4px 0;">${institutionTitle}</div>
-              <div class="df-subtitle" style="font-size:12.5px; font-weight:600; color:#4338ca; line-height:1.4; margin:0;">${examinationSubtitle}</div>
+            <td class="df-header" align="center" style="background-color:#f1f5f9; border-bottom:1px solid #e2e8f0; padding:20px 24px; text-align:center;">
+              <div class="df-title" style="font-size:18px; font-weight:800; color:#0f172a; line-height:1.3; margin:0; text-align:center;">${institutionTitle}</div>
             </td>
           </tr>
 
-          <!-- Main Body Content -->
+          <!-- Plain & Simple Body -->
           <tr>
-            <td style="padding:26px 24px 24px 24px;">
-              <p class="df-body-text" style="margin:0 0 10px 0; font-size:15.5px; color:#1e293b; line-height:1.5;">
+            <td style="padding:26px 24px 28px 24px;">
+              <p class="df-body-text" style="margin:0 0 14px 0; font-size:15px; color:#1e293b; line-height:1.5;">
                 Greetings <strong>${salutationName}</strong>,
               </p>
-              <p class="df-body-text" style="margin:0 0 20px 0; font-size:14.5px; color:#334155; line-height:1.6;">
-                Your examination duties have been assigned. Please find the attached Duty Summary for your reference.
+              <p class="df-body-text" style="margin:0 0 22px 0; font-size:14.5px; color:#334155; line-height:1.6;">
+                Your examination duties have been assigned. Please find the attached duty summary for your reference.
               </p>
-
-              <!-- Vibrant 2-Column Summary Boxes -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:18px;">
-                <tr>
-                  <td width="48%" valign="top" class="df-box-emerald" style="background-color:#ecfdf5; border:1px solid #6ee7b7; border-radius:12px; padding:13px 14px;">
-                    <div class="df-box-emerald-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#047857; margin-bottom:4px;">ALLOTMENT STATUS</div>
-                    <div class="df-box-emerald-val" style="font-size:15px; font-weight:800; color:#065f46; line-height:1.25;">Confirmed &#10003;</div>
-                  </td>
-                  <td width="4%" style="font-size:0; line-height:0;">&nbsp;</td>
-                  <td width="48%" valign="top" class="df-box-sky" style="background-color:#f0f9ff; border:1px solid #7dd3fc; border-radius:12px; padding:13px 14px;">
-                    <div class="df-box-sky-label" style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0369a1; margin-bottom:4px;">EXAMINATION</div>
-                    <div class="df-box-sky-val" style="font-size:13.5px; font-weight:800; color:#0c4a6e; line-height:1.3;">${examinationSubtitle}</div>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Indigo PDF Attachment Highlight Box -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:16px;">
-                <tr>
-                  <td class="df-box-indigo" style="background-color:#eef2ff; border-left:4px solid #6366f1; border-radius:10px; padding:13px 14px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                      <tr>
-                        <td width="46" valign="middle">
-                          <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-                            <tr>
-                              <td align="center" valign="middle" width="38" height="38" style="width:38px; height:38px; border-radius:10px; background-color:#4f46e5; background-image:linear-gradient(135deg, #6366f1 0%, #06b6d4 100%); color:#ffffff; font-size:11px; font-weight:800; letter-spacing:0.04em;">PDF</td>
-                            </tr>
-                          </table>
-                        </td>
-                        <td valign="middle" style="padding-left:6px;">
-                          <div class="df-box-indigo-title" style="font-size:13.5px; font-weight:800; color:#1e1b4b; line-height:1.25;">Duty Summary Attached</div>
-                          <div class="df-box-indigo-sub" style="font-size:12px; color:#475569; line-height:1.35; margin-top:2px;">Open the attached PDF below to check your dates &amp; timings.</div>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Warm Positive Note Strip -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:22px;">
-                <tr>
-                  <td class="df-box-amber" style="background-color:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:11px 14px; font-size:12.5px; font-weight:600; color:#b45309; line-height:1.45;">
-                    &#10024; Thank you for your cooperation and support in conducting smooth examinations!
-                  </td>
-                </tr>
-              </table>
-
-              <!-- Sign-Off -->
-              <div class="df-divider" style="border-top:1px solid #e2e8f0; padding-top:16px;">
-                <div class="df-body-text" style="font-size:13.5px; color:#475569;">Regards,</div>
-                <div class="df-sign" style="font-size:15px; font-weight:800; color:#4f46e5; margin-top:2px;">DutyFlow</div>
-              </div>
-            </td>
-          </tr>
-
-          <!-- Footer Bar -->
-          <tr>
-            <td class="df-footer" align="center" style="background-color:#f8fafc; border-top:1px solid #e2e8f0; padding:14px 20px; font-size:11.5px; color:#64748b; line-height:1.4;">
-              Automated dispatch from DutyFlow &bull; Please do not reply directly to this notification
+              <p class="df-body-text" style="margin:0; font-size:14.5px; color:#334155; line-height:1.5;">
+                Regards,<br>
+                <strong class="df-sign" style="color:#0f172a;">DutyFlow</strong>
+              </p>
             </td>
           </tr>
         </table>
