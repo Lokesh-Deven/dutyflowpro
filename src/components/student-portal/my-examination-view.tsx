@@ -499,9 +499,9 @@ export function MyExaminationView() {
                         <Button
                           type="button"
                           onClick={() => setSeatingMapExam(activeExam)}
-                          className="w-full h-9 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold gap-1.5 shadow-sm shadow-indigo-950/40 cursor-pointer"
+                          className="w-full min-h-[54px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500 hover:from-indigo-400 hover:via-violet-400 hover:to-cyan-400 text-white text-[13.5px] font-black tracking-wide gap-2.5 border border-white/25 shadow-[0_8px_26px_rgba(99,102,241,0.55)] hover:shadow-[0_10px_30px_rgba(6,182,212,0.55)] hover:scale-[1.015] active:scale-[0.98] transition-all duration-200 cursor-pointer"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                          <MapPin className="w-4 h-4 text-white drop-shadow-sm shrink-0 animate-pulse" />
                           <span>Click to view your seating position</span>
                         </Button>
                       )}
