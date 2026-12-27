@@ -90,7 +90,25 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
     title: 'Email Sent',
     message: '',
   });
-  const { activeAllotment, instructions, signatory, pdfPaletteId } = useAllotment();
+  const { activeAllotment, instructions, signatory, pdfPaletteId, directoryInvigilators } = useAllotment();
+
+  const resolveInvigilatorGender = (inv?: { id?: string; email?: string; name?: string; gender?: 'M' | 'F' }): 'M' | 'F' | undefined => {
+    if (!inv) return undefined;
+    if (inv.gender === 'M' || inv.gender === 'F') return inv.gender;
+    const byId = inv.id ? directoryInvigilators.find((d) => d.id === inv.id) : undefined;
+    if (byId?.gender) return byId.gender;
+    const normEmail = (inv.email || '').trim().toLowerCase();
+    if (normEmail) {
+      const byEmail = directoryInvigilators.find((d) => (d.email || '').trim().toLowerCase() === normEmail);
+      if (byEmail?.gender) return byEmail.gender;
+    }
+    const normName = (inv.name || '').trim().toLowerCase();
+    if (normName) {
+      const byName = directoryInvigilators.find((d) => (d.name || '').trim().toLowerCase() === normName);
+      if (byName?.gender) return byName.gender;
+    }
+    return undefined;
+  };
   const { user, session, profile, isSubscribed, canDownload, recordCategoryDownload, isApproved } = useAuth();
   const [isRestrictionDialogOpen, setIsRestrictionDialogOpen] = useState(false);
 
@@ -684,6 +702,7 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
             {
               to: targetEmail,
               invigilatorName: selectedInvigilator.name,
+              gender: resolveInvigilatorGender(selectedInvigilator),
               pdfBase64,
               fileName,
             },
@@ -776,6 +795,7 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
       const items: Array<{
         to: string;
         invigilatorName: string;
+        gender?: 'M' | 'F';
         pdfBase64: string;
         fileName: string;
       }> = [];
@@ -792,6 +812,7 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
         items.push({
           to: inv.email.trim(),
           invigilatorName: inv.name,
+          gender: resolveInvigilatorGender(inv),
           pdfBase64,
           fileName,
         });
@@ -1297,7 +1318,7 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
                     Email Message Preview
                   </div>
                   <p className="italic text-muted-foreground">
-                    &ldquo;Warm greetings, [Invigilator Name], Your examination duties have been assigned. Please find the attached Duty Summary for your reference. Regards DutyFlow&rdquo;
+                    &ldquo;Greetings [Mr./Ms. Invigilator Name], Your examination duties have been assigned. Please find the attached Duty Summary for your reference. Regards DutyFlow&rdquo;
                   </p>
                   <div className="text-[11px] text-muted-foreground pt-1">
                     📎 Each invigilator will receive their respective individual duty summary PDF page as an attachment.

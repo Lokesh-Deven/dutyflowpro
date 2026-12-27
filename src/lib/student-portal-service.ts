@@ -626,7 +626,8 @@ export async function authenticateStudent(
 }
 
 /**
- * Updates or sets a student's personal PIN
+ * Updates or sets a student's personal PIN strictly via server-side Supabase API.
+ * Never reports success unless Supabase confirms the row was persisted.
  */
 export async function changeStudentPin(
   registerNumber: string,
@@ -635,54 +636,53 @@ export async function changeStudentPin(
   institutionCode?: string
 ): Promise<{ success: boolean; error?: string }> {
   const cleanRegNo = (registerNumber || '').trim().toUpperCase();
+  const cleanCurrentPin = (currentPin || '').trim();
   const cleanNewPin = (newPin || '').trim();
 
+  if (!cleanCurrentPin) {
+    return { success: false, error: 'Please enter your current PIN.' };
+  }
   if (cleanNewPin.length < 4) {
     return { success: false, error: 'New PIN must be at least 4 characters long.' };
   }
 
   const currentSession = getStudentSession();
   const effectiveCode = institutionCode || currentSession?.institutionCode || '001';
-  const effectiveInstId = currentSession?.institutionId || 'guest-session';
+  const effectiveInstId = currentSession?.institutionId || '';
 
-  // Authenticate current PIN first
-  const auth = await authenticateStudent(effectiveCode, cleanRegNo, currentPin);
-  if (!auth.success) {
-    return { success: false, error: 'Current PIN is incorrect.' };
-  }
-
-  const salt = generateSalt();
-  const pinHash = await hashPin(cleanNewPin, salt);
-
-  const storedPins = getStoredPins();
-  const pinKey = `${effectiveInstId}:${cleanRegNo}`;
-  storedPins[pinKey] = {
-    registerNumber: cleanRegNo,
-    institutionId: effectiveInstId,
-    pinHash,
-    salt,
-    isCustomPin: true,
-    updatedAt: new Date().toISOString(),
-  };
-
-  saveStoredPins(storedPins);
-
-  // Persist securely to Supabase Postgres so PIN works across devices
   try {
-    await fetch('/api/student-portal/sync', {
+    const res = await fetch('/api/student-portal/update-pin', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+      },
       body: JSON.stringify({
-        action: 'save-student-pin',
         institutionCode: effectiveCode,
         institutionId: effectiveInstId,
         registerNumber: cleanRegNo,
-        pinRecord: storedPins[pinKey],
+        currentPin: cleanCurrentPin,
+        newPin: cleanNewPin,
+        confirmPin: cleanNewPin,
       }),
     });
-  } catch (_) {}
 
-  return { success: true };
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        error: json?.error || `Failed to update PIN in Supabase (HTTP ${res.status}).`,
+      };
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Network error while saving your new PIN to Supabase.',
+    };
+  }
 }
 
 /**

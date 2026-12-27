@@ -4,6 +4,7 @@ export type Weekday = typeof ALL_WEEKDAYS[number];
 export type Invigilator = {
   id: string;
   name: string;
+  gender?: 'M' | 'F';
   designation: string;
   mobile: string;
   email: string;
@@ -15,11 +16,13 @@ export type Invigilator = {
 export type DirectoryInvigilator = {
   id: string;
   name: string;
+  gender?: 'M' | 'F';
   designation: string;
   mobile: string;
   email: string;
   workingDays?: string[];
   createdAt?: string;
+  sortOrder?: number;
 };
 
 export type Examination = {

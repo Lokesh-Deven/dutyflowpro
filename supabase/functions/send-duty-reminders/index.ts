@@ -43,6 +43,18 @@ function formatDDMMYYYY(isoOrRaw: string): string {
   return isoOrRaw;
 }
 
+function formatSalutationName(rawName: string, gender?: string | null): string {
+  const trimmed = (rawName || '').trim();
+  if (!trimmed) return 'Invigilator';
+  const academicTitleRegex = /^(?:(?:dr|prof)\.|(?:dr|doctor|prof|professor)(?:\s+|$))/i;
+  if (academicTitleRegex.test(trimmed)) return trimmed;
+  const g = (gender || '').trim().toUpperCase();
+  const norm = g === 'M' || g === 'MALE' ? 'M' : g === 'F' || g === 'FEMALE' ? 'F' : null;
+  if (!norm) return trimmed;
+  const withoutHonorific = trimmed.replace(/^(?:mrs|mr|ms)(?:\.|\s+)\s*/i, '').trim() || trimmed;
+  return norm === 'M' ? `Mr. ${withoutHonorific}` : `Ms. ${withoutHonorific}`;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -177,6 +189,7 @@ Deno.serve(async (req) => {
               continue;
             }
 
+            const salutation = formatSalutationName(person.name, dirMatch?.gender);
             const dateDDMMYYYY = formatDDMMYYYY(examDateISO);
             const timings = `${exam.startTime || ''} - ${exam.endTime || ''}`.trim();
             const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -188,11 +201,11 @@ Deno.serve(async (req) => {
               body: JSON.stringify({
                 personalizations: [{ to: [{ email }] }],
                 from: { email: fromEmail, name: fromName },
-                subject: `Duty Reminder: ${exam.examName || allot.name} — ${dateDDMMYYYY} (Room ${person.roomNo})`,
+                subject: 'Examination Duty Reminder',
                 content: [
                   {
                     type: 'text/plain',
-                    value: `Greetings ${person.name},\n\nReminder for your ${person.role} duty:\nExam: ${exam.examName || allot.name}\nDate: ${dateDDMMYYYY}\nSubject: ${exam.subject || 'As per Timetable'}\nTimings: ${timings}\nRoom No.: ${person.roomNo}\n\nPlease report 30 minutes prior.\n\nRegards,\n${instName} • DutyFlow`,
+                    value: `Greetings ${salutation},\n\nReminder for your ${person.role} duty:\nDate: ${dateDDMMYYYY}\nSubject: ${exam.subject || 'As per Timetable'}\nTimings: ${timings}\nRoom No.: ${person.roomNo}\n\nPlease report 30 minutes prior.\n\nRegards,\n${instName} • DutyFlow`,
                   },
                 ],
               }),

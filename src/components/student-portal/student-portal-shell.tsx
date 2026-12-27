@@ -70,6 +70,7 @@ export function StudentPortalShell({
   const [confirmPin, setConfirmPin] = useState('');
   const [isChangingPin, setIsChangingPin] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [isPinSuccessOpen, setIsPinSuccessOpen] = useState(false);
 
   const busyRefreshing = isSyncing || isExternalRefreshing;
 
@@ -127,14 +128,11 @@ export function StudentPortalShell({
     try {
       const res = await changePin(currentPin, newPin);
       if (res.success) {
-        toast({
-          title: 'PIN Updated',
-          description: 'Your new secret PIN has been saved securely.',
-        });
         setIsPinModalOpen(false);
         setCurrentPin('');
         setNewPin('');
         setConfirmPin('');
+        setIsPinSuccessOpen(true);
       } else {
         setPinError(res.error || 'Failed to update PIN.');
       }
@@ -440,6 +438,32 @@ export function StudentPortalShell({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* "New PIN updated" Confirmation Pop-Up */}
+      <Dialog open={isPinSuccessOpen} onOpenChange={setIsPinSuccessOpen}>
+        <DialogContent className="w-[calc(100vw-32px)] max-w-[340px] bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#2A2A2A] text-slate-900 dark:text-white rounded-2xl p-6 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300/70 dark:border-emerald-700/70">
+            <KeyRound className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <DialogHeader className="text-center sm:text-center space-y-1">
+            <DialogTitle className="font-headline text-lg font-extrabold text-slate-900 dark:text-white text-center">
+              New PIN updated
+            </DialogTitle>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Your custom PIN is now active. Use it the next time you sign in.
+            </p>
+          </DialogHeader>
+          <div className="mt-4">
+            <Button
+              type="button"
+              onClick={() => setIsPinSuccessOpen(false)}
+              className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm"
+            >
+              OK
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

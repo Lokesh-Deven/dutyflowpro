@@ -32,6 +32,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import {
   Upload,
+  Download,
   UserPlus,
   Trash2,
   Edit2,
@@ -47,7 +48,8 @@ import {
   Save,
   CloudUpload,
   Loader2,
-  Calendar
+  Calendar,
+  GripVertical
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import * as XLSX from 'xlsx';
@@ -59,9 +61,10 @@ import { SetWorkingDaysDialog } from './set-working-days-dialog';
 
 const directoryInvigilatorSchema = z.object({
   name: z.string().min(1, "Name is required."),
+  gender: z.enum(['M', 'F']).optional(),
   designation: z.string().min(1, "Designation is required."),
-  mobile: z.string().regex(/^\d{10}$/, "Must be a 10-digit number."),
-  email: z.string().email("Invalid email address."),
+  mobile: z.string().refine((v) => !v.trim() || /^\d{10}$/.test(v.trim()), "Must be a 10-digit number."),
+  email: z.string().refine((v) => !v.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()), "Invalid email address."),
 });
 
 type FormValues = z.infer<typeof directoryInvigilatorSchema>;
@@ -77,6 +80,7 @@ export function InvigilatorDirectory() {
     addDirectoryInvigilatorsBulk,
     updateDirectoryInvigilator,
     deleteDirectoryInvigilator,
+    reorderDirectoryInvigilators,
     clearDirectoryInvigilators,
     saveDirectoryToCloud,
     isDirectoryCloudSynced
@@ -100,6 +104,70 @@ export function InvigilatorDirectory() {
   const [workingDaysTarget, setWorkingDaysTarget] = useState<DirectoryInvigilator | null>(null);
   const [isWorkingDaysDialogOpen, setIsWorkingDaysDialogOpen] = useState(false);
 
+  // Drag-and-drop row reordering state (bound strictly to grip handle)
+  const dragArmedIdRef = useRef<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'above' | 'below' } | null>(null);
+  const isSearchActive = searchQuery.trim().length > 0;
+
+  const handleRowDragStart = (e: React.DragEvent<HTMLTableRowElement>, id: string) => {
+    if (isSearchActive || dragArmedIdRef.current !== id) {
+      e.preventDefault();
+      return;
+    }
+    setDraggingId(id);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', id);
+  };
+
+  const handleRowDragOver = (e: React.DragEvent<HTMLTableRowElement>, targetId: string) => {
+    if (isSearchActive || !draggingId || draggingId === targetId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position: 'above' | 'below' = e.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+    if (!dropTarget || dropTarget.id !== targetId || dropTarget.position !== position) {
+      setDropTarget({ id: targetId, position });
+    }
+  };
+
+  const handleRowDrop = async (e: React.DragEvent<HTMLTableRowElement>, targetId: string) => {
+    e.preventDefault();
+    const sourceId = draggingId || e.dataTransfer.getData('text/plain');
+    const placement = dropTarget?.id === targetId ? dropTarget.position : 'below';
+
+    dragArmedIdRef.current = null;
+    setDraggingId(null);
+    setDropTarget(null);
+
+    if (isSearchActive || !sourceId || sourceId === targetId) return;
+
+    const current = [...directoryInvigilators];
+    const fromIndex = current.findIndex((item) => item.id === sourceId);
+    const targetIndex = current.findIndex((item) => item.id === targetId);
+    if (fromIndex < 0 || targetIndex < 0) return;
+
+    const [moved] = current.splice(fromIndex, 1);
+    let insertIndex = current.findIndex((item) => item.id === targetId);
+    if (placement === 'below') insertIndex += 1;
+    current.splice(insertIndex, 0, moved);
+
+    const res = await reorderDirectoryInvigilators(current);
+    if (!res.success) {
+      toast({
+        variant: "destructive",
+        title: "Reorder Failed",
+        description: res.error || "Could not save the updated row order to Supabase.",
+      });
+    }
+  };
+
+  const handleRowDragEnd = () => {
+    dragArmedIdRef.current = null;
+    setDraggingId(null);
+    setDropTarget(null);
+  };
+
   const handleOpenWorkingDays = (inv: DirectoryInvigilator) => {
     setWorkingDaysTarget(inv);
     setIsWorkingDaysDialogOpen(true);
@@ -116,13 +184,13 @@ export function InvigilatorDirectory() {
   // Main Add Form
   const form = useForm<FormValues>({
     resolver: zodResolver(directoryInvigilatorSchema),
-    defaultValues: { name: '', designation: '', mobile: '', email: '' },
+    defaultValues: { name: '', gender: undefined, designation: '', mobile: '', email: '' },
   });
 
   // Edit Form
   const editForm = useForm<FormValues>({
     resolver: zodResolver(directoryInvigilatorSchema),
-    defaultValues: { name: '', designation: '', mobile: '', email: '' },
+    defaultValues: { name: '', gender: undefined, designation: '', mobile: '', email: '' },
   });
 
   const filteredInvigilators = useMemo(() => {
@@ -136,12 +204,31 @@ export function InvigilatorDirectory() {
     );
   }, [directoryInvigilators, searchQuery]);
 
-  // Submit manual entry
+  const normalizeInvName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+  // Submit manual entry (strictly block duplicate names, case-insensitive)
   function onSubmit(values: FormValues) {
-    addDirectoryInvigilator(values);
+    const cleanName = values.name.trim();
+    const normNew = normalizeInvName(cleanName);
+    const duplicate = directoryInvigilators.find((inv) => normalizeInvName(inv.name) === normNew);
+    if (duplicate) {
+      toast({
+        variant: "destructive",
+        title: "Duplicate Name Not Allowed",
+        description: `"${duplicate.name}" already exists in Directory Records. Invigilator names must be unique.`,
+      });
+      return;
+    }
+
+    addDirectoryInvigilator({
+      ...values,
+      name: cleanName,
+      mobile: values.mobile.trim(),
+      email: values.email.trim(),
+    });
     toast({
       title: "Invigilator Added to Directory",
-      description: `${values.name} has been permanently saved to your directory.`,
+      description: `${cleanName} has been permanently saved to your directory.`,
     });
     form.reset();
   }
@@ -151,6 +238,7 @@ export function InvigilatorDirectory() {
     setEditingInvigilator(inv);
     editForm.reset({
       name: inv.name,
+      gender: inv.gender,
       designation: inv.designation,
       mobile: inv.mobile,
       email: inv.email,
@@ -158,24 +246,57 @@ export function InvigilatorDirectory() {
     setIsEditDialogOpen(true);
   };
 
-  // Submit Edit
+  // One-click Gender selection directly from Directory Records row
+  const handleGenderChange = (inv: DirectoryInvigilator, value: string) => {
+    const nextGender: 'M' | 'F' | undefined = value === 'M' || value === 'F' ? value : undefined;
+    updateDirectoryInvigilator(inv.id, { gender: nextGender });
+  };
+
+  // Submit Edit (strictly block renaming to an existing duplicate name)
   function onEditSubmit(values: FormValues) {
     if (!editingInvigilator) return;
-    updateDirectoryInvigilator(editingInvigilator.id, values);
+    const cleanName = values.name.trim();
+    const normNew = normalizeInvName(cleanName);
+    const duplicate = directoryInvigilators.find(
+      (inv) => inv.id !== editingInvigilator.id && normalizeInvName(inv.name) === normNew
+    );
+    if (duplicate) {
+      toast({
+        variant: "destructive",
+        title: "Duplicate Name Not Allowed",
+        description: `"${duplicate.name}" already exists in Directory Records. Invigilator names must be unique.`,
+      });
+      return;
+    }
+
+    updateDirectoryInvigilator(editingInvigilator.id, {
+      ...values,
+      name: cleanName,
+      mobile: values.mobile.trim(),
+      email: values.email.trim(),
+    });
     toast({
       title: "Invigilator Updated",
-      description: `Details for ${values.name} have been updated.`,
+      description: `Details for ${cleanName} have been updated.`,
     });
     setIsEditDialogOpen(false);
     setEditingInvigilator(null);
   }
 
-  // Delete single row
-  const handleDeleteRow = (id: string, name: string) => {
-    deleteDirectoryInvigilator(id);
+  // Delete single row (awaited against Supabase with real error surfacing)
+  const handleDeleteRow = async (id: string, name: string) => {
+    const res = await deleteDirectoryInvigilator(id);
+    if (!res.success) {
+      toast({
+        variant: "destructive",
+        title: "Delete Failed",
+        description: res.error || `Could not permanently delete ${name} from Supabase.`,
+      });
+      return;
+    }
     toast({
       title: "Removed from Directory",
-      description: `${name} was removed from your directory.`,
+      description: `${name} was permanently removed from your directory.`,
     });
   };
 
@@ -235,6 +356,56 @@ export function InvigilatorDirectory() {
     fileInputRef.current?.click();
   };
 
+  // Dual-purpose Export to Excel (exports current records in sort_order, or clean template if empty)
+  const handleExportToExcel = () => {
+    try {
+      const headers = ['Sl. No.', 'Name', 'Gender', 'Designation', 'Mobile Number', 'Email ID'];
+      const ordered = [...directoryInvigilators].sort((a, b) => {
+        const oa = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+        const ob = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+        return oa - ob;
+      });
+
+      const rows = ordered.map((inv, idx) => [
+        idx + 1,
+        inv.name || '',
+        inv.gender === 'M' || inv.gender === 'F' ? inv.gender : '',
+        inv.designation || '',
+        inv.mobile || '',
+        inv.email || '',
+      ]);
+
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      ws['!cols'] = [
+        { wch: 8 },
+        { wch: 28 },
+        { wch: 10 },
+        { wch: 30 },
+        { wch: 16 },
+        { wch: 32 },
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Invigilator Directory');
+      XLSX.writeFile(wb, 'Invigilator_Directory.xlsx');
+
+      toast({
+        title: ordered.length > 0 ? 'Exported to Excel' : 'Template Downloaded',
+        description:
+          ordered.length > 0
+            ? `${ordered.length} invigilator record${ordered.length === 1 ? '' : 's'} exported to Invigilator_Directory.xlsx.`
+            : 'Blank template downloaded (Invigilator_Directory.xlsx) with standardized headers ready to fill and import.',
+      });
+    } catch (err: any) {
+      console.error('Export to Excel error:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Export Failed',
+        description: err?.message || 'Could not generate the Excel file.',
+      });
+    }
+  };
+
   const getColumnValue = (row: any, keys: string[]): any => {
     const rowKeys = Object.keys(row);
     for (const key of keys) {
@@ -252,25 +423,93 @@ export function InvigilatorDirectory() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
-        const json = XLSX.utils.sheet_to_json(worksheet);
+        const rawRows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1, defval: '' });
 
-        const newItems: Omit<DirectoryInvigilator, 'id'>[] = json.map((row: any, index: number) => {
-          const name = String(getColumnValue(row, ["Name", "Invigilator's Name", "Invigilator Name", "Faculty Name", "Staff Name", "Faculty"]) || '').trim();
-          const designation = String(getColumnValue(row, ["Designation", "Department", "Designation/Department", "Designation / Department", "Dept"]) || '').trim();
-          const rawMobile = String(getColumnValue(row, ["Mobile", "Mobile No", "Phone", "Contact", "Phone No", "Contact No"]) || '').replace(/\D/g, '').trim();
-          const rawEmail = String(getColumnValue(row, ["E-Mail ID", "Email", "E-Mail", "Email ID", "Email Address"]) || '').trim();
-          const rawDays = String(getColumnValue(row, ["Working Days", "Availability", "Available Days", "Days", "WorkingDays"]) || '').trim();
+        const normalizeHeader = (val: any): string =>
+          String(val ?? '').toLowerCase().replace(/[^a-z0-9]/gi, '');
+
+        // Auto-detect header row (handles optional title/banner rows above header)
+        let headerRowIdx = -1;
+        const maxScan = Math.min(20, rawRows.length);
+        for (let r = 0; r < maxScan; r++) {
+          const row = rawRows[r] || [];
+          const normCells = row.map(normalizeHeader);
+          const hasName = normCells.some((c) =>
+            ['name', 'invigilatorsname', 'invigilatorname', 'facultyname', 'staffname', 'faculty'].includes(c)
+          );
+          const hasOther = normCells.some((c) =>
+            ['slno', 'sno', 'srno', 'serialno', 'serialnumber', 'gender', 'designation', 'department', 'designationdepartment', 'dept', 'mobile', 'mobilenumber', 'mobileno', 'phone', 'phonenumber', 'email', 'emailid', 'emailaddress'].includes(c)
+          );
+          if (hasName && hasOther) {
+            headerRowIdx = r;
+            break;
+          }
+        }
+
+        const findColIdx = (headers: string[], aliases: string[]): number => {
+          const normAliases = aliases.map(normalizeHeader);
+          return headers.findIndex((h) => normAliases.includes(h));
+        };
+
+        let nameIdx = -1;
+        let genderIdx = -1;
+        let designationIdx = -1;
+        let mobileIdx = -1;
+        let emailIdx = -1;
+        let daysIdx = -1;
+        let dataStartRow = 0;
+
+        if (headerRowIdx >= 0) {
+          const normHeaders = (rawRows[headerRowIdx] || []).map(normalizeHeader);
+          nameIdx = findColIdx(normHeaders, ["Name", "Invigilator's Name", "Invigilator Name", "Faculty Name", "Staff Name", "Faculty"]);
+          genderIdx = findColIdx(normHeaders, ["Gender", "Sex", "M/F", "Salutation"]);
+          designationIdx = findColIdx(normHeaders, ["Designation/Department", "Designation / Department", "Designation", "Department", "Dept"]);
+          mobileIdx = findColIdx(normHeaders, ["Mobile Number", "Mobile", "Mobile No", "Phone Number", "Phone", "Contact", "Phone No", "Contact No", "Contact Number"]);
+          emailIdx = findColIdx(normHeaders, ["Email ID", "E-Mail ID", "Email", "E-Mail", "Email Address", "Mail"]);
+          daysIdx = findColIdx(normHeaders, ["Working Days", "Availability", "Available Days", "Days", "WorkingDays"]);
+          dataStartRow = headerRowIdx + 1;
+        } else {
+          // Positional fallback for: Sl No | Name | Gender | Designation/Department | Mobile Number | Email ID
+          nameIdx = 1;
+          genderIdx = 2;
+          designationIdx = 3;
+          mobileIdx = 4;
+          emailIdx = 5;
+          dataStartRow = 0;
+        }
+
+        const newItems: Omit<DirectoryInvigilator, 'id'>[] = [];
+        for (let r = dataStartRow; r < rawRows.length; r++) {
+          const cells = rawRows[r] || [];
+          const name = nameIdx >= 0 ? String(cells[nameIdx] ?? '').trim() : '';
+          if (!name) continue;
+          // Skip repeated header row if present
+          if (normalizeHeader(name) === 'name' || normalizeHeader(name) === 'invigilatorname') continue;
+
+          const rawGender = genderIdx >= 0 ? String(cells[genderIdx] ?? '').trim().toUpperCase() : '';
+          const gender: 'M' | 'F' | undefined =
+            rawGender === 'M' || rawGender === 'MALE'
+              ? 'M'
+              : rawGender === 'F' || rawGender === 'FEMALE'
+              ? 'F'
+              : undefined;
+
+          const designation = designationIdx >= 0 ? String(cells[designationIdx] ?? '').trim() : '';
+          const rawMobile = mobileIdx >= 0 ? String(cells[mobileIdx] ?? '').replace(/\D/g, '').trim() : '';
+          const rawEmail = emailIdx >= 0 ? String(cells[emailIdx] ?? '').trim() : '';
+          const rawDays = daysIdx >= 0 ? String(cells[daysIdx] ?? '').trim() : '';
+
           let workingDays: string[] | undefined = undefined;
           if (rawDays) {
             const dayCandidates = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-            const matched = dayCandidates.filter(d => 
-              rawDays.toLowerCase().includes(d.toLowerCase()) || 
+            const matched = dayCandidates.filter(d =>
+              rawDays.toLowerCase().includes(d.toLowerCase()) ||
               rawDays.toLowerCase().includes(d.slice(0, 3).toLowerCase())
             );
             if (matched.length > 0) {
@@ -278,54 +517,69 @@ export function InvigilatorDirectory() {
             }
           }
 
-          return {
+          newItems.push({
             name,
+            gender,
             designation: designation || 'Faculty',
-            mobile: rawMobile.length >= 10 ? rawMobile.slice(-10) : (rawMobile || '9000000000'),
-            email: rawEmail || `${name.toLowerCase().replace(/[^a-z0-9]/g, '') || `faculty${index + 1}`}@institution.local`,
+            mobile: rawMobile.length >= 10 ? rawMobile.slice(-10) : rawMobile,
+            email: rawEmail,
             workingDays,
-          };
-        }).filter(inv => Boolean(inv.name));
-
-        if (newItems.length > 0) {
-          addDirectoryInvigilatorsBulk(newItems);
-
-          // Save uploaded Excel file to Supabase Storage per user
-          if (user?.id) {
-            uploadUserFile({
-              file,
-              fileName: file.name,
-              fileType: 'excel',
-              category: 'upload',
-              subCategory: 'invigilators',
-              userId: user.id,
-              metadata: {
-                directoryCount: newItems.length,
-                isInvigilatorDirectory: true,
-              },
-            }).then(({ error }) => {
-              if (!error) {
-                toast({
-                  title: "Cloud Backup Complete",
-                  description: `"${file.name}" was successfully saved to your cloud storage.`,
-                });
-              }
-            });
-          }
-
-          toast({
-            title: "Bulk Import Successful",
-            description: `${newItems.length} faculty members have been imported into your directory.`,
           });
-        } else {
+        }
+
+        if (newItems.length === 0) {
           throw new Error("No valid faculty records found in the Excel file.");
         }
-      } catch (error) {
+
+        // Await Supabase persistence before confirming success — never silently drop errors
+        const importRes = await addDirectoryInvigilatorsBulk(newItems);
+        if (!importRes.success) {
+          toast({
+            variant: "destructive",
+            title: "Import Failed — Not Saved to Database",
+            description: importRes.error || "Supabase rejected the directory update. Existing records have been preserved.",
+          });
+          return;
+        }
+
+        // Save uploaded Excel file to Supabase Storage per user (non-blocking backup)
+        if (user?.id) {
+          uploadUserFile({
+            file,
+            fileName: file.name,
+            fileType: 'excel',
+            category: 'upload',
+            subCategory: 'invigilators',
+            userId: user.id,
+            metadata: {
+              directoryCount: newItems.length,
+              added: importRes.added,
+              updated: importRes.updated,
+              isInvigilatorDirectory: true,
+            },
+          }).then(({ error }) => {
+            if (!error) {
+              toast({
+                title: "Cloud Backup Complete",
+                description: `"${file.name}" was successfully saved to your cloud storage.`,
+              });
+            }
+          });
+        }
+
+        const summaryParts: string[] = [];
+        if (importRes.added > 0) summaryParts.push(`${importRes.added} added`);
+        if (importRes.updated > 0) summaryParts.push(`${importRes.updated} updated`);
+        toast({
+          title: "Bulk Import Saved to Supabase",
+          description: `${summaryParts.join(', ') || `${newItems.length} processed`} and permanently saved to your directory.`,
+        });
+      } catch (error: any) {
         console.error("Error processing Excel file:", error);
         toast({
           variant: "destructive",
           title: "Import Failed",
-          description: "Could not parse the Excel file. Please ensure columns: Name, Designation, Mobile, Email.",
+          description: error?.message || "Could not parse the Excel file. Please ensure columns: Name, Gender (optional), Designation, Mobile Number, Email ID.",
         });
       } finally {
         if (fileInputRef.current) {
@@ -405,8 +659,8 @@ export function InvigilatorDirectory() {
         <CardContent className="px-6 pb-6 pt-2">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-              {/* 4 Input Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {/* Input Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
                 {/* 1. Name */}
                 <FormField
                   control={form.control}
@@ -423,6 +677,53 @@ export function InvigilatorDirectory() {
                           {...field}
                           className="bg-slate-50/50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 focus-visible:border-[#6342e8] focus-visible:ring-[#6342e8]/20 transition-all rounded-xl h-10 font-medium text-sm text-foreground"
                         />
+                      </FormControl>
+                      <FormMessage className="text-xs mt-1" />
+                    </FormItem>
+                  )}
+                />
+
+                {/* 1b. Gender (M / F quick toggle) */}
+                <FormField
+                  control={form.control}
+                  name="gender"
+                  render={({ field }) => (
+                    <FormItem className="space-y-2">
+                      <div className="flex items-center gap-2 text-[#6342e8] dark:text-purple-400 text-xs font-semibold">
+                        <Users className="h-4 w-4" />
+                        <span className="text-slate-700 dark:text-slate-300">Gender</span>
+                      </div>
+                      <FormControl>
+                        <div className="inline-flex h-10 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 p-1 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => field.onChange(field.value === 'M' ? undefined : 'M')}
+                            className={cn(
+                              "flex-1 rounded-lg text-xs font-bold transition-all",
+                              field.value === 'M'
+                                ? "bg-indigo-600 text-white shadow-xs"
+                                : "text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+                            )}
+                            aria-pressed={field.value === 'M'}
+                            title="Male (Mr.)"
+                          >
+                            M
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => field.onChange(field.value === 'F' ? undefined : 'F')}
+                            className={cn(
+                              "flex-1 rounded-lg text-xs font-bold transition-all",
+                              field.value === 'F'
+                                ? "bg-pink-600 text-white shadow-xs"
+                                : "text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+                            )}
+                            aria-pressed={field.value === 'F'}
+                            title="Female (Ms.)"
+                          >
+                            F
+                          </button>
+                        </div>
                       </FormControl>
                       <FormMessage className="text-xs mt-1" />
                     </FormItem>
@@ -522,6 +823,16 @@ export function InvigilatorDirectory() {
                   <Upload className="h-4 w-4" />
                   <span>Import from Excel</span>
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleExportToExcel}
+                  title={directoryInvigilators.length > 0 ? "Export current directory records to Excel" : "Download blank Excel import template"}
+                  className="border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 bg-emerald-50/50 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60 font-semibold rounded-xl px-5 py-2.5 shadow-2xs transition-all text-sm flex items-center gap-2"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Export to Excel</span>
+                </Button>
               </div>
             </form>
           </Form>
@@ -591,8 +902,10 @@ export function InvigilatorDirectory() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-[#f8f9fc] dark:bg-slate-800/60 hover:bg-[#f8f9fc] border-b border-slate-200/80 dark:border-slate-800">
+                  <TableHead className="w-8 px-1 text-center" aria-label="Reorder" />
                   <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 w-12 text-center">#</TableHead>
                   <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Name</TableHead>
+                  <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center w-24">Gender</TableHead>
                   <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Designation / Department</TableHead>
                   <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Mobile No</TableHead>
                   <TableHead className="font-bold text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">E-Mail ID</TableHead>
@@ -603,7 +916,7 @@ export function InvigilatorDirectory() {
               <TableBody>
                 {filteredInvigilators.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-12">
+                    <TableCell colSpan={9} className="text-center py-12">
                       <div className="flex flex-col items-center justify-center space-y-2">
                         <BookUser className="h-8 w-8 text-slate-300 dark:text-slate-600" />
                         <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
@@ -621,16 +934,71 @@ export function InvigilatorDirectory() {
                   filteredInvigilators.map((inv, index) => (
                     <TableRow
                       key={inv.id}
+                      draggable={!isSearchActive}
+                      onDragStart={(e) => handleRowDragStart(e, inv.id)}
+                      onDragOver={(e) => handleRowDragOver(e, inv.id)}
+                      onDrop={(e) => handleRowDrop(e, inv.id)}
+                      onDragEnd={handleRowDragEnd}
                       className={cn(
-                        "transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40",
-                        index % 2 === 1 && "bg-slate-50/30 dark:bg-slate-800/20"
+                        "relative transition-all duration-150 ease-out hover:bg-slate-50/70 dark:hover:bg-slate-800/40",
+                        index % 2 === 1 && "bg-slate-50/30 dark:bg-slate-800/20",
+                        draggingId === inv.id && "opacity-45 bg-purple-100/50 dark:bg-purple-950/40 ring-1 ring-inset ring-purple-500/70 shadow-md scale-[1.005]",
+                        dropTarget?.id === inv.id && dropTarget.position === 'above' && "border-t-2 border-t-[#7c3aed] dark:border-t-[#a78bfa]",
+                        dropTarget?.id === inv.id && dropTarget.position === 'below' && "border-b-2 border-b-[#7c3aed] dark:border-b-[#a78bfa]"
                       )}
                     >
+                      <TableCell className="w-8 px-1 text-center align-middle">
+                        <button
+                          type="button"
+                          onMouseDown={() => {
+                            if (!isSearchActive) dragArmedIdRef.current = inv.id;
+                          }}
+                          onMouseUp={() => {
+                            dragArmedIdRef.current = null;
+                          }}
+                          onTouchStart={() => {
+                            if (!isSearchActive) dragArmedIdRef.current = inv.id;
+                          }}
+                          disabled={isSearchActive}
+                          aria-label={`Drag to reorder ${inv.name}`}
+                          title={isSearchActive ? "Clear search filter to reorder rows" : "Drag to reorder row"}
+                          className={cn(
+                            "inline-flex items-center justify-center h-7 w-6 rounded-md transition-colors",
+                            isSearchActive
+                              ? "text-slate-300 dark:text-slate-700 cursor-not-allowed"
+                              : "text-slate-400 hover:text-[#6342e8] dark:hover:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/50 cursor-grab active:cursor-grabbing"
+                          )}
+                        >
+                          <GripVertical className="h-4 w-4" />
+                        </button>
+                      </TableCell>
                       <TableCell className="text-center font-medium text-xs text-slate-500">
                         {index + 1}
                       </TableCell>
                       <TableCell className="font-semibold text-xs text-slate-900 dark:text-white">
                         {inv.name}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <select
+                          value={inv.gender || ''}
+                          onChange={(e) => handleGenderChange(inv, e.target.value)}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`Select gender for ${inv.name}`}
+                          title="Select Gender (M / F)"
+                          className={cn(
+                            "h-7 w-14 rounded-lg border text-xs font-bold text-center cursor-pointer outline-none transition-all focus:ring-2 focus:ring-offset-0 px-1",
+                            inv.gender === 'M'
+                              ? "bg-blue-600/15 text-blue-700 border-blue-400/70 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-500/50 focus:ring-blue-500/40"
+                              : inv.gender === 'F'
+                              ? "bg-pink-600/15 text-pink-700 border-pink-400/70 dark:bg-pink-500/20 dark:text-pink-300 dark:border-pink-500/50 focus:ring-pink-500/40"
+                              : "bg-slate-100/70 text-slate-500 border-slate-300/80 dark:bg-slate-800/70 dark:text-slate-400 dark:border-slate-700 focus:ring-purple-500/40"
+                          )}
+                        >
+                          <option value="" className="bg-white dark:bg-slate-900 text-slate-500">—</option>
+                          <option value="M" className="bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-300 font-bold">M</option>
+                          <option value="F" className="bg-white dark:bg-slate-900 text-pink-600 dark:text-pink-300 font-bold">F</option>
+                        </select>
                       </TableCell>
                       <TableCell className="text-xs text-slate-600 dark:text-slate-300">
                         {inv.designation}
@@ -782,6 +1150,47 @@ export function InvigilatorDirectory() {
                     <FormLabel className="text-xs font-semibold text-slate-700 dark:text-slate-300">Name</FormLabel>
                     <FormControl>
                       <Input {...field} className="rounded-xl h-9 text-xs" />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={editForm.control}
+                name="gender"
+                render={({ field }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-semibold text-slate-700 dark:text-slate-300">Gender (for email salutation)</FormLabel>
+                    <FormControl>
+                      <div className="inline-flex h-9 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 p-1 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => field.onChange(field.value === 'M' ? undefined : 'M')}
+                          aria-pressed={field.value === 'M'}
+                          className={cn(
+                            "flex-1 rounded-lg text-xs font-bold transition-all",
+                            field.value === 'M'
+                              ? "bg-indigo-600 text-white shadow-2xs"
+                              : "text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+                          )}
+                        >
+                          M — Male (Mr.)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => field.onChange(field.value === 'F' ? undefined : 'F')}
+                          aria-pressed={field.value === 'F'}
+                          className={cn(
+                            "flex-1 rounded-lg text-xs font-bold transition-all",
+                            field.value === 'F'
+                              ? "bg-pink-600 text-white shadow-2xs"
+                              : "text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/60"
+                          )}
+                        >
+                          F — Female (Ms.)
+                        </button>
+                      </div>
                     </FormControl>
                     <FormMessage className="text-xs" />
                   </FormItem>

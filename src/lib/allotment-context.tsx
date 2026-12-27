@@ -150,9 +150,10 @@ interface AllotmentContextType {
   directoryInvigilators: DirectoryInvigilator[];
   setDirectoryInvigilators: React.Dispatch<React.SetStateAction<DirectoryInvigilator[]>>;
   addDirectoryInvigilator: (item: Omit<DirectoryInvigilator, 'id'>) => void;
-  addDirectoryInvigilatorsBulk: (items: Omit<DirectoryInvigilator, 'id'>[]) => void;
+  addDirectoryInvigilatorsBulk: (items: Omit<DirectoryInvigilator, 'id'>[]) => Promise<{ success: boolean; added: number; updated: number; error?: string }>;
   updateDirectoryInvigilator: (id: string, updated: Partial<DirectoryInvigilator>) => void;
-  deleteDirectoryInvigilator: (id: string) => void;
+  deleteDirectoryInvigilator: (id: string) => Promise<{ success: boolean; error?: string }>;
+  reorderDirectoryInvigilators: (newOrder: DirectoryInvigilator[]) => Promise<{ success: boolean; error?: string }>;
   clearDirectoryInvigilators: () => void;
   saveDirectoryToCloud: () => Promise<{ success: boolean; error?: any }>;
   isDirectoryCloudSynced: boolean;
@@ -181,6 +182,13 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
   const [instructions, setInstructions] = useState<InstructionItem[]>(DEFAULT_INSTRUCTIONS);
   const [signatory, setSignatory] = useState<SignatoryInfo>(DEFAULT_SIGNATORY);
   const [directoryInvigilators, setDirectoryInvigilators] = useState<DirectoryInvigilator[]>([]);
+  const directoryInvigilatorsRef = useRef<DirectoryInvigilator[]>([]);
+  const directoryMutatedLocallyRef = useRef(false);
+  const directoryWriteInFlightRef = useRef(false);
+  const directoryLastWriteAtRef = useRef(0);
+  useEffect(() => {
+    directoryInvigilatorsRef.current = directoryInvigilators;
+  }, [directoryInvigilators]);
   const [pdfPaletteId, setPdfPaletteIdState] = useState<PaletteId>(DEFAULT_PALETTE_ID);
   const [masterRooms, setMasterRooms] = useState<MasterRoom[]>(DEFAULT_MASTER_ROOMS);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -503,12 +511,13 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
           setSignatory(ws.signatory);
         }
 
-        // 5. Restore Directory
-        if (cloudDir && Array.isArray(cloudDir) && cloudDir.length > 0) {
+        // 5. Restore Directory (skip if user already imported/edited during initial fetch)
+        if (!directoryMutatedLocallyRef.current && cloudDir && Array.isArray(cloudDir) && cloudDir.length > 0) {
           setDirectoryInvigilators(cloudDir);
+          directoryInvigilatorsRef.current = cloudDir;
           setIsDirectoryCloudSynced(true);
           try {
-            localStorage.setItem(`dutyflow_${userScope}_invigilator_directory`, JSON.stringify(cloudDir));
+            localStorage.setItem(`dutyflow_${user.id}_invigilator_directory`, JSON.stringify(cloudDir));
           } catch (_) { }
         }
 
@@ -592,6 +601,7 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     if (!user?.id || !isUUID(user.id)) return;
 
     const handleWindowFocus = () => {
+      const fetchStartedAt = Date.now();
       Promise.all([
         fetchUserAllotmentsFromDatabase(user.id),
         fetchUserWorkspaceFromDatabase(user.id),
@@ -599,9 +609,19 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
       ]).then(([cloudAllotments, ws, cloudDir]) => {
         if (ws?.instructions?.length) setInstructions(ws.instructions);
         if (ws?.masterRooms?.length) setMasterRooms(ws.masterRooms);
-        if (cloudDir && Array.isArray(cloudDir) && cloudDir.length > 0) {
+        // Never overwrite directory with stale snapshot if a local mutation/import happened
+        // right before or during this focus refetch (e.g. closing OS file picker after selecting Excel!)
+        const recentlyMutated =
+          directoryWriteInFlightRef.current ||
+          directoryLastWriteAtRef.current >= fetchStartedAt ||
+          Date.now() - directoryLastWriteAtRef.current < 10000;
+        if (!recentlyMutated && cloudDir && Array.isArray(cloudDir) && cloudDir.length > 0) {
           setDirectoryInvigilators(cloudDir);
+          directoryInvigilatorsRef.current = cloudDir;
           setIsDirectoryCloudSynced(true);
+          try {
+            localStorage.setItem(`dutyflow_${user.id}_invigilator_directory`, JSON.stringify(cloudDir));
+          } catch (_) { }
         }
         if (cloudAllotments && Array.isArray(cloudAllotments)) {
           setSavedAllotments(cloudAllotments);
@@ -694,6 +714,7 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
             mergedForPortal.push({
               id: inv.id,
               name: inv.name,
+              ...(inv.gender === 'M' || inv.gender === 'F' ? { gender: inv.gender } : {}),
               designation: inv.designation || 'Faculty Invigilator',
               mobile: inv.mobile || '',
               email: inv.email || '',
@@ -702,6 +723,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      // IMPORTANT: NEVER write mergedForPortal (which contains historical savedAllotments) back to
+      // profiles.invigilator_directory! Doing so resurrects deleted invigilators (e.g. Madhu BN)
+      // and can re-introduce duplicate records. Only the explicit directory CRUD actions write to Supabase.
       try {
         fetch('/api/invigilator-portal/sync', {
           method: 'POST',
@@ -716,17 +740,6 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
           }),
         }).catch(() => {});
       } catch (_) {}
-
-      if (user?.id && isUUID(user.id) && mergedForPortal.length > 0) {
-        const uid = user.id;
-        cloudSyncTimer = setTimeout(() => {
-          saveUserDirectoryToCloud(mergedForPortal, uid)
-            .then((res) => {
-              if (res.success) setIsDirectoryCloudSynced(true);
-            })
-            .catch(() => {});
-        }, 1200);
-      }
     }
 
     return () => {
@@ -1083,80 +1096,240 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
   };
 
   const addDirectoryInvigilator = useCallback((item: Omit<DirectoryInvigilator, 'id'>) => {
+    directoryMutatedLocallyRef.current = true;
+    directoryLastWriteAtRef.current = Date.now();
     const newItem: DirectoryInvigilator = {
       id: `dir-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       ...item,
       createdAt: new Date().toISOString(),
     };
-    setDirectoryInvigilators(prev => {
-      const updated = [newItem, ...prev];
-      const scope = user?.id ? user.id : 'guest';
-      try {
-        localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(updated));
-      } catch (_) { }
-      if (user?.id && isUUID(user.id)) {
-        saveUserDirectoryToCloud(updated, user.id).then((res) => {
-          if (res.success) setIsDirectoryCloudSynced(true);
-        }).catch(() => {});
-      }
-      return updated;
-    });
+    const updated = [newItem, ...directoryInvigilatorsRef.current].map((d, idx) => ({
+      ...d,
+      sortOrder: idx,
+    }));
+    directoryInvigilatorsRef.current = updated;
+    setDirectoryInvigilators(updated);
+    const scope = user?.id ? user.id : 'guest';
+    try {
+      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(updated));
+    } catch (_) { }
+    if (user?.id && isUUID(user.id)) {
+      directoryWriteInFlightRef.current = true;
+      saveUserDirectoryToCloud(updated, user.id).then((res) => {
+        if (res.success) setIsDirectoryCloudSynced(true);
+      }).catch(() => {}).finally(() => {
+        directoryWriteInFlightRef.current = false;
+        directoryLastWriteAtRef.current = Date.now();
+      });
+    }
   }, [user?.id]);
 
-  const addDirectoryInvigilatorsBulk = useCallback((items: Omit<DirectoryInvigilator, 'id'>[]) => {
-    const newItems: DirectoryInvigilator[] = items.map((item, index) => ({
-      id: `dir-bulk-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 4)}`,
-      ...item,
-      createdAt: new Date().toISOString(),
-    }));
-    setDirectoryInvigilators(prev => {
-      const updated = [...newItems, ...prev];
-      const scope = user?.id ? user.id : 'guest';
-      try {
-        localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(updated));
-      } catch (_) { }
-      if (user?.id && isUUID(user.id)) {
-        saveUserDirectoryToCloud(updated, user.id).then((res) => {
-          if (res.success) setIsDirectoryCloudSynced(true);
-        }).catch(() => {});
-      }
-      return updated;
+  const addDirectoryInvigilatorsBulk = useCallback(async (
+    items: Omit<DirectoryInvigilator, 'id'>[]
+  ): Promise<{ success: boolean; added: number; updated: number; error?: string }> => {
+    const getDedupeKey = (inv: { name?: string }): string => {
+      return (inv.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    };
+
+    const existingList = [...directoryInvigilatorsRef.current];
+    const keyToIndex = new Map<string, number>();
+    existingList.forEach((inv, idx) => {
+      const k = getDedupeKey(inv);
+      if (k) keyToIndex.set(k, idx);
     });
+
+    let added = 0;
+    let updatedCount = 0;
+    const now = new Date().toISOString();
+    const toAppend: DirectoryInvigilator[] = [];
+
+    items.forEach((item, index) => {
+      const cleanName = (item.name || '').trim();
+      if (!cleanName) return;
+      const k = getDedupeKey({ name: cleanName });
+      const existingIdx = keyToIndex.get(k);
+
+      if (existingIdx !== undefined && existingIdx >= 0 && existingIdx < existingList.length) {
+        const prev = existingList[existingIdx];
+        existingList[existingIdx] = {
+          ...prev,
+          name: cleanName,
+          designation: item.designation?.trim() || prev.designation,
+          mobile: (item.mobile ?? '').trim(),
+          email: (item.email ?? '').trim(),
+          gender: item.gender === 'M' || item.gender === 'F' ? item.gender : prev.gender,
+          ...(Array.isArray(item.workingDays) ? { workingDays: item.workingDays } : {}),
+        };
+        updatedCount++;
+      } else {
+        const created: DirectoryInvigilator = {
+          id: `dir-bulk-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 4)}`,
+          ...item,
+          name: cleanName,
+          mobile: (item.mobile ?? '').trim(),
+          email: (item.email ?? '').trim(),
+          createdAt: now,
+        };
+        const dupInBatch = toAppend.findIndex((p) => getDedupeKey(p) === k);
+        if (dupInBatch >= 0) {
+          toAppend[dupInBatch] = { ...toAppend[dupInBatch], ...created, id: toAppend[dupInBatch].id };
+        } else {
+          toAppend.push(created);
+          added++;
+        }
+      }
+    });
+
+    // Preserve exact top-to-bottom Excel/CSV order with sequential ascending sortOrder (1, 2, 3, ...)
+    const nextList = [...existingList, ...toAppend].map((d, idx) => ({
+      ...d,
+      sortOrder: idx + 1,
+    }));
+
+    // If authenticated with a valid UUID, await Supabase persistence FIRST so errors surface immediately
+    directoryMutatedLocallyRef.current = true;
+    directoryLastWriteAtRef.current = Date.now();
+    if (user?.id && isUUID(user.id)) {
+      directoryWriteInFlightRef.current = true;
+      try {
+        const saveRes = await saveUserDirectoryToCloud(nextList, user.id);
+        if (!saveRes.success) {
+          return {
+            success: false,
+            added: 0,
+            updated: 0,
+            error: saveRes.error || 'Failed to save imported invigilators to Supabase.',
+          };
+        }
+        setIsDirectoryCloudSynced(true);
+      } finally {
+        directoryWriteInFlightRef.current = false;
+        directoryLastWriteAtRef.current = Date.now();
+      }
+    }
+
+    directoryInvigilatorsRef.current = nextList;
+    setDirectoryInvigilators(nextList);
+
+    const scope = user?.id ? user.id : 'guest';
+    try {
+      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(nextList));
+    } catch (_) { }
+
+    return { success: true, added, updated: updatedCount };
   }, [user?.id]);
 
   const updateDirectoryInvigilator = useCallback((id: string, updated: Partial<DirectoryInvigilator>) => {
-    setDirectoryInvigilators(prev => {
-      const next = prev.map(inv => inv.id === id ? { ...inv, ...updated } : inv);
-      const scope = user?.id ? user.id : 'guest';
-      try {
-        localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(next));
-      } catch (_) { }
-      if (user?.id && isUUID(user.id)) {
-        saveUserDirectoryToCloud(next, user.id).then((res) => {
-          if (res.success) setIsDirectoryCloudSynced(true);
-        }).catch(() => {});
-      }
-      return next;
-    });
+    directoryMutatedLocallyRef.current = true;
+    directoryLastWriteAtRef.current = Date.now();
+    const next = directoryInvigilatorsRef.current.map(inv => inv.id === id ? { ...inv, ...updated } : inv);
+    directoryInvigilatorsRef.current = next;
+    setDirectoryInvigilators(next);
+    const scope = user?.id ? user.id : 'guest';
+    try {
+      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(next));
+    } catch (_) { }
+    if (user?.id && isUUID(user.id)) {
+      directoryWriteInFlightRef.current = true;
+      saveUserDirectoryToCloud(next, user.id).then((res) => {
+        if (res.success) setIsDirectoryCloudSynced(true);
+      }).catch(() => {}).finally(() => {
+        directoryWriteInFlightRef.current = false;
+        directoryLastWriteAtRef.current = Date.now();
+      });
+    }
   }, [user?.id]);
 
-  const deleteDirectoryInvigilator = useCallback((id: string) => {
-    setDirectoryInvigilators(prev => {
-      const next = prev.filter(inv => inv.id !== id);
-      const scope = user?.id ? user.id : 'guest';
+  const deleteDirectoryInvigilator = useCallback(async (id: string): Promise<{ success: boolean; error?: string }> => {
+    const previousList = directoryInvigilatorsRef.current;
+    const target = previousList.find((inv) => inv.id === id);
+    const targetNormName = (target?.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+    // Remove target row AND any hidden duplicate rows sharing the exact same normalized name
+    const next = previousList
+      .filter((inv) => {
+        if (inv.id === id) return false;
+        if (targetNormName) {
+          const invNorm = (inv.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (invNorm === targetNormName) return false;
+        }
+        return true;
+      })
+      .map((inv, idx) => ({ ...inv, sortOrder: idx + 1 }));
+
+    directoryMutatedLocallyRef.current = true;
+    directoryLastWriteAtRef.current = Date.now();
+    const scope = user?.id ? user.id : 'guest';
+
+    if (user?.id && isUUID(user.id)) {
+      directoryWriteInFlightRef.current = true;
       try {
-        localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(next));
-      } catch (_) { }
-      if (user?.id && isUUID(user.id)) {
-        saveUserDirectoryToCloud(next, user.id).then((res) => {
-          if (res.success) setIsDirectoryCloudSynced(true);
-        }).catch(() => {});
+        const saveRes = await saveUserDirectoryToCloud(next, user.id);
+        if (!saveRes.success) {
+          return { success: false, error: saveRes.error || 'Failed to delete invigilator from Supabase.' };
+        }
+        setIsDirectoryCloudSynced(true);
+      } finally {
+        directoryWriteInFlightRef.current = false;
+        directoryLastWriteAtRef.current = Date.now();
       }
-      return next;
-    });
+    }
+
+    directoryInvigilatorsRef.current = next;
+    setDirectoryInvigilators(next);
+    try {
+      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(next));
+    } catch (_) { }
+
+    return { success: true };
+  }, [user?.id]);
+
+  const reorderDirectoryInvigilators = useCallback(async (
+    newOrder: DirectoryInvigilator[]
+  ): Promise<{ success: boolean; error?: string }> => {
+    const previousList = directoryInvigilatorsRef.current;
+    const reindexed = newOrder.map((inv, idx) => ({
+      ...inv,
+      sortOrder: idx,
+    }));
+
+    // Update UI & localStorage immediately for crisp drag feedback
+    directoryMutatedLocallyRef.current = true;
+    directoryLastWriteAtRef.current = Date.now();
+    directoryInvigilatorsRef.current = reindexed;
+    setDirectoryInvigilators(reindexed);
+
+    const scope = user?.id ? user.id : 'guest';
+    try {
+      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(reindexed));
+    } catch (_) { }
+
+    if (user?.id && isUUID(user.id)) {
+      directoryWriteInFlightRef.current = true;
+      try {
+        const saveRes = await saveUserDirectoryToCloud(reindexed, user.id);
+        if (!saveRes.success) {
+          // Revert UI cleanly if Supabase rejects the reorder write
+          directoryInvigilatorsRef.current = previousList;
+          setDirectoryInvigilators(previousList);
+          try {
+            localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(previousList));
+          } catch (_) { }
+          return { success: false, error: saveRes.error || 'Failed to save new row order to Supabase.' };
+        }
+        setIsDirectoryCloudSynced(true);
+      } finally {
+        directoryWriteInFlightRef.current = false;
+        directoryLastWriteAtRef.current = Date.now();
+      }
+    }
+
+    return { success: true };
   }, [user?.id]);
 
   const clearDirectoryInvigilators = useCallback(() => {
+    directoryMutatedLocallyRef.current = true;
+    directoryInvigilatorsRef.current = [];
     setDirectoryInvigilators([]);
     const scope = user?.id ? user.id : 'guest';
     try {
@@ -1395,6 +1568,7 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
       addDirectoryInvigilatorsBulk,
       updateDirectoryInvigilator,
       deleteDirectoryInvigilator,
+      reorderDirectoryInvigilators,
       clearDirectoryInvigilators,
       saveDirectoryToCloud,
       isDirectoryCloudSynced,

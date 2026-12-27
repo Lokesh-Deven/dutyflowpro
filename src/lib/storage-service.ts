@@ -392,28 +392,49 @@ export async function deleteUserAllotmentFromDatabase(allotmentId: string, userI
 export async function saveUserDirectoryToCloud(
   directory: DirectoryInvigilator[],
   userId: string
-): Promise<{ success: boolean; error?: any }> {
+): Promise<{ success: boolean; error?: string }> {
   if (!userId || !isUUID(userId)) return { success: false, error: 'User not authenticated' };
 
   try {
-    const { error } = await supabase
+    // Sanitize each entry to valid JSON-serializable fields with optional gender and sequential sort_order
+    const sanitizedDirectory = directory.map((inv, idx) => ({
+      id: inv.id,
+      name: (inv.name || '').trim(),
+      gender: inv.gender === 'M' || inv.gender === 'F' ? inv.gender : null,
+      designation: (inv.designation || 'Faculty').trim(),
+      mobile: (inv.mobile || '').trim(),
+      email: (inv.email || '').trim(),
+      sort_order: typeof inv.sortOrder === 'number' && Number.isFinite(inv.sortOrder) ? inv.sortOrder : idx,
+      ...(Array.isArray(inv.workingDays) ? { workingDays: inv.workingDays } : {}),
+      ...(inv.createdAt ? { createdAt: inv.createdAt } : {}),
+    }));
+
+    const { data, error } = await supabase
       .from('profiles')
       .update({
-        invigilator_directory: directory,
+        invigilator_directory: sanitizedDirectory,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', userId);
+      .eq('id', userId)
+      .select('id');
 
     if (error) {
-      console.error('Error saving invigilator directory to profile:', error.message || error);
-      return { success: false, error: error.message || error };
+      const msg = error.message || String(error);
+      console.error('Error saving invigilator directory to profile:', msg);
+      return { success: false, error: msg };
+    }
+
+    if (!data || data.length === 0) {
+      const msg = 'No profile row was updated in Supabase (check RLS UPDATE policy or session auth).';
+      console.error('Error saving invigilator directory to profile:', msg);
+      return { success: false, error: msg };
     }
 
     // Also update auth user metadata as cloud backup
     try {
       await supabase.auth.updateUser({
         data: {
-          invigilator_directory_count: directory.length,
+          invigilator_directory_count: sanitizedDirectory.length,
           invigilator_directory_updated_at: new Date().toISOString(),
         },
       });
@@ -421,8 +442,9 @@ export async function saveUserDirectoryToCloud(
 
     return { success: true };
   } catch (err: any) {
-    console.error('Exception in saveUserDirectoryToCloud:', err);
-    return { success: false, error: err };
+    const msg = err?.message || String(err);
+    console.error('Exception in saveUserDirectoryToCloud:', msg);
+    return { success: false, error: msg };
   }
 }
 
@@ -447,7 +469,33 @@ export async function fetchUserDirectoryFromCloud(
     }
 
     if (data && Array.isArray(data.invigilator_directory)) {
-      return data.invigilator_directory;
+      const normalized: DirectoryInvigilator[] = data.invigilator_directory.map((item: any, idx: number) => ({
+        ...item,
+        gender: item.gender === 'M' || item.gender === 'F' ? item.gender : undefined,
+        sortOrder:
+          typeof item.sort_order === 'number'
+            ? item.sort_order
+            : typeof item.sortOrder === 'number'
+            ? item.sortOrder
+            : idx,
+      }));
+      // Sort strictly by sortOrder ASC, falling back to createdAt for ties/unsorted entries
+      normalized.sort((a, b) => {
+        const oa = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+        const ob = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+        if (oa !== ob) return oa - ob;
+        return (a.createdAt || '').localeCompare(b.createdAt || '');
+      });
+      // Deduplicate by trimmed case-insensitive name so hidden duplicates never appear
+      const seenNames = new Set<string>();
+      const deduped: DirectoryInvigilator[] = [];
+      for (const item of normalized) {
+        const key = (item.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (!key || seenNames.has(key)) continue;
+        seenNames.add(key);
+        deduped.push(item);
+      }
+      return deduped;
     }
     return null;
   } catch (err) {

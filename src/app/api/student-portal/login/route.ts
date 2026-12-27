@@ -217,7 +217,10 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     const storedPinRecord = pinDoc?.assignments?.pins?.[cleanRegNo];
-    if (storedPinRecord?.pinHash && storedPinRecord?.salt) {
+    const hasCustomPin = Boolean(storedPinRecord?.pinHash && storedPinRecord?.salt);
+
+    if (hasCustomPin) {
+      // Custom PIN exists in Supabase — strictly accept ONLY the custom PIN (never default 1234)
       const candidateHash = sha256Pin(cleanPin, String(storedPinRecord.salt));
       isValid = candidateHash === String(storedPinRecord.pinHash);
     } else {
@@ -238,7 +241,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `Incorrect Password / PIN. For first-time login, use the default PIN ${DEFAULT_STUDENT_PIN} (or your Register Number / last 4 digits).`,
+          error: hasCustomPin
+            ? 'Incorrect PIN. The default PIN (1234) is no longer active because you have set a custom PIN.'
+            : `Incorrect Password / PIN. For first-time login, use the default PIN ${DEFAULT_STUDENT_PIN}.`,
         },
         { status: 401, headers: NO_CACHE_HEADERS }
       );

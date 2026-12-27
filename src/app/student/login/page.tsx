@@ -10,16 +10,12 @@ export default function StudentLoginPage() {
   return (
     <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
       {/* Top Bar */}
-      <header className="max-w-md w-full mx-auto flex items-center justify-between pb-4">
+      <header className="max-w-md w-full mx-auto flex items-center justify-center pb-2">
         <Link href="/" className="group inline-flex items-center">
           <span className="font-headline font-black text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors">
-            Duty <span className="text-indigo-600 dark:text-indigo-400">Flow</span>
+            Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
           </span>
         </Link>
-
-        <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-          Student Portal
-        </span>
       </header>
 
       {/* Main Content Form */}

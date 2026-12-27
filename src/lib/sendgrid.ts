@@ -3,6 +3,7 @@ import sgMail from '@sendgrid/mail';
 export interface DutyEmailItem {
   to: string;
   invigilatorName: string;
+  gender?: 'M' | 'F' | 'Male' | 'Female' | string;
   pdfBase64: string;
   fileName?: string;
 }
@@ -30,33 +31,65 @@ export interface SendEmailSummary {
 }
 
 /**
- * Format invigilator name directly for salutations without Mr./Ms. prefixes.
+ * Normalizes a gender string into 'M' | 'F' | null.
  */
-export function formatSalutationName(rawName: string): string {
-  const trimmed = (rawName || '').trim();
-  if (!trimmed) return 'Invigilator';
-  // Strip any leading Mr./Ms. title so the name is addressed directly
-  const cleanName = trimmed.replace(/^(mr\.?|ms\.?)\s+/i, '');
-  return cleanName.trim() || trimmed || 'Invigilator';
+function normalizeGender(gender?: string | null): 'M' | 'F' | null {
+  const g = (gender || '').trim().toUpperCase();
+  if (g === 'M' || g === 'MALE') return 'M';
+  if (g === 'F' || g === 'FEMALE') return 'F';
+  return null;
 }
 
 /**
- * Generate plain text email body matching exact specification:
- * "Warm greetings, [Invigilator Name], Your examination duties have been assigned. Please find the attached Duty Summary for your reference. Regards DutyFlow - Examination Duty Management Platform"
+ * Format invigilator name with smart Mr. / Ms. salutation based on gender:
+ * - Male ('M'): "Mr. [Name]"
+ * - Female ('F'): "Ms. [Name]"
+ * - Title Exception Rule: Names starting with Dr., Dr, Doctor, Prof., Prof, or Professor
+ *   (case-insensitive) are returned as-is without prepending Mr. or Ms.
+ * - Unspecified gender: falls back cleanly to "[Name]".
  */
-export function generatePlainTextEmail(invigilatorName: string): string {
-  const salutationName = formatSalutationName(invigilatorName);
-  return `Warm greetings, ${salutationName},\n\nYour examination duties have been assigned. Please find the attached Duty Summary for your reference.\n\nRegards,\nDutyFlow`;
+export function formatSalutationName(rawName: string, gender?: string | null): string {
+  const trimmed = (rawName || '').trim();
+  if (!trimmed) return 'Invigilator';
+
+  // Preserve academic titles (Dr., Dr, Doctor, Prof., Prof, Professor) as-is
+  const academicTitleRegex = /^(?:(?:dr|prof)\.|(?:dr|doctor|prof|professor)(?:\s+|$))/i;
+  if (academicTitleRegex.test(trimmed)) {
+    return trimmed;
+  }
+
+  const normGender = normalizeGender(gender);
+  if (!normGender) {
+    return trimmed;
+  }
+
+  // Strip any existing Mr./Ms./Mrs. prefix so we never double-prefix
+  const withoutHonorific = trimmed.replace(/^(?:mrs|mr|ms)(?:\.|\s+)\s*/i, '').trim() || trimmed;
+  return normGender === 'M' ? `Mr. ${withoutHonorific}` : `Ms. ${withoutHonorific}`;
+}
+
+/**
+ * Generate plain text email body:
+ * "Greetings Mr. [Name], ..." / "Greetings Ms. [Name], ..." / "Greetings Dr. [Name], ..." / "Greetings [Name], ..."
+ */
+export function generatePlainTextEmail(invigilatorName: string, gender?: string | null): string {
+  const salutationName = formatSalutationName(invigilatorName, gender);
+  return `Greetings ${salutationName},\n\nYour examination duties have been assigned. Please find the attached Duty Summary for your reference.\n\nRegards,\nDutyFlow`;
 }
 
 /**
  * Generate rich responsive HTML email body — Version 1: Luminous Accent (Vibrant Edition)
  * Dark-mode-safe for Gmail iOS/Android, Apple Mail, and Outlook.
  */
-export function generateHtmlEmail(invigilatorName: string, examName?: string, collegeName?: string): string {
+export function generateHtmlEmail(
+  invigilatorName: string,
+  examName?: string,
+  collegeName?: string,
+  gender?: string | null
+): string {
   const institutionTitle = collegeName?.trim() || 'DutyFlow Examination Cell';
   const examinationSubtitle = examName?.trim() || 'Examination Duty Roster';
-  const salutationName = formatSalutationName(invigilatorName);
+  const salutationName = formatSalutationName(invigilatorName, gender);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -137,7 +170,7 @@ export function generateHtmlEmail(invigilatorName: string, examName?: string, co
           <tr>
             <td style="padding:26px 24px 24px 24px;">
               <p class="df-body-text" style="margin:0 0 10px 0; font-size:15.5px; color:#1e293b; line-height:1.5;">
-                Warm greetings, <strong>${salutationName}</strong>,
+                Greetings <strong>${salutationName}</strong>,
               </p>
               <p class="df-body-text" style="margin:0 0 20px 0; font-size:14.5px; color:#334155; line-height:1.6;">
                 Your examination duties have been assigned. Please find the attached Duty Summary for your reference.
@@ -284,8 +317,8 @@ export async function sendDutySummaryEmails(payload: SendEmailPayload): Promise<
         name: fromName,
       },
       subject: 'Examination Duty Allotment',
-      text: generatePlainTextEmail(item.invigilatorName),
-      html: generateHtmlEmail(item.invigilatorName, payload.examName, payload.collegeName),
+      text: generatePlainTextEmail(item.invigilatorName, item.gender),
+      html: generateHtmlEmail(item.invigilatorName, payload.examName, payload.collegeName, item.gender),
       attachments: [
         {
           content: cleanBase64,
@@ -357,6 +390,7 @@ export interface DutyReminderEmailItem {
   dutyKey: string;
   to: string;
   invigilatorName: string;
+  gender?: 'M' | 'F' | 'Male' | 'Female' | string;
   designation?: string;
   role: 'Invigilator' | 'Reliever';
   examName: string;
@@ -394,20 +428,18 @@ export interface SendDutyReminderSummary {
 }
 
 export function generateDutyReminderPlainText(item: DutyReminderEmailItem, collegeName?: string): string {
-  const salutation = formatSalutationName(item.invigilatorName);
+  const salutation = formatSalutationName(item.invigilatorName, item.gender);
   const inst = collegeName?.trim() || 'DutyFlow Examination Cell';
   const instructions =
     item.reportingInstructions?.trim() ||
     'Please report to the Examination Cell / Control Room at least 30 minutes before the session commencement.';
 
   return [
-    `Warm greetings, ${salutation},`,
+    `Greetings ${salutation},`,
     '',
     `This is an automated reminder for your upcoming examination ${item.role} duty at ${inst}:`,
     '',
-    `• Name: ${item.invigilatorName}${item.designation ? ` (${item.designation})` : ''}`,
     `• Role: ${item.role}`,
-    `• Examination: ${item.examName}`,
     `• Date: ${item.dateDDMMYYYY}${item.day ? ` (${item.day})` : ''}`,
     `• Subject: ${item.subject || 'As per Timetable'}`,
     `• Session Timings: ${item.sessionTimings}`,
@@ -422,7 +454,7 @@ export function generateDutyReminderPlainText(item: DutyReminderEmailItem, colle
 
 export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeName?: string): string {
   const inst = collegeName?.trim() || 'DutyFlow Examination Cell';
-  const salutation = formatSalutationName(item.invigilatorName);
+  const salutation = formatSalutationName(item.invigilatorName, item.gender);
   const roleBadgeLabel = `${(item.role || 'Invigilator').toUpperCase()} DUTY`;
   const instructions =
     item.reportingInstructions?.trim() ||
@@ -470,6 +502,8 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
       .df-box-violet { background-color: rgba(168,85,247,0.18) !important; border-color: rgba(192,132,252,0.48) !important; }
       .df-box-violet-label { color: #d8b4fe !important; }
       .df-box-violet-val { color: #f3e8ff !important; }
+      .df-box-instructions { background-color: #1e293b !important; border-color: #334155 !important; border-left-color: #2dd4bf !important; color: #e2e8f0 !important; }
+      .df-box-instructions-label { color: #5eead4 !important; }
       .df-details { background-color: #1c2538 !important; border-color: #2f3c57 !important; }
       .df-detail-label { color: #94a3b8 !important; }
       .df-detail-val { color: #f1f5f9 !important; }
@@ -492,19 +526,9 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
 
           <!-- Soft-Tinted Header Block (Dark-Mode Safe) -->
           <tr>
-            <td class="df-header" style="background-color:#eef2ff; border-bottom:1px solid #c7d2fe; padding:22px 24px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td align="left" valign="middle" style="padding-bottom:12px;">
-                    <span class="df-badge-indigo" style="display:inline-block; background-color:#e0e7ff; border:1px solid #a5b4fc; color:#3730a3; font-size:10.5px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; padding:4px 10px; border-radius:999px;">&#9679; ${roleBadgeLabel}</span>
-                  </td>
-                  <td align="right" valign="middle" style="padding-bottom:12px;">
-                    <span class="df-brand" style="font-size:13px; font-weight:800; color:#0369a1; letter-spacing:0.02em;">DutyFlow</span>
-                  </td>
-                </tr>
-              </table>
-              <div class="df-title" style="font-size:18.5px; font-weight:800; color:#1e1b4b; line-height:1.25; margin:0 0 4px 0;">Examination Duty Reminder</div>
-              <div class="df-subtitle" style="font-size:12.5px; font-weight:600; color:#4338ca; line-height:1.4; margin:0;">${inst}</div>
+            <td class="df-header" align="center" style="background-color:#eef2ff; border-bottom:1px solid #c7d2fe; padding:22px 24px; text-align:center;">
+              <div class="df-title" style="font-size:19px; font-weight:800; color:#1e1b4b; line-height:1.3; margin:0 0 6px 0; text-align:center;">${inst}</div>
+              <div class="df-subtitle" style="font-size:13px; font-weight:600; color:#4338ca; line-height:1.4; margin:0; text-align:center;">Examination Duty Reminder</div>
             </td>
           </tr>
 
@@ -512,7 +536,7 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
           <tr>
             <td style="padding:24px 24px 22px 24px;">
               <p class="df-body-text" style="margin:0 0 8px 0; font-size:15px; color:#1e293b; line-height:1.5;">
-                Warm greetings, <strong>${salutation}</strong>,
+                Greetings <strong>${salutation}</strong>,
               </p>
               <p class="df-body-text" style="margin:0 0 18px 0; font-size:14px; color:#334155; line-height:1.55;">
                 This is a reminder for your scheduled examination duty. Please review your assignment details below:
@@ -548,35 +572,11 @@ export function generateDutyReminderHtml(item: DutyReminderEmailItem, collegeNam
                 </tr>
               </table>
 
-              <!-- Structured Neutral Details Card -->
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="df-details" style="background-color:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; margin-bottom:14px;">
-                <tr>
-                  <td class="df-detail-border" style="padding:10px 14px; border-bottom:1px solid #e2e8f0;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                      <tr>
-                        <td class="df-detail-label" width="34%" style="font-size:11.5px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.04em;">Invigilator</td>
-                        <td class="df-detail-val" style="font-size:13px; font-weight:700; color:#0f172a;">${item.invigilatorName}${item.designation ? ` (${item.designation})` : ''}</td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:10px 14px;">
-                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                      <tr>
-                        <td class="df-detail-label" width="34%" style="font-size:11.5px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.04em;">Examination</td>
-                        <td class="df-detail-val" style="font-size:13px; font-weight:700; color:#0f172a;">${item.examName}</td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-
               <!-- Reporting Instructions -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px;">
                 <tr>
-                  <td class="df-box-amber" style="background-color:#fffbeb; border:1px solid #fcd34d; border-radius:10px; padding:10px 13px; font-size:12.5px; color:#92400e; line-height:1.45;">
-                    <strong>Reporting Instructions:</strong> ${instructions}
+                  <td class="df-box-instructions" style="background-color:#f1f5f9; border:1px solid #cbd5e1; border-left:3.5px solid #0f766e; border-radius:10px; padding:11px 14px; font-size:12.5px; color:#0f172a; line-height:1.5;">
+                    <strong class="df-box-instructions-label" style="color:#0f766e;">Reporting Instructions:</strong> ${instructions}
                   </td>
                 </tr>
               </table>
@@ -661,7 +661,7 @@ export async function sendDutyReminderEmails(
       continue;
     }
 
-    const subjectLine = `Duty Reminder: ${item.examName} — ${item.dateDDMMYYYY} (Room ${item.roomNo || 'TBA'})`;
+    const subjectLine = 'Examination Duty Reminder';
 
     try {
       await sgMail.send({

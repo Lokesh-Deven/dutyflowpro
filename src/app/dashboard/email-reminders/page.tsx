@@ -252,6 +252,12 @@ export default function EmailRemindersPage() {
           seen.add(dutyKey);
 
           const matchInv = invList.find((i) => i.id === person.id);
+          const dirMatch = directoryInvigilators.find(
+            (d) =>
+              d.id === person.id ||
+              (matchInv?.email && (d.email || '').trim().toLowerCase() === matchInv.email.trim().toLowerCase()) ||
+              (d.name || '').trim().toLowerCase() === (matchInv?.name || person.name || '').trim().toLowerCase()
+          );
           const email = (matchInv?.email || '').trim();
           const signature = `${person.roomNo}|${examDateDDMM}|${activeCandidate.sessionLabel}`;
 
@@ -261,6 +267,7 @@ export default function EmailRemindersPage() {
               dutyKey,
               to: email,
               invigilatorName: matchInv?.name || person.name,
+              gender: dirMatch?.gender || matchInv?.gender,
               designation: matchInv?.designation || person.designation || '',
               role: person.role,
               examName: exam.examName || activeCandidate.examName,
