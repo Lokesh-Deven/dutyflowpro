@@ -599,13 +599,7 @@ export async function getExamResultBatches(): Promise<ExamResultBatch[]> {
 }
 
 export async function saveExamResultBatches(batches: ExamResultBatch[]): Promise<void> {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(batches));
-    } catch (e) {
-      console.warn('localStorage quota exceeded, relying on IndexedDB:', e);
-    }
-  }
+  // Store heavy marks batches strictly in IndexedDB (never bloat localStorage)
   await idbSet(STORAGE_KEY, batches);
 }
 

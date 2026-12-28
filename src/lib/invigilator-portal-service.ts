@@ -104,26 +104,6 @@ export async function syncInvigilatorPortalFromCloud(
           };
         }
 
-        // Cache invigilator directory to localStorage for instant future lookups
-        if (Array.isArray(json.invigilatorDirectory) && json.invigilatorDirectory.length > 0 && typeof window !== 'undefined') {
-          try {
-            localStorage.setItem(
-              `dutyflow_${effInstId}_invigilator_directory`,
-              JSON.stringify(json.invigilatorDirectory)
-            );
-          } catch (_) {}
-        }
-
-        // Cache saved allotments to localStorage for duty lookups
-        if (Array.isArray(json.savedAllotments) && json.savedAllotments.length > 0 && typeof window !== 'undefined') {
-          try {
-            localStorage.setItem(
-              `dutyflow_${effInstId}_saved_allotments`,
-              JSON.stringify(json.savedAllotments)
-            );
-          } catch (_) {}
-        }
-
         // Sync room publishing state directly from Supabase into memory (no localStorage source of truth)
         if (json.roomPublishMap && typeof json.roomPublishMap === 'object') {
           setRoomPublishMapFromCloud(json.roomPublishMap, effInstId);
@@ -132,16 +112,6 @@ export async function syncInvigilatorPortalFromCloud(
         // Sync attendance submissions directly from Supabase into memory
         if (Array.isArray(json.attendanceSubmissions)) {
           setAttendanceSubmissionsFromCloud(json.attendanceSubmissions);
-        }
-
-        // Cache seating allocations if returned so student counts & rosters stay synced
-        if (Array.isArray(json.allocations) && json.allocations.length > 0 && typeof window !== 'undefined') {
-          try {
-            localStorage.setItem(
-              `dutyflow_${effInstId}_seating_allocations`,
-              JSON.stringify(json.allocations)
-            );
-          } catch (_) {}
         }
 
         return {

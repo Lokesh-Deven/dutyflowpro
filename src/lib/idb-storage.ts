@@ -141,10 +141,20 @@ export async function idbDelete(key: string): Promise<boolean> {
  * automatic stale duplicate key pruning, and fallback compression.
  * NEVER throws or triggers unhandled Next.js error overlays.
  */
+const MAX_SAFE_LOCALSTORAGE_BYTES = 50 * 1024; // 50 KB hard cap per key to keep quota free for sb-*-auth-token
+
 export function safeSetLocalStorage(key: string, value: any): boolean {
   if (typeof window === 'undefined') return false;
 
   const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+
+  // Never allow heavy DutyFlow payloads to crowd out the Supabase auth token
+  if (!key.startsWith('sb-') && serialized.length > MAX_SAFE_LOCALSTORAGE_BYTES) {
+    try {
+      localStorage.removeItem(key);
+    } catch (_) {}
+    return false;
+  }
 
   try {
     localStorage.setItem(key, serialized);
@@ -157,48 +167,13 @@ export function safeSetLocalStorage(key: string, value: any): boolean {
       err?.code === 1014;
 
     if (isQuota) {
-      // 1. Proactively purge redundant duplicate guest keys
-      try {
-        localStorage.removeItem('dutyflow_guest_seating_allocations');
-        localStorage.removeItem('dutyflow_guest_seating_students');
-      } catch (_) {}
-
-      // 2. Retry saving the original value
+      // Proactively purge heavy DutyFlow keys and retry once
+      purgeBloatedLocalStorageKeys();
       try {
         localStorage.setItem(key, serialized);
         return true;
       } catch (_) {}
-
-      // 3. If key is seating allocations, slim down older historical plans
-      if (key.includes('allocations') && Array.isArray(value)) {
-        try {
-          const slimmed = value.slice(0, 3).map((alloc, idx) => {
-            if (idx === 0) return alloc; // keep the most recent allocation fully intact
-            return {
-              ...alloc,
-              roomPlans: (alloc.roomPlans || []).map((rp: any) => ({
-                ...rp,
-                benches: [], // strip benches from older allocations to save 90%+ space
-              })),
-            };
-          });
-          localStorage.setItem(key, JSON.stringify(slimmed));
-          return true;
-        } catch (_) {}
-
-        // 4. Fallback: store only active allocation summary
-        try {
-          const minimal = value.slice(0, 1).map((alloc) => ({
-            ...alloc,
-            roomPlans: [],
-          }));
-          localStorage.setItem(key, JSON.stringify(minimal));
-          return true;
-        } catch (_) {}
-      }
-
-      // 5. If key is students, keep top subjects or safely skip localStorage (since IndexedDB holds it)
-      console.warn(`[DutyFlow Storage] LocalStorage quota reached for "${key}". Data safely maintained in IndexedDB.`);
+      console.warn(`[DutyFlow Storage] LocalStorage quota reached for "${key}". Relying on Supabase / IndexedDB.`);
       return false;
     }
 
@@ -207,26 +182,55 @@ export function safeSetLocalStorage(key: string, value: any): boolean {
   }
 }
 
+const HEAVY_KEY_PATTERNS = [
+  '_saved_allotments',
+  '_active_allotment',
+  '_invigilator_directory',
+  '_seating_allocations',
+  '_seating_students',
+  '_seating_subjects',
+  '_student_master_profiles',
+  '_student_profiles',
+  '_student_exams_',
+  '_master_profiles',
+  '_marks',
+  'dutyflow_marks_',
+  '_published_timetables',
+  'dutyflow_preview_',
+  'dutyflow_sim_',
+  'dutyflow_multi_subject_pattern_last',
+];
+
 /**
- * Proactively purges bloated, redundant keys from localStorage to prevent quota exhaustion.
+ * Proactively purges heavy/legacy DutyFlow keys from localStorage so browser
+ * storage stays nearly empty and strictly reserved for the Supabase auth token
+ * (`sb-*-auth-token`) and tiny UI preferences.
  */
-export function purgeBloatedLocalStorageKeys(currentUserId?: string): void {
+export function purgeBloatedLocalStorageKeys(_currentUserId?: string): void {
   if (typeof window === 'undefined') return;
   try {
-    // If user is logged in, guest allocations and duplicate student copies in guest are useless and bloat quota
-    if (currentUserId && currentUserId !== 'guest') {
-      localStorage.removeItem('dutyflow_guest_seating_allocations');
-      localStorage.removeItem('dutyflow_guest_seating_students');
-    }
-
-    // Remove any lingering temporary simulation or preview keys
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith('dutyflow_preview_') || k.startsWith('dutyflow_sim_'))) {
+      if (!k) continue;
+      // Never touch Supabase Auth tokens
+      if (k.startsWith('sb-')) continue;
+
+      const isKnownHeavy = HEAVY_KEY_PATTERNS.some((p) => k.includes(p));
+      if (isKnownHeavy) {
         keysToRemove.push(k);
+        continue;
       }
+
+      // Also purge any oversized non-auth entry (> 15 KB)
+      try {
+        const val = localStorage.getItem(k);
+        if (val && val.length > 15 * 1024) {
+          keysToRemove.push(k);
+        }
+      } catch (_) {}
     }
+
     keysToRemove.forEach((k) => {
       try {
         localStorage.removeItem(k);

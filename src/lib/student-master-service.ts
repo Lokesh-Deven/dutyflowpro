@@ -335,11 +335,6 @@ export async function getStudentMasterProfiles(scope: string = 'guest'): Promise
             } catch (_) {}
           }
           await idbSet(key, normalized).catch(() => {});
-          if (typeof window !== 'undefined') {
-            try {
-              localStorage.setItem(key, JSON.stringify(normalized));
-            } catch (_) {}
-          }
           return normalized;
         }
         hasExplicitEmpty = true;
@@ -413,10 +408,9 @@ export async function saveStudentMasterProfiles(
       } else {
         localStorage.removeItem(getClearedMarkerKey(scope));
       }
-      localStorage.setItem(key, JSON.stringify(lightCopy));
-    } catch (_) {
-      // LocalStorage exceeded; IndexedDB preserves full data safely
-    }
+      // Keep full student roster strictly in IndexedDB & Supabase (never bloat localStorage)
+      localStorage.removeItem(key);
+    } catch (_) {}
   }
 
   // Persist to Supabase central workspace when authenticated

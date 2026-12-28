@@ -363,36 +363,7 @@ export async function syncStudentPortalFromCloud(
           setHallTicketRoomSyncFromCloud(json.hallTicketRoomSync, effInstId);
         }
 
-        // Cache student in localStorage so local lookup succeeds
-        if (json.student && typeof window !== 'undefined') {
-          try {
-            const studentKey = `dutyflow_${effInstId}_seating_students`;
-            const raw = localStorage.getItem(studentKey);
-            const currentObj: Record<string, StudentRecord[]> = raw ? JSON.parse(raw) : {};
-            const subjKey = json.student.subjectId || 'default';
-            const existingList = Array.isArray(currentObj[subjKey]) ? currentObj[subjKey] : [];
-            const idx = existingList.findIndex(
-              (s) => s.rollNo.trim().toLowerCase() === json.student.rollNo.trim().toLowerCase()
-            );
-            if (idx >= 0) {
-              existingList[idx] = json.student;
-            } else {
-              existingList.push(json.student);
-            }
-            currentObj[subjKey] = existingList;
-            localStorage.setItem(studentKey, JSON.stringify(currentObj));
-          } catch (_) {}
-        }
-
-        // Cache examinations in localStorage for instant rendering and offline mode ONLY if non-empty
-        if (Array.isArray(json.examinations) && json.examinations.length > 0 && typeof window !== 'undefined' && registerNumber) {
-          try {
-            const cleanTarget = registerNumber.trim().toUpperCase();
-            const examCacheKey = `dutyflow_${effInstId}_student_exams_${cleanTarget}`;
-            localStorage.setItem(examCacheKey, JSON.stringify(json.examinations));
-          } catch (_) {}
-        }
-
+        // Live data comes directly from Supabase API — do not bloat localStorage with rosters or exam arrays
         return {
           success: true,
           student: json.student,
@@ -464,15 +435,6 @@ export async function authenticateStudent(
     if (apiJson) {
       if (apiRes.ok && apiJson.success && apiJson.session) {
         setStudentSession(apiJson.session);
-        const exams = apiJson.syncData?.examinations || [];
-        if (Array.isArray(exams) && exams.length > 0 && typeof window !== 'undefined') {
-          try {
-            localStorage.setItem(
-              `dutyflow_${apiJson.session.institutionId}_student_exams_${cleanRegNo}`,
-              JSON.stringify(exams)
-            );
-          } catch (_) {}
-        }
         return {
           success: true,
           session: apiJson.session,
@@ -603,20 +565,6 @@ export async function authenticateStudent(
   };
 
   setStudentSession(session);
-
-  // If cloud examinations were retrieved, cache them immediately
-  if (cloudExams.length > 0 && typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(
-        `dutyflow_${institution.institutionId}_student_exams_${cleanRegNo}`,
-        JSON.stringify(cloudExams)
-      );
-      localStorage.setItem(
-        `dutyflow_${institution.institutionCode}_student_exams_${cleanRegNo}`,
-        JSON.stringify(cloudExams)
-      );
-    } catch (_) {}
-  }
 
   return {
     success: true,
@@ -885,17 +833,6 @@ export function getStudentExaminations(
         }
       }
     }
-  }
-
-  // Cache confirmed examinations for immediate reload
-  if (results.length > 0 && typeof window !== 'undefined') {
-    try {
-      const primaryKey = `dutyflow_${effectiveInstId}_student_exams_${cleanRoll}`;
-      localStorage.setItem(primaryKey, JSON.stringify(results));
-      if (currentSession?.institutionCode) {
-        localStorage.setItem(`dutyflow_${currentSession.institutionCode}_student_exams_${cleanRoll}`, JSON.stringify(results));
-      }
-    } catch (_) {}
   }
 
   // 3. Merge live Examination Timetable schedule for this student (with room/bench if seated, else 'Allotment Pending')

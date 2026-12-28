@@ -5,6 +5,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { useRouter } from 'next/navigation';
 import { isUUID } from './storage-service';
+import { purgeBloatedLocalStorageKeys } from './idb-storage';
 import { getOrCreateInstitutionCode, registerLocalInstitution, formatInstitutionCode, ensureInstitutionCodeRegistryRecord } from './institution-service';
 
 export type SubscriptionStatus = 'Subscribed' | 'Unsubscribed' | 'Free Access';
@@ -365,6 +366,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = async (email: string, password: string) => {
     try {
+      // Ensure localStorage has plenty of free quota before Supabase writes the auth token
+      purgeBloatedLocalStorageKeys();
+
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,

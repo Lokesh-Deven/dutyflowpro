@@ -517,7 +517,8 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
           directoryInvigilatorsRef.current = cloudDir;
           setIsDirectoryCloudSynced(true);
           try {
-            localStorage.setItem(`dutyflow_${user.id}_invigilator_directory`, JSON.stringify(cloudDir));
+            idbSet(`dutyflow_${user.id}_invigilator_directory`, cloudDir).catch(() => {});
+            localStorage.removeItem(`dutyflow_${user.id}_invigilator_directory`);
           } catch (_) { }
         }
 
@@ -527,12 +528,8 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
           const savedAllotKey = `dutyflow_${userScope}_saved_allotments`;
           idbSet(savedAllotKey, cloudAllotments).catch(() => {});
           try {
-            localStorage.setItem(savedAllotKey, JSON.stringify(cloudAllotments));
-          } catch (_) {
-            try {
-              localStorage.removeItem(savedAllotKey);
-            } catch (_) {}
-          }
+            localStorage.removeItem(savedAllotKey);
+          } catch (_) {}
 
           // Cross-device Active Allotment synchronization:
           // User continues seamlessly where they left off on their other device!
@@ -620,7 +617,8 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
           directoryInvigilatorsRef.current = cloudDir;
           setIsDirectoryCloudSynced(true);
           try {
-            localStorage.setItem(`dutyflow_${user.id}_invigilator_directory`, JSON.stringify(cloudDir));
+            idbSet(`dutyflow_${user.id}_invigilator_directory`, cloudDir).catch(() => {});
+            localStorage.removeItem(`dutyflow_${user.id}_invigilator_directory`);
           } catch (_) { }
         }
         if (cloudAllotments && Array.isArray(cloudAllotments)) {
@@ -647,24 +645,14 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id]);
 
-  // 2. Save state changes to IndexedDB (large capacity) and best-effort localStorage cache
+  // 2. Save state changes strictly to IndexedDB (never bloat localStorage and starve sb-*-auth-token)
   useEffect(() => {
     if (!isLoaded) return;
     const savedAllotKey = getStorageKey('saved_allotments');
     idbSet(savedAllotKey, savedAllotments).catch(() => {});
     try {
-      const serialized = JSON.stringify(savedAllotments);
-      // Avoid blowing out the ~5 MB localStorage quota shared with other keys
-      if (serialized.length <= 2_500_000) {
-        localStorage.setItem(savedAllotKey, serialized);
-      } else {
-        localStorage.removeItem(savedAllotKey);
-      }
-    } catch {
-      try {
-        localStorage.removeItem(savedAllotKey);
-      } catch (_) {}
-    }
+      localStorage.removeItem(savedAllotKey);
+    } catch (_) {}
   }, [savedAllotments, isLoaded, getStorageKey]);
 
 
@@ -688,11 +676,11 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isLoaded) return;
+    // Invigilator directory is persisted directly in Supabase & IndexedDB (never bloat localStorage)
+    idbSet(getStorageKey('invigilator_directory'), directoryInvigilators).catch(() => {});
     try {
-      localStorage.setItem(getStorageKey('invigilator_directory'), JSON.stringify(directoryInvigilators));
-    } catch (e) {
-      console.error("Failed to save invigilator directory to localStorage:", e);
-    }
+      localStorage.removeItem(getStorageKey('invigilator_directory'));
+    } catch (_) {}
 
     // Best-effort sync invigilator directory + saved allotments to server store
     // and Supabase profiles.invigilator_directory so the invigilator portal works on any device
@@ -755,16 +743,12 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     }
   }, [activeAllotment]);
 
-  // Cache active allotment locally for instant resumption
+  // Keep active allotment strictly in memory/Supabase (never bloat localStorage)
   useEffect(() => {
     if (!isLoaded) return;
     const scope = user?.id ? user.id : 'guest';
     try {
-      if (activeAllotment) {
-        localStorage.setItem(`dutyflow_${scope}_active_allotment`, JSON.stringify(activeAllotment));
-      } else {
-        localStorage.removeItem(`dutyflow_${scope}_active_allotment`);
-      }
+      localStorage.removeItem(`dutyflow_${scope}_active_allotment`);
     } catch (_) { }
   }, [activeAllotment, isLoaded, user?.id]);
 
@@ -865,24 +849,11 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
       const savedAllotKey = getStorageKey('saved_allotments');
       idbSet(savedAllotKey, next).catch(() => {});
       try {
-        const serialized = JSON.stringify(next);
-        if (serialized.length <= 2_500_000) {
-          localStorage.setItem(savedAllotKey, serialized);
-        } else {
-          localStorage.removeItem(savedAllotKey);
-        }
+        localStorage.removeItem(savedAllotKey);
         if (scope === 'guest') {
-          if (serialized.length <= 2_500_000) {
-            localStorage.setItem('dutyflow_guest_saved_allotments', serialized);
-          } else {
-            localStorage.removeItem('dutyflow_guest_saved_allotments');
-          }
+          localStorage.removeItem('dutyflow_guest_saved_allotments');
         }
-      } catch (_) {
-        try {
-          localStorage.removeItem(savedAllotKey);
-        } catch (_) {}
-      }
+      } catch (_) {}
       return next;
     });
     if (activeAllotment?.id === id) {
@@ -1110,8 +1081,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     directoryInvigilatorsRef.current = updated;
     setDirectoryInvigilators(updated);
     const scope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${scope}_invigilator_directory`, updated).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(updated));
+      localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
     } catch (_) { }
     if (user?.id && isUUID(user.id)) {
       directoryWriteInFlightRef.current = true;
@@ -1212,8 +1184,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     setDirectoryInvigilators(nextList);
 
     const scope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${scope}_invigilator_directory`, nextList).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(nextList));
+      localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
     } catch (_) { }
 
     return { success: true, added, updated: updatedCount };
@@ -1226,8 +1199,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     directoryInvigilatorsRef.current = next;
     setDirectoryInvigilators(next);
     const scope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${scope}_invigilator_directory`, next).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(next));
+      localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
     } catch (_) { }
     if (user?.id && isUUID(user.id)) {
       directoryWriteInFlightRef.current = true;
@@ -1277,8 +1251,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
 
     directoryInvigilatorsRef.current = next;
     setDirectoryInvigilators(next);
+    idbSet(`dutyflow_${scope}_invigilator_directory`, next).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(next));
+      localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
     } catch (_) { }
 
     return { success: true };
@@ -1300,8 +1275,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     setDirectoryInvigilators(reindexed);
 
     const scope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${scope}_invigilator_directory`, reindexed).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(reindexed));
+      localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
     } catch (_) { }
 
     if (user?.id && isUUID(user.id)) {
@@ -1312,8 +1288,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
           // Revert UI cleanly if Supabase rejects the reorder write
           directoryInvigilatorsRef.current = previousList;
           setDirectoryInvigilators(previousList);
+          idbSet(`dutyflow_${scope}_invigilator_directory`, previousList).catch(() => {});
           try {
-            localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify(previousList));
+            localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
           } catch (_) { }
           return { success: false, error: saveRes.error || 'Failed to save new row order to Supabase.' };
         }
@@ -1332,8 +1309,9 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     directoryInvigilatorsRef.current = [];
     setDirectoryInvigilators([]);
     const scope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${scope}_invigilator_directory`, []).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${scope}_invigilator_directory`, JSON.stringify([]));
+      localStorage.removeItem(`dutyflow_${scope}_invigilator_directory`);
     } catch (_) { }
     if (user?.id && isUUID(user.id)) {
       saveUserDirectoryToCloud([], user.id).then((res) => {
@@ -1358,14 +1336,11 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
 
   const saveDirectoryToCloud = useCallback(async (): Promise<{ success: boolean; error?: any }> => {
     const userScope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${userScope}_invigilator_directory`, directoryInvigilators).catch(() => {});
     try {
-      localStorage.setItem(`dutyflow_${userScope}_invigilator_directory`, JSON.stringify(directoryInvigilators));
-      if (userScope === 'guest') {
-        localStorage.setItem('dutyflow_guest_invigilator_directory', JSON.stringify(directoryInvigilators));
-      }
-    } catch (e) {
-      console.error("Failed to save directory to localStorage:", e);
-    }
+      localStorage.removeItem(`dutyflow_${userScope}_invigilator_directory`);
+      localStorage.removeItem('dutyflow_guest_invigilator_directory');
+    } catch (_) {}
 
     if (!user?.id) {
       return { success: true };
