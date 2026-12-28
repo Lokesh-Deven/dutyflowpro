@@ -240,11 +240,19 @@ export default function InvigilatorAttendancePage() {
     [roomRows]
   );
 
-  // Toggle individual room publish
-  const handleToggleRoomPublish = (roomNo: string, currentStatus: boolean) => {
+  // Toggle individual room publish (awaited against Supabase with real error surfacing)
+  const handleToggleRoomPublish = async (roomNo: string, currentStatus: boolean) => {
     if (!selectedSession) return;
     const nextStatus = !currentStatus;
-    setRoomPublishStatus(roomNo, nextStatus, selectedSession.id, user?.id);
+    const res = await setRoomPublishStatus(roomNo, nextStatus, selectedSession.id, user?.id);
+    if (!res.success) {
+      toast({
+        variant: 'destructive',
+        title: `Failed to ${nextStatus ? 'Publish' : 'Unpublish'} Room ${roomNo}`,
+        description: res.error || 'Could not save publish status to Supabase.',
+      });
+      return;
+    }
     toast({
       title: nextStatus ? `Room ${roomNo} Published!` : `Room ${roomNo} Unpublished`,
       description: nextStatus
@@ -253,22 +261,38 @@ export default function InvigilatorAttendancePage() {
     });
   };
 
-  // Global Publish All for selected session
-  const handlePublishAll = () => {
+  // Global Publish All for selected session (awaited against Supabase)
+  const handlePublishAll = async () => {
     if (!selectedSession || roomRows.length === 0) return;
     const allRoomNos = roomRows.map((r) => r.roomNo);
-    publishAllRooms(allRoomNos, selectedSession.id, user?.id);
+    const res = await publishAllRooms(allRoomNos, selectedSession.id, user?.id);
+    if (!res.success) {
+      toast({
+        variant: 'destructive',
+        title: 'Failed to Publish Rooms',
+        description: res.error || 'Could not save publish status to Supabase.',
+      });
+      return;
+    }
     toast({
       title: 'All Rooms Published to Invigilator Portal',
       description: `${allRoomNos.length} rooms for ${selectedSession.formattedDate} (${selectedSession.formattedTimings}) are now live on invigilator portals.`,
     });
   };
 
-  // Global Unpublish All for selected session
-  const handleUnpublishAll = () => {
+  // Global Unpublish All for selected session (awaited against Supabase)
+  const handleUnpublishAll = async () => {
     if (!selectedSession || roomRows.length === 0) return;
     const allRoomNos = roomRows.map((r) => r.roomNo);
-    unpublishAllRooms(allRoomNos, selectedSession.id, user?.id);
+    const res = await unpublishAllRooms(allRoomNos, selectedSession.id, user?.id);
+    if (!res.success) {
+      toast({
+        variant: 'destructive',
+        title: 'Failed to Unpublish Rooms',
+        description: res.error || 'Could not update publish status in Supabase.',
+      });
+      return;
+    }
     toast({
       title: 'All Rooms Unpublished',
       description: 'All rooms for this session are now unlocked for mobile Admin Attendance (Floor Walk).',

@@ -79,7 +79,7 @@ export async function generateAttendanceStatusPdf({
 
   doc.setFontSize(10);
   doc.setTextColor(71, 85, 105); // slate-600
-  doc.text('CENTRAL ROOM ATTENDANCE STATUS & ABSENTEES REPORT', pageWidth / 2, currentY, { align: 'center' });
+  doc.text('ATTENDANCE STATUS & ABSENTEES REPORT', pageWidth / 2, currentY, { align: 'center' });
   currentY += 4;
 
   // Horizontal Divider Line
@@ -181,15 +181,15 @@ export async function generateAttendanceStatusPdf({
       cellPadding: 2,
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      1: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
-      2: { cellWidth: 42 },
-      3: { cellWidth: 32 },
-      4: { halign: 'center', cellWidth: 14 },
+      0: { halign: 'center', cellWidth: 8 },
+      1: { halign: 'center', fontStyle: 'bold', cellWidth: 17 },
+      2: { cellWidth: 40 },
+      3: { cellWidth: 31 },
+      4: { halign: 'center', cellWidth: 13 },
       5: { halign: 'center', cellWidth: 14 },
-      6: { halign: 'center', cellWidth: 14 },
+      6: { halign: 'center', cellWidth: 13 },
       7: { halign: 'center', cellWidth: 26 },
-      8: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
+      8: { halign: 'center', fontStyle: 'bold', cellWidth: 24, overflow: 'visible' },
     },
     margin: { left: leftMargin, right: rightMargin },
   });
@@ -386,8 +386,8 @@ export async function generateAttendanceStatusPdf({
   doc.setFontSize(8.5);
   doc.setTextColor(30, 41, 59);
 
-  // Left: Superintendent
-  doc.text('Verified by Invigilation Control Room', leftMargin, sigY);
+  // Left: Office Verification
+  doc.text('Verified by Office', leftMargin, sigY);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);

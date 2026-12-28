@@ -766,11 +766,42 @@ export function getInvigilatorDuties(
       const sessionPeriod = getSessionPeriod(startTime);
       const { formatted: formattedDate, day: dayOfWeek } = formatDutyDate(dateStr);
 
-      for (const duty of sessionRoomAlloc.invigilatorDuties || []) {
-        const matchesId = duty.invigilatorId && duty.invigilatorId.toLowerCase() === targetId;
-        const matchesName = cleanInvName && duty.invigilatorName && duty.invigilatorName.toLowerCase().includes(cleanInvName);
+      const normalizePhone10 = (v?: string | null) => {
+        const digits = String(v || '').replace(/\D/g, '');
+        return digits.length >= 10 ? digits.slice(-10) : digits;
+      };
+      const normalizeEmail = (v?: string | null) => String(v || '').trim().toLowerCase();
+      const normalizePlainName = (v?: string | null) => {
+        let s = String(v || '').trim().toLowerCase();
+        const titleRegex = /^(prof(?:essor)?|dr|doctor|mrs|mr|ms|miss|shri|smt|sri|er|rev|adv)(?:\.|\s+)\s*/i;
+        let prev = '';
+        while (s !== prev) {
+          prev = s;
+          s = s.replace(titleRegex, '').trim();
+        }
+        return s.replace(/\s+/g, ' ');
+      };
+      const targetPhone10 = normalizePhone10(activeSession?.mobile);
+      const targetEmailNorm = normalizeEmail(activeSession?.email);
+      const targetPlainName = normalizePlainName(cleanInvName);
 
-        if (matchesId || matchesName) {
+      for (const duty of sessionRoomAlloc.invigilatorDuties || []) {
+        const matchesId = Boolean(duty.invigilatorId && targetId && duty.invigilatorId.toLowerCase() === targetId);
+        const dutyRosterMatch = (allotment.invigilators || []).find(
+          (i) => i.id && duty.invigilatorId && i.id.toLowerCase() === duty.invigilatorId.toLowerCase()
+        );
+        const dutyPhone10 = normalizePhone10((duty as any).mobile || dutyRosterMatch?.mobile);
+        const dutyEmailNorm = normalizeEmail((duty as any).email || dutyRosterMatch?.email);
+        const dutyPlainName = normalizePlainName(duty.invigilatorName);
+
+        const matchesPhone = Boolean(targetPhone10 && dutyPhone10 && dutyPhone10 === targetPhone10 && targetPhone10 !== '9000000000');
+        const matchesEmail = Boolean(targetEmailNorm && dutyEmailNorm && dutyEmailNorm === targetEmailNorm && !targetEmailNorm.includes('username@'));
+        const matchesName = Boolean(
+          (targetPlainName && dutyPlainName && (dutyPlainName === targetPlainName || dutyPlainName.includes(targetPlainName) || targetPlainName.includes(dutyPlainName))) ||
+          (cleanInvName && duty.invigilatorName && duty.invigilatorName.toLowerCase().includes(cleanInvName))
+        );
+
+        if (matchesId || matchesPhone || matchesEmail || matchesName) {
           const roomNo = String(duty.room);
 
           // Exclusivity rule: Only published rooms appear on invigilator portal

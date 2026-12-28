@@ -11,12 +11,20 @@ export const revalidate = 0;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function getServerSupabase() {
+function getServerSupabase(req?: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && serviceKey) {
     return createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const authHeader = req?.headers.get('authorization');
+  if (url && anonKey && authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    return createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authHeader } },
     });
   }
   return supabase;
@@ -116,10 +124,16 @@ async function upsertAttendanceSyncRow(
   };
 
   try {
-    const { error } = await db.from('saved_allotments').upsert(payload);
+    const { data: savedRows, error } = await db
+      .from('saved_allotments')
+      .upsert(payload, { onConflict: 'id' })
+      .select('id');
     if (error) {
       console.warn('[InvigilatorSync] Supabase upsert warning:', error.message);
       return { ...next, error: error.message };
+    }
+    if (!savedRows || savedRows.length === 0) {
+      return { ...next, error: 'Supabase blocked the publish update (0 rows updated). Check RLS or sign in again.' };
     }
   } catch (err: any) {
     return { ...next, error: err?.message || 'Supabase upsert failed' };
@@ -412,19 +426,32 @@ export async function POST(req: NextRequest) {
 
     if (action === 'sync-publishing') {
       const incomingMap = (body.roomPublishMap && typeof body.roomPublishMap === 'object') ? body.roomPublishMap : {};
+      const writeDb = getServerSupabase(req);
       let persistedResult: { roomPublishMap: Record<string, boolean>; attendanceSubmissions: any[]; error?: string } = {
         roomPublishMap: incomingMap,
         attendanceSubmissions: [],
       };
 
       if (institutionId && UUID_REGEX.test(institutionId)) {
-        persistedResult = await upsertAttendanceSyncRow(db, institutionId, (current) => ({
+        persistedResult = await upsertAttendanceSyncRow(writeDb, institutionId, (current) => ({
           roomPublishMap: {
             ...current.roomPublishMap,
             ...incomingMap,
           },
           attendanceSubmissions: current.attendanceSubmissions,
         }));
+      }
+
+      if (persistedResult.error) {
+        console.error('[InvigilatorSync] Publish Supabase error:', persistedResult.error);
+        return NextResponse.json(
+          {
+            success: false,
+            synced: false,
+            error: persistedResult.error,
+          },
+          { status: 500, headers: NO_CACHE_HEADERS }
+        );
       }
 
       saveInvigilatorDataServer({
@@ -439,7 +466,6 @@ export async function POST(req: NextRequest) {
           success: true,
           synced: true,
           roomPublishMap: persistedResult.roomPublishMap,
-          supabaseError: persistedResult.error,
         },
         { headers: NO_CACHE_HEADERS }
       );

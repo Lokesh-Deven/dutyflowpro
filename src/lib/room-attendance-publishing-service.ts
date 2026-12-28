@@ -20,10 +20,7 @@ export function setRoomPublishMapFromCloud(
 ): void {
   if (!map || typeof map !== 'object') return;
   const scope = getScopeKey(institutionId);
-  memoryPublishMapByScope[scope] = {
-    ...(memoryPublishMapByScope[scope] || {}),
-    ...map,
-  };
+  memoryPublishMapByScope[scope] = { ...map };
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('dutyflow:room-publishing-changed', {
@@ -143,11 +140,12 @@ async function syncPublishMapToSupabaseDirect(
   } catch (_) {}
 }
 
-function persistAndBroadcastPublishMap(
+async function persistAndBroadcastPublishMap(
   map: Record<string, boolean>,
+  previousMap: Record<string, boolean>,
   institutionId: string | undefined,
   eventDetail: Record<string, any>
-): void {
+): Promise<{ success: boolean; error?: string }> {
   const scope = getScopeKey(institutionId);
   memoryPublishMapByScope[scope] = { ...map };
 
@@ -157,57 +155,104 @@ function persistAndBroadcastPublishMap(
     })
   );
 
-  // Persist directly to Supabase (triggers Supabase Realtime across all mobile devices)
-  syncPublishMapToSupabaseDirect(map, institutionId).catch(() => {});
+  // Persist strictly via server API route (forwarding Supabase JWT so authenticated admins bypass anon RLS)
+  if (!institutionId) {
+    return { success: true };
+  }
 
-  // Also sync via server API endpoint so server store & Supabase stay aligned
-  if (institutionId) {
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+    };
     try {
-      fetch('/api/invigilator-portal/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'sync-publishing',
-          institutionId,
-          roomPublishMap: map,
-        }),
-      }).catch(() => {});
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        headers['Authorization'] = `Bearer ${accessToken}`;
+      }
     } catch (_) {}
+
+    const res = await fetch('/api/invigilator-portal/sync', {
+      method: 'POST',
+      cache: 'no-store',
+      headers,
+      body: JSON.stringify({
+        action: 'sync-publishing',
+        institutionId,
+        roomPublishMap: map,
+      }),
+    });
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      // Revert optimistic state cleanly if Supabase rejected the write
+      memoryPublishMapByScope[scope] = { ...previousMap };
+      window.dispatchEvent(
+        new CustomEvent('dutyflow:room-publishing-changed', {
+          detail: { source: 'revert', institutionId },
+        })
+      );
+      return {
+        success: false,
+        error: json?.error || `Failed to save publish status to Supabase (HTTP ${res.status}).`,
+      };
+    }
+
+    if (json.roomPublishMap && typeof json.roomPublishMap === 'object') {
+      memoryPublishMapByScope[scope] = { ...json.roomPublishMap };
+    }
+    return { success: true };
+  } catch (err: any) {
+    memoryPublishMapByScope[scope] = { ...previousMap };
+    window.dispatchEvent(
+      new CustomEvent('dutyflow:room-publishing-changed', {
+        detail: { source: 'revert', institutionId },
+      })
+    );
+    return {
+      success: false,
+      error: err?.message || 'Network error while publishing room attendance to Supabase.',
+    };
   }
 }
 
-export function setRoomPublishStatus(
+export async function setRoomPublishStatus(
   roomNo: string,
   isPublished: boolean,
   examId?: string,
   institutionId?: string
-): void {
-  if (typeof window === 'undefined' || !roomNo) return;
+): Promise<{ success: boolean; error?: string }> {
+  if (typeof window === 'undefined' || !roomNo) return { success: false, error: 'Missing room number.' };
   try {
     const cleanRoom = String(roomNo).trim();
-    const map = getRoomPublishMap(institutionId);
+    const previousMap = getRoomPublishMap(institutionId);
+    const map = { ...previousMap };
 
     if (examId) {
       map[`${examId}_${cleanRoom}`] = isPublished;
     }
     map[cleanRoom] = isPublished;
 
-    persistAndBroadcastPublishMap(map, institutionId, {
+    return await persistAndBroadcastPublishMap(map, previousMap, institutionId, {
       roomNo: cleanRoom,
       examId,
       isPublished,
     });
-  } catch (_) {}
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to update publish status.' };
+  }
 }
 
-export function publishAllRooms(
+export async function publishAllRooms(
   roomNos: string[],
   examId?: string,
   institutionId?: string
-): void {
-  if (typeof window === 'undefined' || !roomNos?.length) return;
+): Promise<{ success: boolean; error?: string }> {
+  if (typeof window === 'undefined' || !roomNos?.length) return { success: false, error: 'No rooms selected.' };
   try {
-    const map = getRoomPublishMap(institutionId);
+    const previousMap = getRoomPublishMap(institutionId);
+    const map = { ...previousMap };
     roomNos.forEach((roomNo) => {
       const cleanRoom = String(roomNo).trim();
       if (examId) {
@@ -216,22 +261,25 @@ export function publishAllRooms(
       map[cleanRoom] = true;
     });
 
-    persistAndBroadcastPublishMap(map, institutionId, {
+    return await persistAndBroadcastPublishMap(map, previousMap, institutionId, {
       roomNos,
       examId,
       isPublished: true,
     });
-  } catch (_) {}
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to publish rooms.' };
+  }
 }
 
-export function unpublishAllRooms(
+export async function unpublishAllRooms(
   roomNos: string[],
   examId?: string,
   institutionId?: string
-): void {
-  if (typeof window === 'undefined' || !roomNos?.length) return;
+): Promise<{ success: boolean; error?: string }> {
+  if (typeof window === 'undefined' || !roomNos?.length) return { success: false, error: 'No rooms selected.' };
   try {
-    const map = getRoomPublishMap(institutionId);
+    const previousMap = getRoomPublishMap(institutionId);
+    const map = { ...previousMap };
     roomNos.forEach((roomNo) => {
       const cleanRoom = String(roomNo).trim();
       if (examId) {
@@ -240,10 +288,12 @@ export function unpublishAllRooms(
       map[cleanRoom] = false;
     });
 
-    persistAndBroadcastPublishMap(map, institutionId, {
+    return await persistAndBroadcastPublishMap(map, previousMap, institutionId, {
       roomNos,
       examId,
       isPublished: false,
     });
-  } catch (_) {}
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to unpublish rooms.' };
+  }
 }
