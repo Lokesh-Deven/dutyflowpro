@@ -9,7 +9,7 @@ import { UserCheck, Smartphone, FileSpreadsheet, BarChart2 } from 'lucide-react'
 export const ROOM_ATTENDANCE_TABS = [
   {
     href: '/dashboard/room-attendance/invigilator',
-    label: 'Invigilator Attendance',
+    label: 'Invigilator-Mobile',
     badge: 'Portal-Based',
     icon: UserCheck,
     description: 'Publish rooms to invigilator portal & manage access',
@@ -22,7 +22,7 @@ export const ROOM_ATTENDANCE_TABS = [
   },
   {
     href: '/dashboard/room-attendance/admin',
-    label: 'Admin Attendance',
+    label: 'Invigilator-Admin',
     badge: 'Mobile Floor Walk',
     icon: Smartphone,
     description: 'Take attendance sequentially room-to-room',
@@ -35,7 +35,7 @@ export const ROOM_ATTENDANCE_TABS = [
   },
   {
     href: '/dashboard/room-attendance/manual',
-    label: 'Manual Attendance',
+    label: 'Invigilator-Manual',
     badge: 'Print & Web Entry',
     icon: FileSpreadsheet,
     description: 'A4 Landscape printable sheets & post-exam digitization',

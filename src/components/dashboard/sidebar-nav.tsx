@@ -74,9 +74,9 @@ export const invigilationDutySubmenu = [
 ];
 
 export const roomAttendanceSubmenu = [
-  { href: '/dashboard/room-attendance/invigilator', label: 'Invigilator Attendance', icon: UserCheck },
-  { href: '/dashboard/room-attendance/admin', label: 'Admin Attendance', icon: Smartphone },
-  { href: '/dashboard/room-attendance/manual', label: 'Manual Attendance', icon: FileSpreadsheet },
+  { href: '/dashboard/room-attendance/invigilator', label: 'Invigilator-Mobile', icon: UserCheck },
+  { href: '/dashboard/room-attendance/admin', label: 'Invigilator-Admin', icon: Smartphone },
+  { href: '/dashboard/room-attendance/manual', label: 'Invigilator-Manual', icon: FileSpreadsheet },
   { href: '/dashboard/room-attendance/status', label: 'Attendance Status', icon: BarChart2 },
 ];
 

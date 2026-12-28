@@ -314,7 +314,7 @@ export default function InvigilatorAttendancePage() {
           </div>
           <div>
             <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
-              Invigilator Attendance (Portal-Based)
+              Invigilator-Mobile
             </h1>
           </div>
         </div>

@@ -681,7 +681,7 @@ export default function AdminAttendancePage() {
                 </div>
                 <div>
                   <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
-                    Admin Attendance (Mobile Floor Walk)
+                    Invigilator-Admin
                   </h1>
                 </div>
               </div>

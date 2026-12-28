@@ -792,7 +792,7 @@ export default function RoomAttendanceManualPage() {
               </div>
               <div>
                 <h1 className="font-headline text-2xl font-black tracking-tight text-slate-800 dark:text-white">
-                  Manual Attendance
+                  Invigilator-Manual
                 </h1>
               </div>
             </div>

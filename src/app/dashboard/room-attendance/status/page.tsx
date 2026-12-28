@@ -1083,7 +1083,7 @@ export default function AttendanceStatusPage() {
                   <th className="py-2.5 px-2.5 text-center">Roll No.</th>
                   <th className="py-2.5 px-3">Subject</th>
                   <th className="py-2.5 px-2.5 text-center">Room No.</th>
-                  <th className="py-2.5 px-2 text-center">Bench</th>
+                  <th className="py-2.5 px-2.5 text-left">Invigilator</th>
                   <th className="py-2.5 px-2.5 text-center">Initial Status</th>
                   <th className="py-2.5 px-2.5 text-center">Final Status</th>
                 </tr>
@@ -1098,7 +1098,7 @@ export default function AttendanceStatusPage() {
                       <td className="py-2.5 px-2.5 text-center font-mono font-bold text-slate-900 dark:text-white">{ed.rollNo}</td>
                       <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{ed.subject || '—'}</td>
                       <td className="py-2.5 px-2.5 text-center font-bold text-slate-800 dark:text-slate-200">Room {ed.roomNo}</td>
-                      <td className="py-2.5 px-2 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">{ed.bench || '—'}</td>
+                      <td className="py-2.5 px-2.5 text-left font-semibold text-slate-700 dark:text-slate-300">{ed.requestedBy || '—'}</td>
                       <td className="py-2.5 px-2.5 text-center">
                         <span
                           className={cn(

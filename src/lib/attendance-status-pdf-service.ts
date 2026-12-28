@@ -266,24 +266,24 @@ export async function generateAttendanceStatusPdf({
       headStyles: {
         fillColor: [225, 29, 72], // Rose red
         textColor: [255, 255, 255],
-        fontSize: 8,
+        fontSize: 7.5,
         fontStyle: 'bold',
         halign: 'center',
       },
       bodyStyles: {
-        fontSize: 8,
+        fontSize: 7.5,
         textColor: [30, 41, 59],
-        cellPadding: 2,
+        cellPadding: 1.8,
       },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 10 },
-        1: { fontStyle: 'bold', cellWidth: 46 },
-        2: { halign: 'center', cellWidth: 18 },
-        3: { halign: 'center', fontStyle: 'bold', cellWidth: 26 },
-        4: { cellWidth: 38 },
+        0: { halign: 'center', cellWidth: 8 },
+        1: { fontStyle: 'bold', cellWidth: 44 },
+        2: { halign: 'center', cellWidth: 17 },
+        3: { halign: 'center', fontStyle: 'bold', cellWidth: 25 },
+        4: { cellWidth: 36 },
         5: { halign: 'center', cellWidth: 18 },
         6: { halign: 'center', cellWidth: 16 },
-        7: { halign: 'center', fontStyle: 'bold', textColor: [225, 29, 72], cellWidth: 14 },
+        7: { halign: 'center', fontStyle: 'bold', textColor: [225, 29, 72], cellWidth: 22, overflow: 'visible' },
       },
       margin: { left: leftMargin, right: rightMargin },
     });
@@ -320,7 +320,7 @@ export async function generateAttendanceStatusPdf({
         ed.rollNo,
         ed.subject || '—',
         `Room ${ed.roomNo}`,
-        ed.bench || '—',
+        ed.requestedBy || '—',
         ed.initialStatus,
         ed.finalStatus,
       ]);
@@ -342,32 +342,32 @@ export async function generateAttendanceStatusPdf({
     (doc as any).autoTable({
       startY: currentY,
       head: [
-        ['#', 'Student Name', 'Section', 'Roll No.', 'Subject', 'Room No.', 'Bench', 'Initial Status', 'Final Status'],
+        ['#', 'Student Name', 'Section', 'Roll No.', 'Subject', 'Room No.', 'Invigilator', 'Initial Status', 'Final Status'],
       ],
       body: editTableBody,
       theme: 'grid',
       headStyles: {
         fillColor: [27, 54, 93],
         textColor: [255, 255, 255],
-        fontSize: 7.5,
+        fontSize: 7.2,
         fontStyle: 'bold',
         halign: 'center',
       },
       bodyStyles: {
-        fontSize: 7.5,
+        fontSize: 7.2,
         textColor: [30, 41, 59],
-        cellPadding: 1.8,
+        cellPadding: 1.6,
       },
       columnStyles: {
-        0: { halign: 'center', cellWidth: 8 },
-        1: { fontStyle: 'bold', cellWidth: 34 },
-        2: { halign: 'center', cellWidth: 14 },
-        3: { halign: 'center', fontStyle: 'bold', cellWidth: 20 },
-        4: { cellWidth: 30 },
-        5: { halign: 'center', cellWidth: 18 },
-        6: { halign: 'center', cellWidth: 14 },
-        7: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
-        8: { halign: 'center', fontStyle: 'bold', cellWidth: 24 },
+        0: { halign: 'center', cellWidth: 7 },
+        1: { fontStyle: 'bold', cellWidth: 30 },
+        2: { halign: 'center', cellWidth: 13 },
+        3: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
+        4: { cellWidth: 25 },
+        5: { halign: 'center', cellWidth: 17 },
+        6: { halign: 'left', cellWidth: 34 },
+        7: { halign: 'center', fontStyle: 'bold', cellWidth: 21, overflow: 'visible' },
+        8: { halign: 'center', fontStyle: 'bold', cellWidth: 21, overflow: 'visible' },
       },
       margin: { left: leftMargin, right: rightMargin },
     });
@@ -386,8 +386,8 @@ export async function generateAttendanceStatusPdf({
   doc.setFontSize(8.5);
   doc.setTextColor(30, 41, 59);
 
-  // Left: Office Verification
-  doc.text('Verified by Office', leftMargin, sigY);
+  // Left: Verification
+  doc.text('Verified', leftMargin, sigY);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
