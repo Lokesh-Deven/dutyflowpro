@@ -153,6 +153,16 @@ interface AllotmentContextType {
   addDirectoryInvigilatorsBulk: (items: Omit<DirectoryInvigilator, 'id'>[]) => Promise<{ success: boolean; added: number; updated: number; error?: string }>;
   updateDirectoryInvigilator: (id: string, updated: Partial<DirectoryInvigilator>) => void;
   deleteDirectoryInvigilator: (id: string) => Promise<{ success: boolean; error?: string }>;
+  propagateInvigilatorUpdate: (params: {
+    invigilatorId: string;
+    oldName: string;
+    oldEmail?: string;
+    name: string;
+    gender?: 'M' | 'F';
+    designation: string;
+    mobile: string;
+    email: string;
+  }) => void;
   reorderDirectoryInvigilators: (newOrder: DirectoryInvigilator[]) => Promise<{ success: boolean; error?: string }>;
   clearDirectoryInvigilators: () => void;
   saveDirectoryToCloud: () => Promise<{ success: boolean; error?: any }>;
@@ -1259,6 +1269,128 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
     return { success: true };
   }, [user?.id]);
 
+  const propagateInvigilatorUpdate = useCallback((params: {
+    invigilatorId: string;
+    oldName: string;
+    oldEmail?: string;
+    name: string;
+    gender?: 'M' | 'F';
+    designation: string;
+    mobile: string;
+    email: string;
+  }) => {
+    const norm = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normEm = (v?: string | null) => String(v || '').trim().toLowerCase();
+    const targetOldName = norm(params.oldName);
+    const targetOldEmail = normEm(params.oldEmail);
+
+    const matches = (rec: any): boolean => {
+      if (!rec) return false;
+      const rid = String(rec.id || rec.invigilatorId || rec.relieverId || '').trim();
+      if (params.invigilatorId && rid && rid === params.invigilatorId) return true;
+      const rn = norm(rec.name || rec.invigilatorName || rec.relieverName);
+      if (targetOldName && rn && rn === targetOldName) return true;
+      const re = normEm(rec.email);
+      if (targetOldEmail && !targetOldEmail.includes('username@') && re && re === targetOldEmail) return true;
+      return false;
+    };
+
+    const patchRoomAllocs = (roomAllocs?: Record<string, SessionRoomAllocation>) => {
+      if (!roomAllocs) return roomAllocs;
+      const next: Record<string, SessionRoomAllocation> = {};
+      for (const [examId, sa] of Object.entries(roomAllocs)) {
+        next[examId] = {
+          ...sa,
+          invigilatorDuties: (sa.invigilatorDuties || []).map((d) =>
+            matches(d) ? { ...d, invigilatorName: params.name, designation: params.designation } : d
+          ),
+          relieverDuties: (sa.relieverDuties || []).map((r) =>
+            matches(r) ? { ...r, relieverName: params.name, designation: params.designation } : r
+          ),
+        };
+      }
+      return next;
+    };
+
+    // 1. Update Directory Records state + IndexedDB
+    directoryMutatedLocallyRef.current = true;
+    directoryLastWriteAtRef.current = Date.now();
+    const nextDir = directoryInvigilatorsRef.current.map((d) =>
+      matches(d)
+        ? {
+            ...d,
+            name: params.name,
+            gender: params.gender,
+            designation: params.designation,
+            mobile: params.mobile,
+            email: params.email,
+          }
+        : d
+    );
+    directoryInvigilatorsRef.current = nextDir;
+    setDirectoryInvigilators(nextDir);
+    const scope = user?.id ? user.id : 'guest';
+    idbSet(`dutyflow_${scope}_invigilator_directory`, nextDir).catch(() => {});
+
+    // 2. Update active invigilators list
+    setInvigilators((prev) =>
+      prev.map((inv) =>
+        matches(inv)
+          ? {
+              ...inv,
+              name: params.name,
+              gender: params.gender,
+              designation: params.designation,
+              mobile: params.mobile,
+              email: params.email,
+            }
+          : inv
+      )
+    );
+
+    // 3. Update all Saved Allocations (including nested roomAllocations)
+    setSavedAllotments((prev) =>
+      prev.map((sa) => ({
+        ...sa,
+        invigilators: (sa.invigilators || []).map((inv) =>
+          matches(inv)
+            ? {
+                ...inv,
+                name: params.name,
+                gender: params.gender,
+                designation: params.designation,
+                mobile: params.mobile,
+                email: params.email,
+              }
+            : inv
+        ),
+        roomAllocations: patchRoomAllocs(sa.roomAllocations),
+      }))
+    );
+
+    // 4. Update currently opened activeAllotment
+    setActiveAllotment((prev) =>
+      prev
+        ? {
+            ...prev,
+            invigilators: (prev.invigilators || []).map((inv) =>
+              matches(inv)
+                ? {
+                    ...inv,
+                    name: params.name,
+                    gender: params.gender,
+                    designation: params.designation,
+                    mobile: params.mobile,
+                    email: params.email,
+                  }
+                : inv
+            ),
+            roomAllocations: patchRoomAllocs(prev.roomAllocations),
+          }
+        : prev
+    );
+  }, [user?.id]);
+
   const reorderDirectoryInvigilators = useCallback(async (
     newOrder: DirectoryInvigilator[]
   ): Promise<{ success: boolean; error?: string }> => {
@@ -1543,6 +1675,7 @@ export function AllotmentProvider({ children }: { children: ReactNode }) {
       addDirectoryInvigilatorsBulk,
       updateDirectoryInvigilator,
       deleteDirectoryInvigilator,
+      propagateInvigilatorUpdate,
       reorderDirectoryInvigilators,
       clearDirectoryInvigilators,
       saveDirectoryToCloud,

@@ -61,9 +61,12 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 type IndividualDashboardProps = {
   invigilators: Invigilator[];
@@ -90,7 +93,24 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
     title: 'Email Sent',
     message: '',
   });
-  const { activeAllotment, instructions, signatory, pdfPaletteId, directoryInvigilators } = useAllotment();
+  const {
+    activeAllotment,
+    instructions,
+    signatory,
+    pdfPaletteId,
+    directoryInvigilators,
+    propagateInvigilatorUpdate,
+  } = useAllotment();
+
+  // Edit Invigilator Profile modal state
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [editProfileError, setEditProfileError] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editGender, setEditGender] = useState<'' | 'M' | 'F'>('');
+  const [editDesignation, setEditDesignation] = useState('');
+  const [editMobile, setEditMobile] = useState('');
+  const [editEmail, setEditEmail] = useState('');
 
   const resolveInvigilatorGender = (inv?: { id?: string; email?: string; name?: string; gender?: 'M' | 'F' }): 'M' | 'F' | undefined => {
     if (!inv) return undefined;
@@ -121,6 +141,90 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
   const selectedInvigilator = useMemo(() => {
     return invigilators.find(inv => inv.id === selectedInvigilatorId);
   }, [selectedInvigilatorId, invigilators]);
+
+  const handleOpenEditProfile = () => {
+    if (!selectedInvigilator) return;
+    setEditProfileError(null);
+    setEditName(selectedInvigilator.name || '');
+    setEditGender(resolveInvigilatorGender(selectedInvigilator) || '');
+    setEditDesignation(selectedInvigilator.designation || '');
+    setEditMobile(selectedInvigilator.mobile || '');
+    setEditEmail(selectedInvigilator.email || '');
+    setIsEditProfileOpen(true);
+  };
+
+  const handleSaveEditProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedInvigilator) return;
+    setEditProfileError(null);
+
+    const cleanName = editName.trim();
+    if (!cleanName) {
+      setEditProfileError('Invigilator Name is required.');
+      return;
+    }
+
+    const cleanMobile = editMobile.trim();
+    const cleanEmail = editEmail.trim();
+    const cleanDesignation = editDesignation.trim();
+    const cleanGender: 'M' | 'F' | undefined =
+      editGender === 'M' || editGender === 'F' ? editGender : undefined;
+
+    setIsSavingProfile(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (session?.access_token) {
+        headers['Authorization'] = `Bearer ${session.access_token}`;
+      }
+
+      if (user?.id) {
+        const res = await fetch('/api/invigilators/update-profile', {
+          method: 'POST',
+          cache: 'no-store',
+          headers,
+          body: JSON.stringify({
+            institutionId: user.id,
+            invigilatorId: selectedInvigilator.id,
+            oldName: selectedInvigilator.name,
+            oldEmail: selectedInvigilator.email,
+            name: cleanName,
+            gender: cleanGender || '',
+            designation: cleanDesignation,
+            mobile: cleanMobile,
+            email: cleanEmail,
+          }),
+        });
+
+        const json = await res.json().catch(() => null);
+        if (!res.ok || !json?.success) {
+          setEditProfileError(json?.error || `Failed to save changes to Supabase (HTTP ${res.status}).`);
+          return;
+        }
+      }
+
+      // Immediately propagate everywhere in live React state (Directory, Master/Saved/Room Allocations, PDF & Emails)
+      propagateInvigilatorUpdate({
+        invigilatorId: selectedInvigilator.id,
+        oldName: selectedInvigilator.name,
+        oldEmail: selectedInvigilator.email,
+        name: cleanName,
+        gender: cleanGender,
+        designation: cleanDesignation,
+        mobile: cleanMobile,
+        email: cleanEmail,
+      });
+
+      setIsEditProfileOpen(false);
+      toast({
+        title: 'Invigilator details updated',
+        description: `${cleanName}'s profile has been saved and synced across Directory, Saved Allocations, Room Allocations, PDFs, and Emails.`,
+      });
+    } catch (err: any) {
+      setEditProfileError(err?.message || 'Network error while saving invigilator details.');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
 
   const assignedDuties = useMemo(() => {
     if (!selectedInvigilatorId || !allotmentResult.assignments) return [];
@@ -964,6 +1068,17 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
                   <Badge variant="outline" className="text-xs font-semibold border-border dark:border-slate-700 text-muted-foreground dark:text-slate-300">
                     {selectedInvigilator.designation}
                   </Badge>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenEditProfile}
+                    className="h-7 px-2.5 text-xs font-semibold rounded-lg border-indigo-300/80 dark:border-indigo-700/80 text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 gap-1.5"
+                    title="Edit invigilator profile details"
+                  >
+                    <Edit2 className="h-3 w-3" />
+                    <span>Edit Details</span>
+                  </Button>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-5 gap-y-2 pt-1 text-xs text-muted-foreground dark:text-slate-400">
@@ -1403,6 +1518,138 @@ export default function IndividualDashboard({ invigilators, examinations, allotm
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Invigilator Profile Pop-Up Modal */}
+      <Dialog open={isEditProfileOpen} onOpenChange={setIsEditProfileOpen}>
+        <DialogContent className="w-[calc(100vw-24px)] max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Edit2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <span>Edit Invigilator Profile</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500 dark:text-slate-400">
+              Updates sync automatically to Invigilator Directory, Master &amp; Saved Allocations, Room Allocations, PDFs, and Emails.
+            </DialogDescription>
+          </DialogHeader>
+
+          {editProfileError && (
+            <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium">
+              {editProfileError}
+            </div>
+          )}
+
+          <form onSubmit={handleSaveEditProfile} className="space-y-3.5 pt-1">
+            <div className="grid grid-cols-[1fr_92px] gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-inv-name" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Name <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="edit-inv-name"
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="Invigilator name"
+                  className="h-9 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-inv-gender" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Gender
+                </Label>
+                <select
+                  id="edit-inv-gender"
+                  value={editGender}
+                  onChange={(e) => setEditGender(e.target.value as '' | 'M' | 'F')}
+                  className={cn(
+                    'h-9 w-full rounded-xl border text-xs font-bold text-center outline-none px-2 cursor-pointer transition-colors',
+                    editGender === 'M'
+                      ? 'bg-blue-600/15 text-blue-700 border-blue-400/70 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-500/50'
+                      : editGender === 'F'
+                      ? 'bg-pink-600/15 text-pink-700 border-pink-400/70 dark:bg-pink-500/20 dark:text-pink-300 dark:border-pink-500/50'
+                      : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                  )}
+                >
+                  <option value="">—</option>
+                  <option value="M">M</option>
+                  <option value="F">F</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-inv-designation" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Designation
+              </Label>
+              <Input
+                id="edit-inv-designation"
+                type="text"
+                value={editDesignation}
+                onChange={(e) => setEditDesignation(e.target.value)}
+                placeholder="e.g. Lecturer in English"
+                className="h-9 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-inv-mobile" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Mobile Number
+              </Label>
+              <Input
+                id="edit-inv-mobile"
+                type="tel"
+                value={editMobile}
+                onChange={(e) => setEditMobile(e.target.value)}
+                placeholder="Leave blank if unavailable"
+                className="h-9 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-inv-email" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Email ID
+              </Label>
+              <Input
+                id="edit-inv-email"
+                type="email"
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
+                placeholder="Leave blank if unavailable"
+                className="h-9 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700"
+              />
+            </div>
+
+            <DialogFooter className="pt-2 flex flex-row justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSavingProfile}
+                onClick={() => setIsEditProfileOpen(false)}
+                className="h-9 rounded-xl text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isSavingProfile}
+                className="h-9 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs gap-1.5"
+              >
+                {isSavingProfile ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <span>Save Changes</span>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

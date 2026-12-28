@@ -105,7 +105,7 @@ export function StudentMasterDirectory({
   const [filterStream, setFilterStream] = useState<string>('ALL');
   const [filterCombination, setFilterCombination] = useState<string>('ALL');
   const [filterPhoto, setFilterPhoto] = useState<'ALL' | 'WITH_PHOTO' | 'NO_PHOTO'>('ALL');
-  const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>('cards');
 
   // Single Student Add/Edit Modal
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);

@@ -38,6 +38,9 @@ import {
   CheckCircle2,
   FileText,
   Tag,
+  ChevronDown,
+  ChevronsUpDown,
+  ChevronsDownUp,
 } from 'lucide-react';
 import { useStudentSeating } from '@/lib/student-seating-context';
 import { SeatingAllocationRecord } from '@/lib/student-seating-types';
@@ -118,6 +121,27 @@ export function QuestionPaperDistributionView({
   const [isExportingLabels, setIsExportingLabels] = useState<boolean>(false);
   const [isExportingAllPdfs, setIsExportingAllPdfs] = useState<boolean>(false);
   const [isExportingAllLabels, setIsExportingAllLabels] = useState<boolean>(false);
+  // All examination segments start collapsed by default on initial page load
+  const [expandedExamKeys, setExpandedExamKeys] = useState<Record<string, boolean>>({});
+
+  const toggleExamGroup = (key: string) => {
+    setExpandedExamKeys((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
+  const handleExpandAllExams = () => {
+    const next: Record<string, boolean> = {};
+    groupedAllocationsByExam.forEach((group) => {
+      next[group.key] = true;
+    });
+    setExpandedExamKeys(next);
+  };
+
+  const handleCollapseAllExams = () => {
+    setExpandedExamKeys({});
+  };
 
   const institutionName =
     (profile?.institution_name && profile.institution_name !== 'Guest Profile'
@@ -535,9 +559,32 @@ export function QuestionPaperDistributionView({
                 Select Examination Session ({sortedAllocations.length})
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-indigo-200/80">
-              <span className="hidden sm:inline">Click any session to view and export its room-wise question paper distribution</span>
-              <span className="flex items-center gap-1 text-emerald-300 font-semibold">
+            <div className="flex flex-wrap items-center gap-2">
+              {groupedAllocationsByExam.length > 0 && (
+                <div className="inline-flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleExpandAllExams}
+                    className="h-7 px-2.5 text-[11px] font-bold rounded-lg bg-white/10 hover:bg-white/20 text-white border-white/25 hover:border-white/40 gap-1 cursor-pointer transition-colors"
+                  >
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-sky-300" />
+                    <span>Expand All</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleCollapseAllExams}
+                    className="h-7 px-2.5 text-[11px] font-bold rounded-lg bg-white/10 hover:bg-white/20 text-white border-white/25 hover:border-white/40 gap-1 cursor-pointer transition-colors"
+                  >
+                    <ChevronsDownUp className="w-3.5 h-3.5 text-indigo-200" />
+                    <span>Collapse All</span>
+                  </Button>
+                </div>
+              )}
+              <span className="hidden sm:flex items-center gap-1 text-[11px] text-emerald-300 font-semibold ml-1">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Live Synced
               </span>
@@ -545,15 +592,25 @@ export function QuestionPaperDistributionView({
           </div>
 
           {groupedAllocationsByExam.length > 0 ? (
-            <div className="space-y-4">
-              {groupedAllocationsByExam.map((group) => (
+            <div className="space-y-3">
+              {groupedAllocationsByExam.map((group) => {
+                const isExpanded = Boolean(expandedExamKeys[group.key]);
+                return (
                 <div
                   key={group.key}
-                  className="rounded-2xl bg-black/20 border border-white/20 p-3.5 space-y-3 shadow-inner"
+                  className="rounded-2xl bg-black/20 border border-white/20 overflow-hidden shadow-inner transition-colors"
                 >
-                  {/* Prominent High-Contrast Examination Title Header */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/15">
-                    <div className="flex items-center gap-2 min-w-0">
+                  {/* Collapsible Examination Title Header */}
+                  <button
+                    type="button"
+                    onClick={() => toggleExamGroup(group.key)}
+                    aria-expanded={isExpanded}
+                    className={cn(
+                      "w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-3 text-left transition-colors cursor-pointer hover:bg-white/5",
+                      isExpanded && "border-b border-white/15 bg-white/[0.03]"
+                    )}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <div className="h-7 w-7 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
                         <FileText className="w-3.5 h-3.5 text-sky-300" />
                       </div>
@@ -561,15 +618,27 @@ export function QuestionPaperDistributionView({
                         {group.examTitle}
                       </h2>
                     </div>
-                    <Badge
-                      variant="outline"
-                      className="self-start sm:self-center shrink-0 bg-white/10 text-sky-200 border-white/25 text-[10.5px] font-bold px-2.5 py-0.5"
-                    >
-                      {group.allocations.length} {group.allocations.length === 1 ? 'Session' : 'Sessions'}
-                    </Badge>
-                  </div>
+                    <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                      <Badge
+                        variant="outline"
+                        className="bg-white/10 text-sky-200 border-white/25 text-[10.5px] font-bold px-2.5 py-0.5"
+                      >
+                        {group.allocations.length} {group.allocations.length === 1 ? 'Session' : 'Sessions'}
+                      </Badge>
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 border border-white/20 text-white">
+                        <ChevronDown
+                          className={cn(
+                            "w-4 h-4 transition-transform duration-200",
+                            isExpanded ? "rotate-180 text-sky-300" : "rotate-0 text-indigo-200"
+                          )}
+                        />
+                      </span>
+                    </div>
+                  </button>
 
                   {/* 5-per-row session buttons strictly isolated to this examination */}
+                  {isExpanded && (
+                  <div className="p-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
                     {group.allocations.map((alloc) => {
                       const isSelected = currentAllocation?.id === alloc.id;
@@ -680,8 +749,11 @@ export function QuestionPaperDistributionView({
                       );
                     })}
                   </div>
+                  </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-xl bg-white/10 border border-white/15">
