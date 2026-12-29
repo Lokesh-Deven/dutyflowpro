@@ -63,6 +63,8 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
   const [portalTheme, setPortalTheme] = useState<StudentPortalTheme>('dark');
   const sessionRef = useRef<StudentSession | null>(null);
   const examinationsRef = useRef<StudentExaminationDetail[]>([]);
+  const activeSyncAbortRef = useRef<AbortController | null>(null);
+  const syncRequestIdRef = useRef<number>(0);
 
   // Load persisted Student Portal theme preference on mount
   useEffect(() => {
@@ -100,19 +102,53 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
     examinationsRef.current = examinations;
   }, [examinations]);
 
-  // Synchronizes student data with cloud server
+  // Synchronizes student data with cloud server (strictly guarded by AbortController + request ID + exact student match)
   const syncWithCloud = useCallback(async (activeSession: StudentSession | null) => {
     if (!activeSession?.registerNumber || !activeSession?.institutionCode) return;
+
+    const expectedInstId = activeSession.institutionId;
+    const expectedRegNo = activeSession.registerNumber.trim().toUpperCase();
+
+    // Cancel any previous in-flight request so stale responses can never overwrite current student state
+    if (activeSyncAbortRef.current) {
+      activeSyncAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    activeSyncAbortRef.current = controller;
+    const requestId = ++syncRequestIdRef.current;
+
     setIsSyncing(true);
 
     try {
       const res = await syncStudentPortalFromCloud(
         activeSession.institutionCode,
         activeSession.institutionId,
-        activeSession.registerNumber
+        expectedRegNo,
+        controller.signal
       );
 
+      // Strictly discard response if aborted, superseded, logged out, or student changed
+      const cur = sessionRef.current;
+      if (
+        controller.signal.aborted ||
+        requestId !== syncRequestIdRef.current ||
+        !cur ||
+        cur.institutionId !== expectedInstId ||
+        cur.registerNumber.trim().toUpperCase() !== expectedRegNo
+      ) {
+        return;
+      }
+
       if (res.success) {
+        // Double-check returned payload belongs strictly to expectedRegNo (if server returned a student/masterProfile)
+        const returnedReg = String(
+          res.masterProfile?.registerNumber || res.student?.rollNo || ''
+        ).trim().toUpperCase();
+        if (returnedReg && returnedReg !== expectedRegNo) {
+          console.warn(`[StudentPortal] Discarded mismatched payload: expected ${expectedRegNo}, got ${returnedReg}`);
+          return;
+        }
+
         setPublishedHallTicket(res.publishedHallTicket || null);
         if (Array.isArray(res.seatingRooms)) {
           setSeatingRooms(res.seatingRooms);
@@ -121,20 +157,15 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
           setExaminations(res.examinations);
           setLastSyncedAt(new Date().toISOString());
         } else {
-          // Clear stale cached exams if cloud confirms 0 published examinations, then check local published records
+          // Clear stale cached exams if cloud confirms 0 published examinations
           if (typeof window !== 'undefined') {
-            const cleanRoll = activeSession.registerNumber.trim().toUpperCase();
-            localStorage.removeItem(`dutyflow_${activeSession.institutionId}_student_exams_${cleanRoll}`);
+            localStorage.removeItem(`dutyflow_${activeSession.institutionId}_student_exams_${expectedRegNo}`);
             if (activeSession.institutionCode) {
-              localStorage.removeItem(`dutyflow_${activeSession.institutionCode}_student_exams_${cleanRoll}`);
+              localStorage.removeItem(`dutyflow_${activeSession.institutionCode}_student_exams_${expectedRegNo}`);
             }
-            localStorage.removeItem(`dutyflow_001_student_exams_${cleanRoll}`);
+            localStorage.removeItem(`dutyflow_001_student_exams_${expectedRegNo}`);
           }
-          const localExams = getStudentExaminations(
-            activeSession.registerNumber,
-            activeSession.institutionId
-          );
-          setExaminations(localExams);
+          setExaminations([]);
           setLastSyncedAt(new Date().toISOString());
         }
 
@@ -146,34 +177,34 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
           (res.student as any)?.photoUrl ||
           (res.student as any)?.photo_url ||
           '';
-        const normalizedPhoto = rawPhotoUrl ? normalizeStudentPhotoUrl(rawPhotoUrl) : activeSession.photoUrl;
+        const normalizedPhoto = rawPhotoUrl ? normalizeStudentPhotoUrl(rawPhotoUrl) : cur.photoUrl;
         const photoUpdatedAt =
           res.masterProfile?.photoUpdatedAt ||
           res.publishedHallTicket?.profile?.updatedAt ||
-          activeSession.photoUpdatedAt;
-        const nextName = res.masterProfile?.name || res.student?.name || activeSession.studentName;
-        const nextSection = res.masterProfile?.className || res.student?.section || activeSession.section;
+          cur.photoUpdatedAt;
+        const nextName = res.masterProfile?.name || res.student?.name || cur.studentName;
+        const nextSection = res.masterProfile?.className || res.student?.section || cur.section;
         const nextCourseStream =
           res.masterProfile?.stream ||
           res.subject?.code ||
           res.subject?.name ||
-          activeSession.courseStream;
-        const nextCombination = res.masterProfile?.combination || activeSession.combination;
-        const nextLanguage = res.masterProfile?.language || activeSession.language;
-        const nextInstName = res.institutionName || activeSession.institutionName;
+          cur.courseStream;
+        const nextCombination = res.masterProfile?.combination || cur.combination;
+        const nextLanguage = res.masterProfile?.language || cur.language;
+        const nextInstName = res.institutionName || cur.institutionName;
 
         if (
-          nextName !== activeSession.studentName ||
-          nextSection !== activeSession.section ||
-          nextCourseStream !== activeSession.courseStream ||
-          normalizedPhoto !== activeSession.photoUrl ||
-          photoUpdatedAt !== activeSession.photoUpdatedAt ||
-          nextCombination !== activeSession.combination ||
-          nextLanguage !== activeSession.language ||
-          nextInstName !== activeSession.institutionName
+          nextName !== cur.studentName ||
+          nextSection !== cur.section ||
+          nextCourseStream !== cur.courseStream ||
+          normalizedPhoto !== cur.photoUrl ||
+          photoUpdatedAt !== cur.photoUpdatedAt ||
+          nextCombination !== cur.combination ||
+          nextLanguage !== cur.language ||
+          nextInstName !== cur.institutionName
         ) {
           const updatedSession: StudentSession = {
-            ...activeSession,
+            ...cur,
             studentName: nextName,
             section: nextSection,
             courseStream: nextCourseStream,
@@ -183,14 +214,20 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
             photoUpdatedAt,
             institutionName: nextInstName,
           };
+          sessionRef.current = updatedSession;
           setSessionState(updatedSession);
-          setStudentSession(updatedSession);
+          // silent=true prevents re-dispatching 'dutyflow:student-auth-change' in an infinite loop!
+          setStudentSession(updatedSession, true);
         }
       }
-    } catch (err) {
-      console.warn('Background sync warning:', err);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.warn('Background sync warning:', err);
+      }
     } finally {
-      setIsSyncing(false);
+      if (requestId === syncRequestIdRef.current) {
+        setIsSyncing(false);
+      }
     }
   }, []);
 
@@ -237,14 +274,14 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
     };
 
     window.addEventListener('dutyflow:student-auth-change', handleAuthChange);
-    window.addEventListener('storage', handleAuthChange);
+    // Do NOT listen to cross-tab `storage` events — otherwise logging in as another student
+    // in a second tab will overwrite and alternate this tab's logged-in student!
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleFocus);
     window.addEventListener('online', handleOnline);
 
     return () => {
       window.removeEventListener('dutyflow:student-auth-change', handleAuthChange);
-      window.removeEventListener('storage', handleAuthChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleFocus);
       window.removeEventListener('online', handleOnline);
@@ -326,17 +363,26 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
   }, [session?.institutionId, syncWithCloud]);
 
   const login = useCallback(async (institutionCode: string, registerNumber: string, pin: string): Promise<StudentAuthResult> => {
+    // Cancel any in-flight sync & wipe all prior student state before starting a new login
+    if (activeSyncAbortRef.current) {
+      activeSyncAbortRef.current.abort();
+      activeSyncAbortRef.current = null;
+    }
+    syncRequestIdRef.current++;
+    clearStudentSession();
+    sessionRef.current = null;
+    setSessionState(null);
+    setExaminations([]);
+    setPublishedHallTicket(null);
+    setSeatingRooms([]);
+
     setIsLoading(true);
     try {
       const res = await authenticateStudent(institutionCode, registerNumber, pin);
       if (res.success && res.session) {
+        sessionRef.current = res.session;
         setSessionState(res.session);
-        // Load initial examinations immediately from local storage if available
-        const exams = getStudentExaminations(res.session.registerNumber, res.session.institutionId);
-        if (exams && exams.length > 0) {
-          setExaminations(exams);
-        }
-        // Launch live sync
+        // Launch fresh cloud sync strictly scoped to the newly logged-in student
         syncWithCloud(res.session);
       }
       return res;
@@ -346,11 +392,18 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
   }, [syncWithCloud]);
 
   const logout = useCallback(() => {
+    if (activeSyncAbortRef.current) {
+      activeSyncAbortRef.current.abort();
+      activeSyncAbortRef.current = null;
+    }
+    syncRequestIdRef.current++;
     clearStudentSession();
+    sessionRef.current = null;
     setSessionState(null);
     setExaminations([]);
     setPublishedHallTicket(null);
     setSeatingRooms([]);
+    setLastSyncedAt(null);
   }, []);
 
   const changePin = useCallback(async (currentPin: string, newPin: string) => {

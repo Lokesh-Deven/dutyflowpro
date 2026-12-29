@@ -308,7 +308,8 @@ export function findStudentRecordByRegisterNumber(
 export async function syncStudentPortalFromCloud(
   institutionCode: string,
   institutionId?: string,
-  registerNumber?: string
+  registerNumber?: string,
+  signal?: AbortSignal
 ): Promise<{
   success: boolean;
   student?: StudentRecord | null;
@@ -348,6 +349,7 @@ export async function syncStudentPortalFromCloud(
 
     const res = await fetch(`/api/student-portal/sync?${params.toString()}`, {
       cache: 'no-store',
+      signal,
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
@@ -970,13 +972,17 @@ export function getStudentSession(): StudentSession | null {
   }
 }
 
-export function setStudentSession(session: StudentSession) {
+export function setStudentSession(session: StudentSession, silent: boolean = false) {
   if (typeof window === 'undefined') return;
   try {
     const val = JSON.stringify(session);
+    // Scope active session strictly to this browser tab via sessionStorage so two tabs
+    // logged in as different students never overwrite or alternate with each other.
     sessionStorage.setItem(SESSION_KEY, val);
     localStorage.setItem(SESSION_KEY, val);
-    window.dispatchEvent(new Event('dutyflow:student-auth-change'));
+    if (!silent) {
+      window.dispatchEvent(new Event('dutyflow:student-auth-change'));
+    }
   } catch (_) {}
 }
 
