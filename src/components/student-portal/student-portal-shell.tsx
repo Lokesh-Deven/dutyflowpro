@@ -318,10 +318,10 @@ export function StudentPortalShell({
               </div>
 
               <div className="min-w-0">
-                <p className="font-headline font-black text-[13.5px] tracking-wide text-slate-900 dark:text-white uppercase leading-tight truncate">
+                <p className="font-headline font-black text-lg tracking-wide text-slate-900 dark:text-white uppercase leading-tight break-words">
                   {(session.studentName || '').toUpperCase()}
                 </p>
-                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="font-mono text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800/80 px-1.5 py-0.5 rounded">
                     {session.registerNumber}
                   </span>
