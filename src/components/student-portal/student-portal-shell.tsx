@@ -34,6 +34,22 @@ import {
   Moon,
 } from 'lucide-react';
 
+function formatStudentNameTitleCase(name?: string): string {
+  if (!name) return '';
+  return name
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .map((word) => {
+      if (!word) return '';
+      if (/^[a-z](?:\.[a-z])+\.?$/i.test(word)) {
+        return word.toUpperCase();
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(' ');
+}
+
 interface StudentPortalShellProps {
   children: React.ReactNode;
   onRefresh?: () => Promise<void> | void;
@@ -213,14 +229,16 @@ export function StudentPortalShell({
           </div>
         </div>
 
-        {/* Prominent Centered Single-Line Institution Name (Fluid Responsive Typography) */}
-        <p
-          className="mt-2.5 text-center font-headline font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap overflow-hidden text-ellipsis leading-tight"
-          style={{ fontSize: 'clamp(9.5px, 3.05vw, 14px)' }}
-          title={session?.institutionName || 'Seshadripuram Independent Pre-University College'}
-        >
-          {session?.institutionName || 'Seshadripuram Independent Pre-University College'}
-        </p>
+        {/* Prominent Bordered Institution Name Card */}
+        <div className="mt-2.5 rounded-xl bg-gradient-to-br from-blue-50/75 via-white to-indigo-50/50 dark:from-blue-950/35 dark:via-[#141414] dark:to-indigo-950/25 border-[1.5px] border-blue-400/75 dark:border-blue-500/60 px-3 py-2 shadow-2xs transition-colors duration-200">
+          <p
+            className="text-center font-headline font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap overflow-hidden text-ellipsis leading-tight"
+            style={{ fontSize: 'clamp(9.5px, 2.95vw, 14px)' }}
+            title={session?.institutionName || 'Seshadripuram Independent Pre-University College'}
+          >
+            {session?.institutionName || 'Seshadripuram Independent Pre-University College'}
+          </p>
+        </div>
       </header>
 
       {/* ===================================================================== */}
@@ -318,8 +336,8 @@ export function StudentPortalShell({
               </div>
 
               <div className="min-w-0">
-                <p className="font-headline font-black text-lg tracking-wide text-slate-900 dark:text-white uppercase leading-tight break-words">
-                  {(session.studentName || '').toUpperCase()}
+                <p className="font-headline font-black text-lg tracking-wide text-slate-900 dark:text-white leading-tight break-words">
+                  {formatStudentNameTitleCase(session.studentName)}
                 </p>
                 <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <span className="font-mono text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800/80 px-1.5 py-0.5 rounded">
