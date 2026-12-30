@@ -254,7 +254,7 @@ export function StudentLoginForm() {
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-200/60 dark:shadow-black/40 px-5 py-6 space-y-5 transition-colors duration-200">
           {/* Centered Prominent Heading */}
           <div className="text-center">
-            <h1 className="font-headline font-black text-3xl tracking-tight text-slate-900 dark:text-white leading-tight">
+            <h1 className="font-headline font-black text-[25.5px] tracking-tight text-slate-900 dark:text-white leading-tight">
               {viewMode === 'login'
                 ? 'Student Portal'
                 : viewMode === 'reset-verify'
