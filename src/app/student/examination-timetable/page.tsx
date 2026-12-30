@@ -230,7 +230,7 @@ function TimetableContent() {
             return (
               <Card
                 key={record.id}
-                className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden transition-colors cursor-pointer"
+                className="bg-white dark:bg-[#141414] border-[1.5px] border-slate-300 dark:border-slate-600 rounded-2xl overflow-hidden shadow-2xs transition-colors cursor-pointer"
                 onClick={() => handleOpenViewer(record)}
               >
                 <div className="p-3.5 space-y-2.5">
