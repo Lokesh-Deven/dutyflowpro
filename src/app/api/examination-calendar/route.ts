@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { ExaminationScheduleItem } from '@/lib/examination-calendar-types';
 
@@ -7,12 +8,25 @@ export const revalidate = 0;
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+  'CDN-Cache-Control': 'no-store',
   'Pragma': 'no-cache',
   'Expires': '0',
 };
 
+function getServerDb() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && serviceKey) {
+    return createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabase;
+}
+
 export async function GET(req: NextRequest) {
   try {
+    const db = getServerDb();
     const { searchParams } = new URL(req.url);
     const institutionId = (searchParams.get('institutionId') || '').trim();
     const institutionCode = (searchParams.get('institutionCode') || '').trim();
@@ -22,7 +36,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, data: [] }, { headers: NO_CACHE_HEADERS });
     }
 
-    let query = supabase.from('examination_calendar').select('*');
+    let query = db.from('examination_calendar').select('*');
 
     if (institutionId && institutionCode) {
       query = query.or(`institution_id.eq.${institutionId},institution_code.eq.${institutionCode}`);
