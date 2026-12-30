@@ -88,7 +88,7 @@ export function StudentResultsView() {
       } else {
         setLoadedStudentResults(null);
         setErrorMessage(
-          'No published examination results found matching the entered Register Number and Date of Birth.'
+          'Your Results will appear here once published by your institution.'
         );
       }
     } catch (err: any) {
@@ -135,87 +135,13 @@ export function StudentResultsView() {
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] rounded-2xl p-4 space-y-3.5">
-            <form onSubmit={handleSearchSubmit} className="space-y-3">
-              <div className="space-y-1">
-                <Label className="text-[11px] font-bold text-slate-300">
-                  Register Number <span className="text-rose-400">*</span>
-                </Label>
-                <div className="relative">
-                  <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={registerNumber}
-                    onChange={(e) => setRegisterNumber(e.target.value)}
-                    placeholder="e.g. 24PU0101"
-                    className="pl-9 h-10 text-xs font-mono font-bold bg-slate-800/70 border-slate-700 text-white rounded-xl"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <Label className="text-[11px] font-bold text-slate-300">
-                    Date of Birth (Optional)
-                  </Label>
-                  <span className="text-[10px] text-slate-500">YYYY-MM-DD</span>
-                </div>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    type="text"
-                    value={dob}
-                    onChange={(e) => setDob(e.target.value)}
-                    placeholder="e.g. 2008-05-14"
-                    className="pl-9 h-10 text-xs font-mono bg-slate-800/70 border-slate-700 text-white rounded-xl"
-                  />
-                </div>
-              </div>
-
-              {errorMessage && (
-                <div className="bg-rose-950/60 border border-rose-800 rounded-xl p-2.5 text-[11px] text-rose-300 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              <Button
-                type="submit"
-                disabled={isSearching}
-                className="w-full h-10 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs gap-2 rounded-xl cursor-pointer"
-              >
-                {isSearching ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Retrieving Results...</span>
-                  </>
-                ) : (
-                  <>
-                    <Search className="w-3.5 h-3.5" />
-                    <span>View Results</span>
-                  </>
-                )}
-              </Button>
-            </form>
-
-            <div className="pt-3 border-t border-slate-800 space-y-2">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-amber-400" />
-                Demo Profiles:
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {DEMO_STUDENT_PILLS.map((pill) => (
-                  <button
-                    key={pill.reg}
-                    type="button"
-                    onClick={() => handleQuickDemoClick(pill)}
-                    className="px-2 py-1.5 rounded-lg text-[10.5px] font-semibold bg-slate-800 hover:bg-indigo-950/70 border border-slate-700 text-slate-200 text-left cursor-pointer truncate"
-                  >
-                    <div className="font-bold truncate">{pill.name}</div>
-                    <div className="text-[9.5px] text-slate-400 font-mono">{pill.reg}</div>
-                  </button>
-                ))}
-              </div>
+          <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] rounded-2xl px-6 py-10 text-center space-y-3 shadow-xs">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800/60">
+              <Trophy className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
             </div>
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 leading-relaxed max-w-xs mx-auto">
+              Your Results will appear here once published by your institution.
+            </p>
           </div>
         </div>
       ) : (

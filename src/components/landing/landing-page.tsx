@@ -654,7 +654,7 @@ export function LandingPage() {
                   </div>
                   <div>
                     <div className="text-xs font-bold text-[#1E2A5E] flex items-center gap-1.5">
-                      Student Access
+                      Student Portal
                       <span className="text-[9px] bg-indigo-600 text-white font-bold px-1.5 py-0.5 rounded-full uppercase tracking-wider">
                         My Exam
                       </span>

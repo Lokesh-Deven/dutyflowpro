@@ -392,8 +392,8 @@ export function MyExaminationView() {
               {/* Active Exam Hero Cards (Mobile-stacked, zero horizontal overflow) */}
               {activeExam && (
                 <div className="space-y-2.5">
-                  {/* Subject & Date/Time Card */}
-                  <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-2.5 shadow-2xs">
+                  {/* Subject & Date/Time Card (Thin Indigo Border) */}
+                  <div className="rounded-2xl bg-gradient-to-br from-indigo-50/60 via-white to-white dark:from-indigo-950/30 dark:via-[#141414] dark:to-[#141414] border-[1.5px] border-indigo-400/75 dark:border-indigo-500/60 p-3.5 space-y-2.5 shadow-2xs">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80 border border-indigo-200 dark:border-indigo-800/80 px-2 py-0.5 rounded-md inline-block">
@@ -430,9 +430,9 @@ export function MyExaminationView() {
                     </div>
                   </div>
 
-                  {/* Room No. & Bench / Seat Grid (2 compact equal columns) */}
+                  {/* Room No. & Bench / Seat Grid (Thin Colorful Borders) */}
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-1.5 shadow-2xs">
+                    <div className="rounded-2xl bg-gradient-to-br from-rose-50/60 via-white to-white dark:from-rose-950/30 dark:via-[#141414] dark:to-[#141414] border-[1.5px] border-rose-400/75 dark:border-rose-500/60 p-3.5 space-y-1.5 shadow-2xs">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-black uppercase tracking-wider text-rose-600 dark:text-rose-300">
                           Room No.
@@ -447,7 +447,7 @@ export function MyExaminationView() {
                       </p>
                     </div>
 
-                    <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-3.5 space-y-1.5 shadow-2xs">
+                    <div className="rounded-2xl bg-gradient-to-br from-emerald-50/60 via-white to-white dark:from-emerald-950/30 dark:via-[#141414] dark:to-[#141414] border-[1.5px] border-emerald-400/75 dark:border-emerald-500/60 p-3.5 space-y-1.5 shadow-2xs">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                           Bench / Seat
@@ -466,8 +466,8 @@ export function MyExaminationView() {
                     </div>
                   </div>
 
-                  {/* Visual Seat Position Strip + Interactive 3D Map Trigger */}
-                  <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] p-2.5 space-y-2.5 shadow-2xs">
+                  {/* Visual Seat Position Strip + Interactive 3D Map Trigger (Thin Cyan Border) */}
+                  <div className="rounded-2xl bg-white dark:bg-[#141414] border-[1.5px] border-cyan-400/65 dark:border-cyan-500/50 p-2.5 space-y-2.5 shadow-2xs">
                     <div className="grid grid-cols-3 gap-1.5 text-center">
                       {(['Side A', 'Center', 'Side B'] as const).map((slot) => {
                         const active =
@@ -517,33 +517,65 @@ export function MyExaminationView() {
                     <span className="text-[10px] text-indigo-600 dark:text-indigo-400">Tap to inspect</span>
                   </div>
                   <div className="space-y-1.5">
-                    {upcomingExaminations.map((exam) => {
+                    {upcomingExaminations.map((exam, idx) => {
                       const isSelected = activeExam?.id === exam.id;
+                      const cardPalette = [
+                        {
+                          base: 'bg-sky-50/70 border-sky-300/80 border-l-sky-500 dark:bg-sky-950/25 dark:border-sky-500/40 dark:border-l-sky-400',
+                          selected: 'bg-sky-100/90 border-sky-500 border-l-sky-600 dark:bg-sky-950/60 dark:border-sky-400 dark:border-l-sky-300 ring-1 ring-sky-400/40',
+                          roomText: 'text-sky-700 dark:text-sky-300',
+                        },
+                        {
+                          base: 'bg-emerald-50/70 border-emerald-300/80 border-l-emerald-500 dark:bg-emerald-950/25 dark:border-emerald-500/40 dark:border-l-emerald-400',
+                          selected: 'bg-emerald-100/90 border-emerald-500 border-l-emerald-600 dark:bg-emerald-950/60 dark:border-emerald-400 dark:border-l-emerald-300 ring-1 ring-emerald-400/40',
+                          roomText: 'text-emerald-700 dark:text-emerald-300',
+                        },
+                        {
+                          base: 'bg-amber-50/70 border-amber-300/80 border-l-amber-500 dark:bg-amber-950/25 dark:border-amber-500/40 dark:border-l-amber-400',
+                          selected: 'bg-amber-100/90 border-amber-500 border-l-amber-600 dark:bg-amber-950/60 dark:border-amber-400 dark:border-l-amber-300 ring-1 ring-amber-400/40',
+                          roomText: 'text-amber-700 dark:text-amber-300',
+                        },
+                        {
+                          base: 'bg-violet-50/70 border-violet-300/80 border-l-violet-500 dark:bg-violet-950/25 dark:border-violet-500/40 dark:border-l-violet-400',
+                          selected: 'bg-violet-100/90 border-violet-500 border-l-violet-600 dark:bg-violet-950/60 dark:border-violet-400 dark:border-l-violet-300 ring-1 ring-violet-400/40',
+                          roomText: 'text-violet-700 dark:text-violet-300',
+                        },
+                        {
+                          base: 'bg-rose-50/70 border-rose-300/80 border-l-rose-500 dark:bg-rose-950/25 dark:border-rose-500/40 dark:border-l-rose-400',
+                          selected: 'bg-rose-100/90 border-rose-500 border-l-rose-600 dark:bg-rose-950/60 dark:border-rose-400 dark:border-l-rose-300 ring-1 ring-rose-400/40',
+                          roomText: 'text-rose-700 dark:text-rose-300',
+                        },
+                        {
+                          base: 'bg-cyan-50/70 border-cyan-300/80 border-l-cyan-500 dark:bg-cyan-950/25 dark:border-cyan-500/40 dark:border-l-cyan-400',
+                          selected: 'bg-cyan-100/90 border-cyan-500 border-l-cyan-600 dark:bg-cyan-950/60 dark:border-cyan-400 dark:border-l-cyan-300 ring-1 ring-cyan-400/40',
+                          roomText: 'text-cyan-700 dark:text-cyan-300',
+                        },
+                      ];
+                      const theme = cardPalette[idx % cardPalette.length];
+
                       return (
                         <button
                           key={exam.id}
                           type="button"
                           onClick={() => setSelectedExamId(exam.id)}
                           className={cn(
-                            'w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2 cursor-pointer',
-                            isSelected
-                              ? 'bg-indigo-950/60 border-indigo-500/70'
-                              : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                            'w-full text-left p-3 rounded-xl border border-l-4 transition-all flex items-center justify-between gap-2 cursor-pointer',
+                            isSelected ? theme.selected : theme.base
                           )}
                         >
                           <div className="min-w-0 space-y-0.5">
-                            <div className="text-xs font-bold text-white truncate">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
                               {exam.subjectName}
                             </div>
-                            <div className="text-[10.5px] text-slate-400 truncate">
+                            <div className="text-[10.5px] text-slate-600 dark:text-slate-300 truncate">
                               {formatDateDDMMYYYY(exam.date, exam.formattedDate)} • {exam.timeSlot}
                             </div>
                           </div>
                           <div className="text-right shrink-0">
-                            <span className="text-xs font-black text-indigo-300 block">
+                            <span className={cn('text-xs font-black block', theme.roomText)}>
                               Rm {exam.roomNo}
                             </span>
-                            <span className="text-[10px] font-semibold text-slate-400 block">
+                            <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 block">
                               {cleanBenchLabel(exam.benchNumber, exam.benchSide)}
                             </span>
                           </div>
