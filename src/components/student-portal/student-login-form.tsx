@@ -13,7 +13,6 @@ import {
   ArrowRight,
   ArrowLeft,
   Info,
-  ShieldCheck,
   AlertCircle,
   Building2,
   IdCard,
@@ -224,39 +223,45 @@ export function StudentLoginForm() {
     'h-11 py-2.5 pl-10 rounded-xl bg-slate-50/80 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-slate-800 focus-visible:border-indigo-600 dark:focus-visible:border-indigo-400 focus-visible:ring-2 focus-visible:ring-indigo-500/20 focus-visible:ring-offset-0 transition-all';
 
   return (
-    <div className="w-full max-w-[390px] mx-auto">
-      <div className="relative bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-200/60 dark:shadow-black/40 px-5 py-6 space-y-5 transition-colors duration-200">
-        {/* Subtle Theme Toggle */}
+    <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col">
+      {/* Top Row: DutyFlow Title + Tagline (Left) & Theme Toggle (Right) */}
+      <header className="w-full flex items-center justify-between gap-3 pb-4 shrink-0">
+        <div className="flex flex-col items-start text-left min-w-0">
+          <div className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-none">
+            Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
+          </div>
+          <p className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 mt-1 leading-none">
+            Your Smart Exam Partner
+          </p>
+        </div>
+
         <button
           type="button"
           onClick={togglePortalTheme}
           aria-label={portalTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           title={portalTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="absolute right-4 top-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-amber-300 flex items-center justify-center transition-colors cursor-pointer"
+          className="w-9 h-9 rounded-full bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-amber-300 flex items-center justify-center shadow-sm transition-colors shrink-0 cursor-pointer"
         >
           {portalTheme === 'dark' ? (
-            <Sun className="w-3.5 h-3.5" />
+            <Sun className="w-4 h-4" />
           ) : (
-            <Moon className="w-3.5 h-3.5" />
+            <Moon className="w-4 h-4" />
           )}
         </button>
+      </header>
 
-        {/* Centered Brand Typography */}
-        <div className="text-center space-y-1 pt-1">
-          <div className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-none">
-            Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
+      <div className="my-auto w-full">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-200/60 dark:shadow-black/40 px-5 py-6 space-y-5 transition-colors duration-200">
+          {/* Centered Prominent Heading */}
+          <div className="text-center">
+            <h1 className="font-headline font-black text-3xl tracking-tight text-slate-900 dark:text-white leading-tight">
+              {viewMode === 'login'
+                ? 'Student Portal'
+                : viewMode === 'reset-verify'
+                  ? 'Verify Identity'
+                  : 'Set New PIN'}
+            </h1>
           </div>
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
-            Your Smart Exam Partner
-          </p>
-          <h1 className="font-headline font-extrabold text-xl tracking-tight text-slate-900 dark:text-white pt-2.5 leading-tight">
-            {viewMode === 'login'
-              ? 'Student Portal'
-              : viewMode === 'reset-verify'
-                ? 'Verify Identity'
-                : 'Set New PIN'}
-          </h1>
-        </div>
 
         {/* Form Body */}
         {viewMode === 'reset-verify' ? (
@@ -593,18 +598,13 @@ export function StudentLoginForm() {
                 )}
               </Button>
             </form>
-
-            {/* Security Assurance */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>Strictly private to your Register Number</span>
-            </div>
           </div>
         )}
+        </div>
       </div>
 
       {/* Subtle Footer */}
-      <footer className="text-center pt-4 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+      <footer className="text-center pt-4 text-[11px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
         &copy; {new Date().getFullYear()} DutyFlow. All rights reserved.
       </footer>
     </div>
