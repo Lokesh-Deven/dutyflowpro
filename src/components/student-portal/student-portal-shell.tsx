@@ -293,7 +293,7 @@ export function StudentPortalShell({
       {/* ===================================================================== */}
       {session && (
         <div className="px-3 pt-2.5 pb-1 print:hidden">
-          <div className="flex items-center justify-between gap-2.5 rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-[#262626] px-3 py-2.5 shadow-2xs transition-colors duration-200">
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl bg-gradient-to-br from-violet-50/60 via-white to-white dark:from-violet-950/30 dark:via-[#141414] dark:to-[#141414] border-[1.5px] border-violet-400/75 dark:border-violet-500/60 px-3 py-2.5 shadow-2xs transition-colors duration-200">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 border-indigo-500/60 bg-gradient-to-br from-[#1E2A5E] to-[#2D3E82] flex items-center justify-center shadow-sm">
                 {validPhotoUrl ? (
