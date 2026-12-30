@@ -177,7 +177,7 @@ export function StudentPortalShell({
   }, [session?.photoUrl, session?.photoUpdatedAt]);
 
   const pillBase =
-    'flex items-center justify-center gap-1 rounded-full py-2 px-1 text-[10px] font-extrabold tracking-tight uppercase whitespace-nowrap transition-all select-none border';
+    'flex items-center justify-center gap-1 rounded-md py-2 px-1 text-[10px] font-extrabold tracking-tight uppercase whitespace-nowrap transition-all select-none border';
   const pillActive =
     'bg-indigo-600 text-white border-indigo-500 shadow-sm shadow-indigo-950/30';
   const pillInactive =
