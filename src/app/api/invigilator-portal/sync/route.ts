@@ -262,7 +262,20 @@ export async function GET(req: NextRequest) {
               continue;
             }
 
-            if (row.id !== `dutyflow_workspace_${institutionId}`) {
+            const rowId = String(row.id || '');
+            const recType = String(row.assignments?._record_type || '');
+            if (
+              rowId !== `dutyflow_workspace_${institutionId}` &&
+              !rowId.startsWith('dutyflow_hallticket_room_sync_') &&
+              !rowId.startsWith('dutyflow_student_pins_') &&
+              !rowId.startsWith('dutyflow_duty_reminders_') &&
+              !rowId.startsWith('alloc-') &&
+              !rowId.startsWith('tt-') &&
+              recType !== 'HallTicketRoomSync' &&
+              recType !== 'StudentPins' &&
+              recType !== 'DutyReminderSync' &&
+              recType !== 'ExaminationTimetable'
+            ) {
               dbAllotments.push({
                 id: row.id,
                 name: row.name,
@@ -271,7 +284,11 @@ export async function GET(req: NextRequest) {
                 assignments: row.assignments || {},
                 createdAt: row.created_at,
                 status: row.status || 'Draft',
-                roomAllocations: row.assignments?.roomAllocations || row.room_allocations || undefined,
+                roomAllocations:
+                  row.assignments?._room_allocations ||
+                  row.assignments?.roomAllocations ||
+                  row.room_allocations ||
+                  undefined,
               });
             }
           }

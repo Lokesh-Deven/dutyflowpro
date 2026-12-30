@@ -245,11 +245,24 @@ async function persistHallTicketSyncMapToSupabase(
     lastErr = err?.message || 'Supabase upsert failed.';
   }
 
-  // 2. Also persist via server API route (server service-role + server store mirror)
+  // 2. Also persist via server API route (forwarding Supabase JWT so authenticated admins bypass anon RLS)
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+    };
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        headers['Authorization'] = `Bearer ${accessToken}`;
+      }
+    } catch (_) {}
+
     const res = await fetch('/api/student-portal/sync', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      headers,
       body: JSON.stringify({
         action: 'sync-hallticket-rooms',
         institutionId: cleanId,
@@ -259,9 +272,15 @@ async function persistHallTicketSyncMapToSupabase(
     if (res.ok) {
       const json = await res.json();
       if (json?.success) {
+        if (json.sessions && typeof json.sessions === 'object') {
+          memorySyncedSessionsByInst[getScopeKey(cleanId)] = { ...json.sessions };
+        }
         return { success: true };
       }
       if (!directOk) lastErr = json?.error || lastErr;
+    } else if (!directOk) {
+      const json = await res.json().catch(() => null);
+      lastErr = json?.error || `HTTP ${res.status}`;
     }
   } catch (err: any) {
     if (!directOk) lastErr = err?.message || lastErr;

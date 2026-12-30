@@ -261,10 +261,12 @@ export async function syncAllotmentToDatabase(allotment: SavedAllotment, userId:
       return true;
     }
 
-    // Preserve roomAllocations within assignments envelope for resilient cloud persistence
+    // Preserve roomAllocations cleanly inside assignments envelope (both keys for compatibility)
+    // and never wipe existing synced rooms on partial updates
     const assignmentsPayload: Record<string, any> = { ...allotment.assignments };
-    if (allotment.roomAllocations) {
+    if (allotment.roomAllocations !== undefined) {
       assignmentsPayload._room_allocations = allotment.roomAllocations;
+      assignmentsPayload.roomAllocations = allotment.roomAllocations;
     }
 
     const payload: any = {
@@ -321,19 +323,33 @@ export async function fetchUserAllotmentsFromDatabase(userId: string): Promise<S
 
     return data
       .filter((row: any) => {
-        if (row.id && String(row.id).startsWith('dutyflow_workspace_')) return false;
-        if (row.assignments?._record_type === 'WorkspaceSync') return false;
-        if (row.assignments?._record_type === 'SeatingAllocation') return false;
-        if (row.assignments?._record_type === 'ExaminationTimetable') return false;
+        const rowId = String(row.id || '');
+        const recType = String(row.assignments?._record_type || '');
+        if (rowId.startsWith('dutyflow_workspace_')) return false;
+        if (rowId.startsWith('dutyflow_attendance_')) return false;
+        if (rowId.startsWith('dutyflow_hallticket_room_sync_')) return false;
+        if (rowId.startsWith('dutyflow_student_pins_')) return false;
+        if (rowId.startsWith('dutyflow_duty_reminders_')) return false;
+        if (recType === 'WorkspaceSync') return false;
+        if (recType === 'SeatingAllocation') return false;
+        if (recType === 'ExaminationTimetable') return false;
+        if (recType === 'RoomAttendanceSync') return false;
+        if (recType === 'HallTicketRoomSync') return false;
+        if (recType === 'StudentPins') return false;
+        if (recType === 'DutyReminderSync') return false;
         if (row.assignments?.seatingAllocation) return false;
         if (row.assignments?.examinationTimetable) return false;
-        if (row.id && String(row.id).startsWith('alloc-')) return false;
-        if (row.id && String(row.id).startsWith('tt-')) return false;
+        if (rowId.startsWith('alloc-')) return false;
+        if (rowId.startsWith('tt-')) return false;
         return true;
       })
       .map((row: any) => {
       const rawAssignments = row.assignments || {};
-      const roomAllocations = row.room_allocations || rawAssignments._room_allocations || undefined;
+      const roomAllocations =
+        row.room_allocations ||
+        rawAssignments._room_allocations ||
+        rawAssignments.roomAllocations ||
+        undefined;
       // Clean up assignments so helper keys aren't treated as invigilators
       const cleanAssignments: Record<string, string[]> = {};
       Object.entries(rawAssignments).forEach(([k, v]) => {

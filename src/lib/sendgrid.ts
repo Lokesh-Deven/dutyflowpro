@@ -74,7 +74,7 @@ export function formatSalutationName(rawName: string, gender?: string | null): s
  */
 export function generatePlainTextEmail(invigilatorName: string, gender?: string | null): string {
   const salutationName = formatSalutationName(invigilatorName, gender);
-  return `Greetings ${salutationName},\n\nYour examination duties have been assigned. Please find the attached duty summary for your reference.\n\nRegards,\nDutyFlow`;
+  return `Greetings ${salutationName},\n\nYour examination duties have been assigned. Please find the attached duty summary for your reference.\n\nRegards,\nDutyFlow\n\nAutomated dispatch from DutyFlow. Please do not reply directly to this notification.`;
 }
 
 /**
@@ -125,6 +125,7 @@ export function generateHtmlEmail(
       .df-footer-strip { background-color: #101829 !important; border-top-color: #263654 !important; }
       .df-regards { color: #cbd5e1 !important; }
       .df-sign { color: #818cf8 !important; }
+      .df-footer { background-color: #101522 !important; border-top-color: #263149 !important; color: #94a3b8 !important; }
     }
   </style>
 </head>
@@ -173,6 +174,13 @@ export function generateHtmlEmail(
             <td class="df-footer-strip" style="background-color:#f1f5f9; border-top:1px solid #e2e8f0; padding:16px 24px;">
               <div class="df-regards" style="font-size:13.5px; color:#475569; line-height:1.4;">Regards,</div>
               <div class="df-sign" style="font-size:15.5px; font-weight:800; color:#4f46e5; line-height:1.35; margin-top:2px; letter-spacing:0.01em;">DutyFlow</div>
+            </td>
+          </tr>
+
+          <!-- Automated Dispatch Notice Footer -->
+          <tr>
+            <td class="df-footer" align="center" style="background-color:#f8fafc; border-top:1px solid #e2e8f0; padding:12px 20px; font-size:11.5px; color:#64748b; line-height:1.45; text-align:center;">
+              Automated dispatch from DutyFlow. Please do not reply directly to this notification.
             </td>
           </tr>
         </table>

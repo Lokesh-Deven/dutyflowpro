@@ -31,12 +31,20 @@ const NO_CACHE_HEADERS = {
   'Expires': '0',
 };
 
-function getServerDb() {
+function getServerDb(req?: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (url && serviceKey) {
     return createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const authHeader = req?.headers.get('authorization');
+  if (url && anonKey && authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    return createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authHeader } },
     });
   }
   return supabase;
@@ -878,32 +886,53 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, deleted: true }, { headers: NO_CACHE_HEADERS });
     }
 
-    // 5. Controlled Hall Ticket Room No. Sync (Student Seating -> Automation)
+    // 5. Controlled Hall Ticket Room No. Sync (Student Seating -> Sync Rooms)
     if (action === 'sync-hallticket-rooms' && body.sessions && typeof body.sessions === 'object') {
       const targetInstId = institutionId || body.userId;
+      let mergedSessions: Record<string, any> = { ...body.sessions };
+
       if (targetInstId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetInstId)) {
-        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        const db = url && serviceKey
-          ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
-          : supabase;
+        const writeDb = getServerDb(req);
+        const docId = `dutyflow_hallticket_room_sync_${targetInstId}`;
+
+        // Preserve all existing synced sessions so partial updates never wipe prior sessions
+        try {
+          const { data: existingRow } = await writeDb
+            .from('saved_allotments')
+            .select('assignments')
+            .eq('id', docId)
+            .maybeSingle();
+          const existingSessions = existingRow?.assignments?.sessions;
+          if (existingSessions && typeof existingSessions === 'object') {
+            mergedSessions = {
+              ...existingSessions,
+              ...body.sessions,
+            };
+          }
+        } catch (_) {}
 
         const now = new Date().toISOString();
-        const { error } = await db.from('saved_allotments').upsert({
-          id: `dutyflow_hallticket_room_sync_${targetInstId}`,
-          user_id: targetInstId,
-          name: 'Hall Ticket Room Sync',
-          status: 'Published',
-          invigilators: [],
-          examinations: [],
-          assignments: {
-            _record_type: 'HallTicketRoomSync',
-            sessions: body.sessions,
-            updatedAt: now,
-          },
-          created_at: now,
-          updated_at: now,
-        });
+        const { data: savedRows, error } = await writeDb
+          .from('saved_allotments')
+          .upsert(
+            {
+              id: docId,
+              user_id: targetInstId,
+              name: 'Hall Ticket Room Sync',
+              status: 'Published',
+              invigilators: [],
+              examinations: [],
+              assignments: {
+                _record_type: 'HallTicketRoomSync',
+                sessions: mergedSessions,
+                updatedAt: now,
+              },
+              created_at: now,
+              updated_at: now,
+            },
+            { onConflict: 'id' }
+          )
+          .select('id');
 
         if (error) {
           return NextResponse.json(
@@ -911,10 +940,16 @@ export async function POST(req: NextRequest) {
             { status: 500, headers: NO_CACHE_HEADERS }
           );
         }
+        if (!savedRows || savedRows.length === 0) {
+          return NextResponse.json(
+            { success: false, error: 'Supabase blocked the Hall Ticket room sync write (0 rows updated).' },
+            { status: 500, headers: NO_CACHE_HEADERS }
+          );
+        }
       }
 
       return NextResponse.json(
-        { success: true, synced: true, count: Object.keys(body.sessions).length },
+        { success: true, synced: true, count: Object.keys(mergedSessions).length, sessions: mergedSessions },
         { headers: NO_CACHE_HEADERS }
       );
     }
