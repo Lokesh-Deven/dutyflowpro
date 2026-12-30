@@ -32,6 +32,8 @@ import {
   Mail,
   Send,
   Users,
+  Loader2,
+  X,
 } from 'lucide-react';
 import type {
   DutyReminderConfig,
@@ -66,6 +68,11 @@ export default function EmailRemindersPage() {
   const [isSavingReminderConfig, setIsSavingReminderConfig] = useState(false);
   const [isSendingReminders, setIsSendingReminders] = useState(false);
   const [isSendingTestReminder, setIsSendingTestReminder] = useState(false);
+  const [testMailStatus, setTestMailStatus] = useState<{
+    type: 'success' | 'error';
+    email: string;
+    message: string;
+  } | null>(null);
   const [testReminderEmail, setTestReminderEmail] = useState<string>('');
 
   useEffect(() => {
@@ -409,14 +416,17 @@ export default function EmailRemindersPage() {
   const handleSendTestReminder = async () => {
     const email = testReminderEmail.trim();
     if (!email || !email.includes('@')) {
+      const msg = 'Enter a valid recipient email address to send a test mail.';
+      setTestMailStatus({ type: 'error', email: email || 'invalid address', message: `Failed to send test mail: ${msg}` });
       toast({
         variant: 'destructive',
         title: 'Invalid Test Email',
-        description: 'Enter a valid recipient email address to send a test reminder.',
+        description: msg,
       });
       return;
     }
 
+    setTestMailStatus(null);
     setIsSendingTestReminder(true);
     try {
       const res = await fetch('/api/send-duty-reminders', {
@@ -432,24 +442,32 @@ export default function EmailRemindersPage() {
           sessionTimings: activeCandidate?.sessionLabel || '09:30 AM – 12:30 PM',
         }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok && json.sent > 0) {
+        const successMsg = `Test mail sent to ${email}`;
+        setTestMailStatus({ type: 'success', email, message: successMsg });
         toast({
           title: 'Test Email Sent',
-          description: `Sent sample duty reminder email to ${email}.`,
+          description: successMsg,
         });
       } else {
+        const reason = json?.error || json?.results?.[0]?.error || 'Could not deliver test email via SendGrid.';
+        const failMsg = `Failed to send test mail to ${email}: ${reason}`;
+        setTestMailStatus({ type: 'error', email, message: failMsg });
         toast({
           variant: 'destructive',
           title: 'Test Email Failed',
-          description: json?.error || json?.results?.[0]?.error || 'Could not deliver test email via SendGrid.',
+          description: failMsg,
         });
       }
     } catch (err: any) {
+      const reason = err?.message || 'Network error while sending test email.';
+      const failMsg = `Failed to send test mail to ${email}: ${reason}`;
+      setTestMailStatus({ type: 'error', email, message: failMsg });
       toast({
         variant: 'destructive',
         title: 'Test Email Error',
-        description: err?.message || 'Network error while sending test email.',
+        description: failMsg,
       });
     } finally {
       setIsSendingTestReminder(false);
@@ -644,10 +662,47 @@ export default function EmailRemindersPage() {
             disabled={isSendingTestReminder}
             className="h-9 px-3.5 rounded-lg border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-200 font-bold text-xs gap-1.5"
           >
-            <Send className="w-3.5 h-3.5 text-indigo-400" />
-            <span>{isSendingTestReminder ? 'Sending Test...' : 'Send Test Email'}</span>
+            {isSendingTestReminder ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 text-indigo-400 animate-spin" />
+                <span>Sending...</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Send Test Email</span>
+              </>
+            )}
           </Button>
         </div>
+
+        {testMailStatus && (
+          <div
+            role="status"
+            className={
+              testMailStatus.type === 'success'
+                ? 'mt-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-200'
+                : 'mt-3 flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2.5 text-xs font-bold text-rose-800 dark:text-rose-200'
+            }
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {testMailStatus.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              )}
+              <span className="break-words">{testMailStatus.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTestMailStatus(null)}
+              aria-label="Dismiss status message"
+              className="p-0.5 rounded-md opacity-70 hover:opacity-100 transition-opacity shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Recipients & Delivery Status Table */}
