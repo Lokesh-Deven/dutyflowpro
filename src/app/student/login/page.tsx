@@ -1,6 +1,5 @@
 import React, { Suspense } from 'react';
 import { StudentLoginForm } from '@/components/student-portal/student-login-form';
-import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
@@ -8,37 +7,38 @@ export const revalidate = 0;
 
 export default function StudentLoginPage() {
   return (
-    <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 lg:p-8">
-      {/* Top Bar */}
-      <header className="max-w-md w-full mx-auto flex flex-col items-start text-left pb-2">
-        <Link href="/" className="group inline-flex flex-col items-start text-left">
-          <span className="font-headline font-black text-2xl sm:text-3xl tracking-tight text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors leading-none">
-            Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
-          </span>
-          <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-slate-500 dark:text-slate-400 mt-1">
-            Your Smart Exam Partner
-          </span>
-        </Link>
-      </header>
+    <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-white dark:bg-[#0F172A] sm:bg-[#EEF4FF] sm:dark:bg-[#060B18] flex flex-col items-center sm:justify-center sm:p-4">
+      {/* Subtle Desktop/Tablet Soft-Blue Radial & Geometric Mesh Background */}
+      <div
+        aria-hidden="true"
+        className="hidden sm:block pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="absolute -top-32 -left-24 w-[460px] h-[460px] rounded-full bg-blue-400/20 dark:bg-blue-600/15 blur-3xl" />
+        <div className="absolute -bottom-32 -right-24 w-[500px] h-[500px] rounded-full bg-indigo-400/20 dark:bg-indigo-600/15 blur-3xl" />
+        <div
+          className="absolute inset-0 opacity-[0.32] dark:opacity-[0.14]"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 1px 1px, rgba(37, 99, 235, 0.25) 1px, transparent 0)',
+            backgroundSize: '26px 26px',
+          }}
+        />
+      </div>
 
-      {/* Main Content Form */}
-      <main className="flex-1 flex items-center justify-center my-auto py-6">
+      <main className="relative z-10 w-full flex-1 sm:flex-none flex flex-col items-center sm:justify-center overflow-x-hidden">
         <Suspense
           fallback={
-            <div className="w-full max-w-[420px] mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-8 flex flex-col items-center justify-center min-h-[300px]">
-              <Loader2 className="w-8 h-8 text-indigo-600 dark:text-indigo-400 animate-spin mb-3" />
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Loading Student Access...</p>
+            <div className="w-full max-w-[390px] mx-auto bg-white dark:bg-[#0F172A] sm:rounded-3xl sm:shadow-xl p-8 flex flex-col items-center justify-center min-h-[380px]">
+              <Loader2 className="w-7 h-7 text-blue-600 dark:text-blue-400 animate-spin mb-2.5" />
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
+                Loading Student Portal...
+              </p>
             </div>
           }
         >
           <StudentLoginForm />
         </Suspense>
       </main>
-
-      {/* Footer */}
-      <footer className="max-w-md w-full mx-auto text-center pt-4 text-xs text-slate-400 dark:text-slate-500 border-t border-slate-200/60 dark:border-slate-800/60">
-        &copy; {new Date().getFullYear()} DutyFlow. All rights reserved.
-      </footer>
     </div>
   );
 }
