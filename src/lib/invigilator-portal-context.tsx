@@ -25,11 +25,17 @@ import {
 } from './invigilator-portal-service';
 import { supabase } from './supabase';
 
+export type InvigilatorPortalTheme = 'dark' | 'light';
+
+const INV_PORTAL_THEME_KEY = 'dutyflow_invigilator_portal_theme';
+
 interface InvigilatorPortalContextType {
   session: InvigilatorSession | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   isSyncing: boolean;
+  portalTheme: InvigilatorPortalTheme;
+  togglePortalTheme: () => void;
   duties: InvigilatorDuty[];
   todayDuties: InvigilatorDuty[];
   historyDuties: InvigilatorDuty[];
@@ -51,6 +57,34 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [portalTheme, setPortalTheme] = useState<InvigilatorPortalTheme>('dark');
+
+  // Load persisted Invigilator Portal theme preference
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem(INV_PORTAL_THEME_KEY);
+      if (saved === 'light' || saved === 'dark') {
+        setPortalTheme(saved);
+        document.documentElement.classList.toggle('dark', saved === 'dark');
+      } else {
+        document.documentElement.classList.add('dark');
+      }
+    } catch (_) {}
+  }, []);
+
+  const togglePortalTheme = useCallback(() => {
+    setPortalTheme((prev) => {
+      const next: InvigilatorPortalTheme = prev === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(INV_PORTAL_THEME_KEY, next);
+          document.documentElement.classList.toggle('dark', next === 'dark');
+        } catch (_) {}
+      }
+      return next;
+    });
+  }, []);
 
   const sessionRef = useRef<InvigilatorSession | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -281,6 +315,8 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
         isAuthenticated: Boolean(session),
         isLoading,
         isSyncing,
+        portalTheme,
+        togglePortalTheme,
         duties,
         todayDuties,
         historyDuties,

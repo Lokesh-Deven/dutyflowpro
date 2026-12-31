@@ -13,22 +13,30 @@ import { Badge } from '@/components/ui/badge';
 import {
   CalendarDays,
   UserCheck,
-  History,
+  ClipboardList,
   User,
   Clock,
   DoorOpen,
   Users,
   CheckCircle2,
-  AlertCircle,
   ArrowRight,
-  BookOpen,
-  Calendar,
   RefreshCw,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 export function InvigilatorDashboardView() {
-  const { session, todayDuties, historyDuties, activeDuty, setActiveDuty, refreshDuties } = useInvigilatorPortal();
+  const {
+    session,
+    todayDuties,
+    historyDuties,
+    activeDuty,
+    setActiveDuty,
+    refreshDuties,
+  } = useInvigilatorPortal();
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Default to Allocated Duties so invigilators immediately see Upcoming / Completed
+  const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'history' | 'profile'>('history');
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -39,10 +47,6 @@ export function InvigilatorDashboardView() {
     }
   };
 
-  // Navigation tab: 'today' | 'attendance' | 'history' | 'profile'
-  const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'history' | 'profile'>('history');
-
-  // Time-aware greeting: Good Morning / Good Afternoon / Good Evening
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
     if (hour < 12) return 'Good Morning';
@@ -50,15 +54,12 @@ export function InvigilatorDashboardView() {
     return 'Good Evening';
   }, []);
 
-  // Today's primary examination duty for the top highlight card
   const primaryDuty = useMemo(() => {
     if (todayDuties.length === 0) return null;
-    // Prefer pending duty first
     const pending = todayDuties.find((d) => !d.attendanceSubmitted);
     return pending || todayDuties[0];
   }, [todayDuties]);
 
-  // Handlers for switching views
   const handleSelectDutyForAttendance = (duty: InvigilatorDuty) => {
     setActiveDuty(duty);
     setActiveTab('attendance');
@@ -71,26 +72,81 @@ export function InvigilatorDashboardView() {
     }
   };
 
+  const navBtnBase =
+    'flex items-center justify-center gap-1 rounded-md py-2 px-1 text-[10px] font-extrabold tracking-tight uppercase whitespace-nowrap transition-all select-none border cursor-pointer';
+  const navBtnActive =
+    'bg-indigo-600 text-white border-indigo-500 shadow-sm';
+  const navBtnInactive =
+    'bg-slate-100 dark:bg-[#1C1C1C] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#2C2C2C] hover:bg-slate-200 dark:hover:bg-[#262626]';
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0b0f19] text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Top Header Bar */}
+    <div className="flex-1 w-full flex flex-col bg-[#F8FAFC] dark:bg-[#0B0F19] text-slate-900 dark:text-slate-100 overflow-x-hidden transition-colors duration-200">
+      {/* Sticky Mobile Header (DutyFlow + Theme Toggle + Log Out + Live Institution Name) */}
       <InvigilatorHeader
         activeTab={activeTab}
         onTabChange={(tab) => setActiveTab(tab)}
       />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-        {/* Top Greeting & Title (Requirement 2 & 24) */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider mb-0.5">
-              Invigilator Dashboard
-            </div>
-            <h1 className="font-headline font-black text-2xl sm:text-3xl text-slate-900 dark:text-white tracking-tight">
+      {/* Compact 2x2 Navigation Bar */}
+      <nav
+        aria-label="Invigilator Portal Navigation"
+        className="px-3 pt-2.5 pb-1 shrink-0"
+      >
+        <div className="rounded-xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 p-1.5 shadow-2xs space-y-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('history')}
+              className={cn(navBtnBase, activeTab === 'history' ? navBtnActive : navBtnInactive)}
+            >
+              <ClipboardList className="w-3 h-3 shrink-0" />
+              <span>Allocated Duties ({historyDuties.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('today')}
+              className={cn(navBtnBase, activeTab === 'today' ? navBtnActive : navBtnInactive)}
+            >
+              <CalendarDays className="w-3 h-3 shrink-0" />
+              <span>Today&apos;s Duties ({todayDuties.length})</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (primaryDuty && !activeDuty) setActiveDuty(primaryDuty);
+                setActiveTab('attendance');
+              }}
+              className={cn(navBtnBase, activeTab === 'attendance' ? navBtnActive : navBtnInactive)}
+            >
+              <UserCheck className="w-3 h-3 shrink-0" />
+              <span>Room Attendance</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={cn(navBtnBase, activeTab === 'profile' ? navBtnActive : navBtnInactive)}
+            >
+              <User className="w-3 h-3 shrink-0" />
+              <span>Profile &amp; PIN</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      {/* Main Mobile Content */}
+      <main className="flex-1 w-full px-3 py-2.5 space-y-3 overflow-x-hidden">
+        {/* Compact Greeting & Sync Row */}
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="min-w-0">
+            <h1 className="font-headline font-black text-base text-slate-900 dark:text-white tracking-tight truncate">
               {greeting}, {session?.name || 'Invigilator'}
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-              Review your hall duties, mark student attendance, and track examination sessions.
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
+              Live examination duties synced from DutyFlow
             </p>
           </div>
           <Button
@@ -99,296 +155,122 @@ export function InvigilatorDashboardView() {
             size="sm"
             onClick={handleManualRefresh}
             disabled={isRefreshing}
-            className="h-10 px-3.5 rounded-xl border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold text-xs gap-1.5 shrink-0"
+            className="h-8 px-2.5 rounded-md border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold text-[11px] gap-1 shrink-0 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
+            <RefreshCw className={cn('w-3 h-3', isRefreshing && 'animate-spin')} />
+            <span>Sync</span>
           </Button>
         </div>
 
-        {/* ========================================================================= */}
-        {/* TODAY'S EXAMINATION HIGHLIGHT CARD (Requirement 2 & 24) */}
-        {/* ========================================================================= */}
-        {primaryDuty ? (
-          <div className="bg-gradient-to-br from-[#1E2A5E] via-[#1A2552] to-[#0F172A] rounded-2xl sm:rounded-3xl p-5 sm:p-7 text-white shadow-lg border border-white/10 relative overflow-hidden">
-            {/* Ambient Background glow */}
-            <div className="absolute top-0 right-0 w-80 h-80 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
-
-            <div className="relative z-10 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs bg-indigo-400/20 text-indigo-200 border border-indigo-400/30 font-bold px-3 py-1 rounded-full uppercase tracking-wider">
-                    Today&apos;s Examination
+        {/* Today's Primary Highlight Card (shown only when a duty is scheduled today) */}
+        {primaryDuty && activeTab === 'today' && (
+          <div className="bg-gradient-to-br from-[#1E2A5E] via-[#1A2552] to-[#0F172A] rounded-2xl p-4 text-white shadow-md border border-white/10 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] bg-indigo-400/20 text-indigo-200 border border-indigo-400/30 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                  Today&apos;s Exam
+                </span>
+                {primaryDuty.sessionCode && (
+                  <span className="text-[10px] bg-white/15 text-white border border-white/25 font-extrabold px-2 py-0.5 rounded-full">
+                    {primaryDuty.sessionCode}
                   </span>
-                  {primaryDuty.sessionCode && (
-                    <span className="text-xs bg-white/15 text-white border border-white/25 font-extrabold px-2.5 py-1 rounded-full">
-                      {primaryDuty.sessionCode}
-                    </span>
-                  )}
-                </div>
-
-                {primaryDuty.attendanceSubmitted ? (
-                  <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-400/30 text-xs font-bold gap-1.5 py-1 px-3">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    Attendance Submitted
-                  </Badge>
-                ) : (
-                  <Badge className="bg-amber-500/20 text-amber-300 border-amber-400/30 text-xs font-bold gap-1.5 py-1 px-3 animate-pulse">
-                    <Clock className="w-3.5 h-3.5 text-amber-400" />
-                    Attendance Pending
-                  </Badge>
                 )}
               </div>
+              {primaryDuty.attendanceSubmitted ? (
+                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-400/30 text-[10px] font-bold gap-1 py-0.5 px-2">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Submitted
+                </Badge>
+              ) : (
+                <Badge className="bg-amber-500/20 text-amber-300 border-amber-400/30 text-[10px] font-bold gap-1 py-0.5 px-2">
+                  <Clock className="w-3 h-3" />
+                  Pending
+                </Badge>
+              )}
+            </div>
 
-              {/* Big Subject & Timings */}
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
-                <div>
-                  <h2 className="font-headline font-black text-3xl sm:text-4xl text-white tracking-tight">
-                    {primaryDuty.subjectName}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-indigo-200 mt-1 font-medium">
-                    {primaryDuty.examName} • {primaryDuty.formattedDate}
-                  </p>
-                </div>
+            <div>
+              <h2 className="font-headline font-black text-xl text-white leading-tight">
+                {primaryDuty.subjectName}
+              </h2>
+              <p className="text-[11px] text-indigo-200 mt-0.5">
+                {primaryDuty.examName} &bull; {primaryDuty.formattedDate}
+              </p>
+            </div>
 
-                <Button
-                  onClick={handleOpenActiveAttendance}
-                  className="bg-white hover:bg-slate-100 text-[#1E2A5E] font-bold text-xs sm:text-sm h-11 px-5 rounded-xl shadow-md transition-all shrink-0 gap-2"
-                >
-                  <DoorOpen className="w-4 h-4 text-[#1E2A5E]" />
-                  <span>{primaryDuty.attendanceSubmitted ? 'View Room Attendance' : 'Take Attendance Now'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-[11px]">
+              <div>
+                <span className="text-[9.5px] uppercase text-indigo-200/80 font-bold block">Room</span>
+                <span className="font-black text-white flex items-center gap-1 mt-0.5">
+                  <DoorOpen className="w-3 h-3 text-indigo-300 shrink-0" />
+                  {primaryDuty.roomNo}
+                </span>
               </div>
-
-              {/* 4 Prominent Stat Metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 pt-4 border-t border-white/10">
-                <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[10px] uppercase font-bold text-indigo-200 tracking-wider">
-                    Session &amp; Time
-                  </div>
-                  <div className="font-bold text-sm sm:text-base text-white mt-0.5 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                    <span>
-                      {primaryDuty.sessionCode ? `${primaryDuty.sessionCode} • ` : ''}
-                      {primaryDuty.sessionTime}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[10px] uppercase font-bold text-indigo-200 tracking-wider">
-                    Assigned Room
-                  </div>
-                  <div className="font-black text-base sm:text-lg text-white mt-0.5 flex items-center gap-1.5">
-                    <DoorOpen className="w-4 h-4 text-indigo-300 shrink-0" />
-                    <span>Room {primaryDuty.roomNo}</span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[10px] uppercase font-bold text-indigo-200 tracking-wider">
-                    Candidates Count
-                  </div>
-                  <div className="font-black text-base sm:text-lg text-emerald-300 mt-0.5 flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-emerald-300 shrink-0" />
-                    <span>{primaryDuty.totalStudents} Students</span>
-                  </div>
-                </div>
-
-                <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[10px] uppercase font-bold text-indigo-200 tracking-wider">
-                    Invigilator
-                  </div>
-                  <div className="font-bold text-xs sm:text-sm text-white mt-0.5 truncate">
-                    {primaryDuty.invigilatorName}
-                  </div>
-                </div>
+              <div>
+                <span className="text-[9.5px] uppercase text-indigo-200/80 font-bold block">Students</span>
+                <span className="font-black text-emerald-300 flex items-center gap-1 mt-0.5">
+                  <Users className="w-3 h-3 shrink-0" />
+                  {primaryDuty.totalStudents}
+                </span>
+              </div>
+              <div>
+                <span className="text-[9.5px] uppercase text-indigo-200/80 font-bold block">Time</span>
+                <span className="font-bold text-white truncate block mt-0.5">
+                  {primaryDuty.startTime}
+                </span>
               </div>
             </div>
+
+            <Button
+              onClick={handleOpenActiveAttendance}
+              className="w-full bg-white hover:bg-slate-100 text-[#1E2A5E] font-bold text-xs h-9 rounded-md gap-1.5 cursor-pointer"
+            >
+              <span>{primaryDuty.attendanceSubmitted ? 'View Attendance' : 'Take Attendance Now'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
           </div>
-        ) : (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs text-center space-y-2">
-            <h3 className="font-headline font-bold text-slate-800 dark:text-white text-lg">No Examination Duty For Today</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {historyDuties.length > 0
-                ? `You have ${historyDuties.length} allocated examination${historyDuties.length === 1 ? '' : 's'} in Allocated Duties below.`
-                : 'No live examination duties are currently allocated to your account.'}
-            </p>
-            {historyDuties.length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setActiveTab('history')}
-                className="mt-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs h-9 px-4 rounded-xl gap-1.5"
-              >
-                <span>View Allocated Duties</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
+        )}
+
+        {/* Active Tab View */}
+        {activeTab === 'history' && (
+          <DutiesHistoryView duties={historyDuties} />
+        )}
+
+        {activeTab === 'today' && (
+          <TodayDutiesView
+            duties={todayDuties}
+            onSelectDuty={handleSelectDutyForAttendance}
+          />
+        )}
+
+        {activeTab === 'attendance' && (
+          <div>
+            {activeDuty ? (
+              <RoomAttendanceSheet
+                duty={activeDuty}
+                onBack={() => setActiveTab('history')}
+              />
+            ) : (
+              <div className="p-6 text-center bg-white dark:bg-[#141414] rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <DoorOpen className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
+                <h3 className="font-bold text-slate-800 dark:text-white text-sm">
+                  Select a duty first
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Choose any examination card from Allocated Duties to open its room attendance.
+                </p>
+                <Button
+                  onClick={() => setActiveTab('history')}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold h-9 rounded-md px-4 cursor-pointer"
+                >
+                  Open Allocated Duties
+                </Button>
+              </div>
             )}
           </div>
         )}
 
-        {/* ========================================================================= */}
-        {/* 4 PROMINENT DASHBOARD BUTTONS / NAVIGATION CARDS (Requirement 3 & 24) */}
-        {/* ========================================================================= */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {/* 1. Today's Duties */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('today')}
-            className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden ${
-              activeTab === 'today'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-600/20'
-                : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-700'
-            }`}
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2.5 ${
-              activeTab === 'today' ? 'bg-white/20 text-white' : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400'
-            }`}>
-              <CalendarDays className="w-5 h-5" />
-            </div>
-            <div className={`font-headline font-black text-sm sm:text-base leading-snug ${
-              activeTab === 'today' ? 'text-white' : 'text-slate-900 dark:text-white'
-            }`}>
-              1. Today&apos;s Duties
-            </div>
-            <div className={`text-[11px] mt-0.5 ${
-              activeTab === 'today' ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
-            }`}>
-              {todayDuties.length} session{todayDuties.length > 1 ? 's' : ''} assigned
-            </div>
-          </button>
-
-          {/* 2. Room Attendance */}
-          <button
-            type="button"
-            onClick={() => {
-              if (primaryDuty && !activeDuty) {
-                setActiveDuty(primaryDuty);
-              }
-              setActiveTab('attendance');
-            }}
-            className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden ${
-              activeTab === 'attendance'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-600/20'
-                : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-700'
-            }`}
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2.5 ${
-              activeTab === 'attendance' ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
-            }`}>
-              <UserCheck className="w-5 h-5" />
-            </div>
-            <div className={`font-headline font-black text-sm sm:text-base leading-snug ${
-              activeTab === 'attendance' ? 'text-white' : 'text-slate-900 dark:text-white'
-            }`}>
-              2. Room Attendance
-            </div>
-            <div className={`text-[11px] mt-0.5 ${
-              activeTab === 'attendance' ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
-            }`}>
-              {activeDuty ? `Room ${activeDuty.roomNo}` : 'Mark hall attendance'}
-            </div>
-          </button>
-
-          {/* 3. Allocated Duties */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden ${
-              activeTab === 'history'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-600/20'
-                : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-700'
-            }`}
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2.5 ${
-              activeTab === 'history' ? 'bg-white/20 text-white' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400'
-            }`}>
-              <History className="w-5 h-5" />
-            </div>
-            <div className={`font-headline font-black text-sm sm:text-base leading-snug ${
-              activeTab === 'history' ? 'text-white' : 'text-slate-900 dark:text-white'
-            }`}>
-              3. Allocated Duties
-            </div>
-            <div className={`text-[11px] mt-0.5 ${
-              activeTab === 'history' ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
-            }`}>
-              {historyDuties.length} examination{historyDuties.length === 1 ? '' : 's'} allotted
-            </div>
-          </button>
-
-          {/* 4. Profile */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('profile')}
-            className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden ${
-              activeTab === 'profile'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-600/20'
-                : 'bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border-slate-200 dark:border-slate-800 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-700'
-            }`}
-          >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-2.5 ${
-              activeTab === 'profile' ? 'bg-white/20 text-white' : 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400'
-            }`}>
-              <User className="w-5 h-5" />
-            </div>
-            <div className={`font-headline font-black text-sm sm:text-base leading-snug ${
-              activeTab === 'profile' ? 'text-white' : 'text-slate-900 dark:text-white'
-            }`}>
-              4. Profile
-            </div>
-            <div className={`text-[11px] mt-0.5 ${
-              activeTab === 'profile' ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
-            }`}>
-              Faculty info &amp; change PIN
-            </div>
-          </button>
-        </div>
-
-        {/* ========================================================================= */}
-        {/* ACTIVE SECTION CONTENT */}
-        {/* ========================================================================= */}
-        <div className="pt-2">
-          {activeTab === 'today' && (
-            <TodayDutiesView
-              duties={todayDuties}
-              onSelectDuty={handleSelectDutyForAttendance}
-            />
-          )}
-
-          {activeTab === 'attendance' && (
-            <div>
-              {activeDuty ? (
-                <RoomAttendanceSheet
-                  duty={activeDuty}
-                  onBack={() => setActiveTab('today')}
-                />
-              ) : (
-                <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-                  <DoorOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                  <h3 className="font-bold text-slate-800 dark:text-white text-sm">Please select a duty first</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Select an assigned duty from Today&apos;s Duties to take attendance.</p>
-                  <Button
-                    onClick={() => setActiveTab('today')}
-                    className="mt-3 bg-[#1E2A5E] hover:bg-[#151D42] text-white text-xs font-bold h-9 rounded-xl"
-                  >
-                    View Today&apos;s Duties
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'history' && (
-            <DutiesHistoryView duties={historyDuties} />
-          )}
-
-          {activeTab === 'profile' && (
-            <InvigilatorProfileView />
-          )}
-        </div>
+        {activeTab === 'profile' && <InvigilatorProfileView />}
       </main>
     </div>
   );
