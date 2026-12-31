@@ -593,24 +593,64 @@ export function saveAttendanceSubmission(
 }
 
 /**
- * Formats date into readable string e.g. "28 September 2026"
+ * Converts any pure date string (YYYY-MM-DD / DD.MM.YYYY) or ISO UTC timestamp
+ * into an exact YYYY-MM-DD calendar date in IST (Asia/Kolkata) with zero off-by-one drift.
+ */
+function toISTDateString(val: any): string {
+  if (!val) return '';
+  if (typeof val === 'string') {
+    const s = val.trim();
+    // 1. Pure date-only strings: preserve exact calendar digits (never pass through new Date())
+    const pureYMD = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (pureYMD) return `${pureYMD[1]}-${pureYMD[2]}-${pureYMD[3]}`;
+    const pureDMY = s.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
+    if (pureDMY) return `${pureDMY[3]}-${pureDMY[2]}-${pureDMY[1]}`;
+    // 2. Date prefix with midnight local time (no Z/timezone offset)
+    const localMidnight = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ]00:00(?::00(?:\.0+)?)?$/);
+    if (localMidnight) return `${localMidnight[1]}-${localMidnight[2]}-${localMidnight[3]}`;
+  }
+  // 3. Full ISO timestamp with Z/offset (e.g. "2027-01-01T18:30:00.000Z" -> IST "2027-01-02")
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(d);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && day) return `${y}-${m}-${day}`;
+  } catch (_) {}
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Formats pure YYYY-MM-DD (or IST timestamp) strictly using UTC calendar math
+ * so the displayed date/weekday NEVER shifts backward by one day.
  */
 function formatDutyDate(dateStr: string): { formatted: string; day: string } {
-  if (!dateStr) return { formatted: '28 September 2026', day: 'Monday' };
+  if (!dateStr) return { formatted: 'Date TBA', day: '' };
+  const iso = toISTDateString(dateStr);
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return { formatted: dateStr, day: '' };
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const dayNum = Number(m[3]);
   try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) {
-      return { formatted: dateStr, day: '' };
-    }
-    const day = d.toLocaleDateString('en-US', { weekday: 'long' });
-    const formatted = d.toLocaleDateString('en-GB', {
+    const utcDate = new Date(Date.UTC(y, mo - 1, dayNum));
+    const day = utcDate.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    const formatted = utcDate.toLocaleDateString('en-GB', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      timeZone: 'UTC',
     });
     return { formatted, day };
   } catch (_) {
-    return { formatted: dateStr, day: '' };
+    return { formatted: `${m[3]}.${m[2]}.${m[1]}`, day: '' };
   }
 }
 
@@ -687,32 +727,8 @@ export function getInvigilatorDuties(
     } catch (_) {}
   }
 
-  // Helper to format any Date / ISO / DD.MM.YYYY value strictly to YYYY-MM-DD in IST (Asia/Kolkata)
-  const toLocalYYYYMMDD = (val: any): string => {
-    if (!val) return '';
-    if (typeof val === 'string') {
-      const s = val.trim();
-      const ymd = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-      if (ymd) return `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
-      const dmy = s.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
-      if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
-    }
-    const d = new Date(val);
-    if (isNaN(d.getTime())) return '';
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).formatToParts(d);
-      const y = parts.find((p) => p.type === 'year')?.value;
-      const m = parts.find((p) => p.type === 'month')?.value;
-      const day = parts.find((p) => p.type === 'day')?.value;
-      if (y && m && day) return `${y}-${m}-${day}`;
-    } catch (_) {}
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
+  // Use strict IST YYYY-MM-DD helper (never shifts "2027-01-01T18:30:00.000Z" to "2027-01-01")
+  const toLocalYYYYMMDD = toISTDateString;
 
   const parseStartMins = (timeStr?: string): number => {
     if (!timeStr) return 0;
@@ -727,14 +743,17 @@ export function getInvigilatorDuties(
   };
 
   // Helper to count students & extract combinations/subjects in room
-  const getRoomSeatingMeta = (roomNo: string, examId?: string, dateStr?: string): { count: number; combinations: string[] } => {
+  // Strictly matches examId OR (exact IST YYYY-MM-DD date + session start time) so counts never mix across dates/sessions
+  const getRoomSeatingMeta = (
+    roomNo: string,
+    examId?: string,
+    dateStr?: string,
+    startTime?: string
+  ): { count: number; combinations: string[] } => {
     const cleanTargetRoom = String(roomNo).trim().toLowerCase();
-    for (const alloc of seatingAllocations) {
-      const allocDate = toLocalYYYYMMDD(alloc.examination?.date);
-      const matchesExam = examId && alloc.examination?.examId && alloc.examination.examId === examId;
-      const matchesDate = dateStr && allocDate && allocDate === dateStr;
-      if (examId && alloc.examination?.examId && !matchesExam && !matchesDate) continue;
+    const targetStartMins = parseStartMins(startTime);
 
+    const readRoomFromAlloc = (alloc: SeatingAllocationRecord) => {
       for (const room of alloc.roomPlans || []) {
         if (String(room.roomNo).trim().toLowerCase() === cleanTargetRoom) {
           let count = 0;
@@ -751,7 +770,33 @@ export function getInvigilatorDuties(
           if (count > 0) return { count, combinations: Array.from(combs) };
         }
       }
+      return null;
+    };
+
+    // Pass 1: exact examId match
+    if (examId) {
+      for (const alloc of seatingAllocations) {
+        if (alloc.examination?.examId === examId || alloc.id === examId) {
+          const hit = readRoomFromAlloc(alloc);
+          if (hit) return hit;
+        }
+      }
     }
+
+    // Pass 2: exact IST YYYY-MM-DD date + matching start time (if both present)
+    if (dateStr) {
+      for (const alloc of seatingAllocations) {
+        const allocDate = toLocalYYYYMMDD(alloc.examination?.date);
+        if (!allocDate || allocDate !== dateStr) continue;
+        const allocStartMins = parseStartMins(alloc.examination?.startTime);
+        if (targetStartMins > 0 && allocStartMins > 0 && targetStartMins !== allocStartMins) {
+          continue;
+        }
+        const hit = readRoomFromAlloc(alloc);
+        if (hit) return hit;
+      }
+    }
+
     return { count: 0, combinations: [] };
   };
 
@@ -853,7 +898,7 @@ export function getInvigilatorDuties(
     const isPast = Boolean(dateStr && dateStr < todayStr);
 
     const seatingMeta = roomNo && roomNo !== 'TBA'
-      ? getRoomSeatingMeta(roomNo, examId, dateStr)
+      ? getRoomSeatingMeta(roomNo, examId, dateStr, startTime)
       : { count: 0, combinations: [] };
 
     const externalDetails: Record<string, string> = {};

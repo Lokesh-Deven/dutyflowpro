@@ -151,16 +151,19 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
         if (res.invigilator) {
           const nextGender = res.invigilator.gender ?? cur.gender ?? null;
           const nextName = res.invigilator.name || cur.name;
+          const nextDesignation = res.invigilator.designation || cur.designation;
           const nextInstName = res.institutionName || cur.institutionName;
           if (
             nextGender !== (cur.gender ?? null) ||
             nextName !== cur.name ||
+            nextDesignation !== cur.designation ||
             nextInstName !== cur.institutionName
           ) {
             const updatedSession: InvigilatorSession = {
               ...cur,
               name: nextName,
               gender: nextGender,
+              designation: nextDesignation,
               institutionName: nextInstName,
             };
             sessionRef.current = updatedSession;

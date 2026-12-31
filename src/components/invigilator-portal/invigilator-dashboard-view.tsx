@@ -22,7 +22,7 @@ import {
   ArrowRight,
   RefreshCw,
 } from 'lucide-react';
-import { cn, formatSalutationName } from '@/lib/utils';
+import { cn, getInvigilatorInitial } from '@/lib/utils';
 
 export function InvigilatorDashboardView() {
   const {
@@ -47,12 +47,7 @@ export function InvigilatorDashboardView() {
     }
   };
 
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good Morning';
-    if (hour < 17) return 'Good Afternoon';
-    return 'Good Evening';
-  }, []);
+  const invigilatorInitial = getInvigilatorInitial(session?.name || 'Invigilator');
 
   const primaryDuty = useMemo(() => {
     if (todayDuties.length === 0) return null;
@@ -139,23 +134,34 @@ export function InvigilatorDashboardView() {
 
       {/* Main Mobile Content */}
       <main className="flex-1 w-full px-3 py-2.5 space-y-3 overflow-x-hidden">
-        {/* Compact Greeting & Sync Row */}
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="min-w-0">
-            <h1 className="font-headline font-black text-base text-slate-900 dark:text-white tracking-tight truncate">
-              {greeting} {formatSalutationName(session?.name || 'Invigilator', session?.gender)}
-            </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-              Live examination duties synced from DutyFlow
-            </p>
+        {/* Compact Invigilator Profile Row (Monogram Avatar + Name/Designation + Sync) */}
+        <div className="flex items-center justify-between gap-2.5 bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 shadow-2xs transition-colors duration-200">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* Circular Monogram Avatar (exact first-name initial, >=50% circle size, strictly centered) */}
+            <div
+              className="w-12 h-12 rounded-full bg-gradient-to-br from-[#1E2A5E] to-[#3730A3] text-white font-headline font-bold text-[26px] leading-none flex items-center justify-center shrink-0 shadow-sm ring-2 ring-indigo-500/20 select-none"
+              aria-hidden="true"
+            >
+              {invigilatorInitial}
+            </div>
+
+            <div className="min-w-0">
+              <h1 className="font-headline font-black text-sm text-slate-900 dark:text-white tracking-tight leading-tight truncate">
+                {session?.name || 'Invigilator'}
+              </h1>
+              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mt-0.5 leading-snug truncate">
+                {session?.designation || 'Faculty Invigilator'}
+              </p>
+            </div>
           </div>
+
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={handleManualRefresh}
             disabled={isRefreshing}
-            className="h-8 px-2.5 rounded-md border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-bold text-[11px] gap-1 shrink-0 cursor-pointer"
+            className="h-8 px-2.5 rounded-md border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-[11px] gap-1 shrink-0 cursor-pointer"
           >
             <RefreshCw className={cn('w-3 h-3', isRefreshing && 'animate-spin')} />
             <span>Sync</span>
