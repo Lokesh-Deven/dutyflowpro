@@ -79,7 +79,9 @@ export function MyExaminationView() {
     publishedHallTicket,
     seatingRooms,
     isLoading,
+    isSyncing,
     refreshExaminations,
+    loadFullHallTicketData,
   } = useStudentPortal();
 
   const isHallTicketView = searchParams?.get('view') === 'hall-ticket';
@@ -166,13 +168,14 @@ export function MyExaminationView() {
     setIsHallTicketViewerOpen(true);
     setIsGeneratingHallTicket(true);
     try {
+      const fullTicket = (await loadFullHallTicketData()) || publishedHallTicket;
       const doc = await generateFullPageIndividualHallTicketPdf(
         {
           institutionName: session.institutionName || 'Examination Center',
-          examName: publishedHallTicket.examName || 'Examination',
-          timetable: publishedHallTicket.timetable || null,
-          allocations: publishedHallTicket.allocations || [],
-          signatory: publishedHallTicket.signatory || undefined,
+          examName: fullTicket?.examName || 'Examination',
+          timetable: fullTicket?.timetable || null,
+          allocations: fullTicket?.allocations || [],
+          signatory: fullTicket?.signatory || undefined,
         },
         mergedProfile
       );
@@ -204,13 +207,14 @@ export function MyExaminationView() {
     if (!mergedProfile || !session) return;
     setIsGeneratingHallTicket(true);
     try {
+      const fullTicket = (await loadFullHallTicketData()) || publishedHallTicket;
       await downloadIndividualFullPageHallTicketPdf(
         {
           institutionName: session.institutionName || 'Examination Center',
-          examName: publishedHallTicket.examName || 'Examination',
-          timetable: publishedHallTicket.timetable || null,
-          allocations: publishedHallTicket.allocations || [],
-          signatory: publishedHallTicket.signatory || undefined,
+          examName: fullTicket?.examName || 'Examination',
+          timetable: fullTicket?.timetable || null,
+          allocations: fullTicket?.allocations || [],
+          signatory: fullTicket?.signatory || undefined,
         },
         mergedProfile
       );
@@ -364,7 +368,35 @@ export function MyExaminationView() {
       {/* ================================================================= */}
       {!isHallTicketView && (
         <>
-          {upcomingExaminations.length > 0 ? (
+          {isSyncing && upcomingExaminations.length === 0 ? (
+            <section className="space-y-2.5 animate-pulse" aria-label="Loading upcoming examinations">
+              <div className="flex items-center justify-between px-0.5">
+                <div className="space-y-1.5">
+                  <div className="h-3.5 w-36 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-2.5 w-24 rounded bg-slate-200/80 dark:bg-slate-800/80" />
+                </div>
+                <div className="h-5 w-20 rounded-full bg-slate-200 dark:bg-slate-800" />
+              </div>
+              <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
+                <div className="h-4 w-16 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-5 w-48 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-between">
+                  <div className="h-3.5 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-3.5 w-24 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                  <div className="h-3 w-16 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-7 w-14 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+                <div className="rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+                  <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-7 w-12 rounded bg-slate-200 dark:bg-slate-800" />
+                </div>
+              </div>
+            </section>
+          ) : upcomingExaminations.length > 0 ? (
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <div className="min-w-0">

@@ -228,6 +228,7 @@ export async function GET(req: NextRequest) {
     const institutionIdParam =
       rawInstId === 'guest-session' || rawInstId === 'guest' ? '' : rawInstId;
     const registerNumber = (searchParams.get('registerNumber') || '').trim().toUpperCase();
+    const isDashboardMode = (searchParams.get('mode') || '').trim().toLowerCase() === 'dashboard';
 
     if (!institutionCode && !institutionIdParam) {
       return NextResponse.json(
@@ -245,26 +246,98 @@ export async function GET(req: NextRequest) {
     let allocations: SeatingAllocationRecord[] = [];
     let hallTicketRoomSync: Record<string, SyncedHallTicketSessionRecord> = {};
 
-    // Step 1: Attempt fast RPC sync using service-role DB client
-    const db = getServerDb();
-    try {
-      const { data: rpcData, error: rpcErr } = await db.rpc('get_student_portal_sync_data', {
+    const db = getServerDb(req);
+    const isUUIDParam = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionIdParam);
+
+    // Build parallel initial queries so there is NO sequential waterfall
+    const rpcPromise = db
+      .rpc('get_student_portal_sync_data', {
         p_institution_code: institutionCode || '',
         p_institution_id: institutionIdParam || null,
-      });
+      })
+      .then(
+        (r) => r,
+        () => ({ data: null, error: true })
+      );
 
-      if (!rpcErr && rpcData && rpcData.success) {
-        institutionId = rpcData.institutionId;
-        resolvedCode = rpcData.institutionCode;
-        institutionName = rpcData.institutionName;
-        calendarSchedules = rpcData.calendar || [];
-        workspace = rpcData.workspace;
-        allocations = rpcData.allocations || [];
-      }
-    } catch (_) {}
+    // Minimal column projection on saved_allotments (avoids fetching unused large columns)
+    const allotmentsPromise = isUUIDParam
+      ? db
+          .from('saved_allotments')
+          .select('id, status, name, assignments')
+          .eq('user_id', institutionIdParam)
+          .order('created_at', { ascending: false })
+          .then(
+            (r) => r,
+            () => ({ data: null, error: true })
+          )
+      : Promise.resolve({ data: null, error: null });
 
-    // Step 2: Load published seating allocations & workspace from shared server store
-    // This guarantees immediate access across computers, tablets, and mobile phones!
+    const profilePromise = isUUIDParam
+      ? db
+          .from('profiles')
+          .select('institution_name, institution_code')
+          .eq('id', institutionIdParam)
+          .maybeSingle()
+          .then(
+            (r) => r,
+            () => ({ data: null, error: true })
+          )
+      : Promise.resolve({ data: null, error: null });
+
+    // Defer published_timetables query in dashboard mode (loaded on demand on Timetable/Hall Ticket tabs)
+    const timetablesPromise =
+      !isDashboardMode && (institutionIdParam || resolvedCode)
+        ? (() => {
+            let q = db
+              .from('published_timetables')
+              .select('id, institution_id, institution_code, institution_name, examination_name, timetable_data, published_at, updated_at')
+              .order('published_at', { ascending: false });
+            const orParts: string[] = [];
+            if (institutionIdParam) orParts.push(`institution_id.eq.${institutionIdParam}`);
+            for (const cv of buildCodeVariants(resolvedCode)) {
+              orParts.push(`institution_code.eq.${cv}`);
+            }
+            if (orParts.length === 1) {
+              if (institutionIdParam) q = q.eq('institution_id', institutionIdParam);
+              else q = q.eq('institution_code', buildCodeVariants(resolvedCode)[0]);
+            } else if (orParts.length > 1) {
+              q = q.or(orParts.join(','));
+            }
+            return q.then(
+              (r) => r,
+              () => ({ data: null, error: true })
+            );
+          })()
+        : Promise.resolve({ data: null, error: null });
+
+    const [rpcResult, allotmentsResult, profileResult, timetablesResult] = await Promise.all([
+      rpcPromise,
+      allotmentsPromise,
+      profilePromise,
+      timetablesPromise,
+    ]);
+
+    const rpcData = !rpcResult?.error ? (rpcResult as any)?.data : null;
+    if (rpcData && rpcData.success) {
+      institutionId = rpcData.institutionId;
+      resolvedCode = rpcData.institutionCode;
+      institutionName = rpcData.institutionName;
+      calendarSchedules = isDashboardMode ? [] : rpcData.calendar || [];
+      workspace = rpcData.workspace;
+      allocations = rpcData.allocations || [];
+    }
+
+    // Apply profile resolution if still generic
+    const initialProfRow = (profileResult as any)?.data;
+    if (initialProfRow?.institution_name && (!institutionName || institutionName === 'Institution' || institutionName === 'Guest Profile')) {
+      institutionName = initialProfRow.institution_name;
+    }
+    if (initialProfRow?.institution_code && !resolvedCode) {
+      resolvedCode = initialProfRow.institution_code;
+    }
+
+    // Apply shared server published store (fast synchronous memory/file read)
     const serverPublished = getPublishedDataServer(resolvedCode, institutionId);
     if (serverPublished) {
       if (serverPublished.institutionName && institutionName === 'Institution') {
@@ -283,153 +356,101 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Step 3: Direct institution resolution and cloud database fallback (service role bypasses anon RLS)
+    // Batched institution resolution fallback only if still unresolved (no sequential loops)
     if (!institutionId && resolvedCode) {
       const codeVariants = buildCodeVariants(resolvedCode);
-      try {
-        for (const cv of codeVariants) {
-          const { data: regData } = await db
-            .from('institution_code_registry')
-            .select('institution_id, institution_code, institution_name')
-            .eq('institution_code', cv)
-            .maybeSingle();
+      const [regLookup, profLookup] = await Promise.all([
+        db
+          .from('institution_code_registry')
+          .select('institution_id, institution_code, institution_name')
+          .in('institution_code', codeVariants)
+          .limit(1)
+          .then((r) => r, () => ({ data: null })),
+        db
+          .from('profiles')
+          .select('id, institution_code, institution_name')
+          .in('institution_code', codeVariants)
+          .limit(1)
+          .then((r) => r, () => ({ data: null })),
+      ]);
 
-          if (regData?.institution_id) {
-            institutionId = regData.institution_id;
-            resolvedCode = regData.institution_code || cv;
-            institutionName = regData.institution_name || institutionName;
-            break;
-          }
-        }
-
-        if (!institutionId) {
-          for (const cv of codeVariants) {
-            const { data: profData } = await db
-              .from('profiles')
-              .select('id, institution_code, institution_name')
-              .eq('institution_code', cv)
-              .maybeSingle();
-
-            if (profData?.id) {
-              institutionId = profData.id;
-              resolvedCode = profData.institution_code || cv;
-              institutionName = profData.institution_name || institutionName;
-              break;
-            }
-          }
-        }
-      } catch (_) {}
-    }
-
-    // Ensure real institution name is resolved from profiles if still generic
-    if (institutionId && (!institutionName || institutionName === 'Institution' || institutionName === 'Guest Profile')) {
-      try {
-        const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
-        if (isUUID) {
-          const { data: profRow } = await db
-            .from('profiles')
-            .select('institution_name, institution_code')
-            .eq('id', institutionId)
-            .maybeSingle();
-          if (profRow?.institution_name) {
-            institutionName = profRow.institution_name;
-          }
-          if (profRow?.institution_code && !resolvedCode) {
-            resolvedCode = profRow.institution_code;
-          }
-        }
-      } catch (_) {}
-    }
-
-    if (institutionId) {
-      // 3b. Fetch workspace & allocations from saved_allotments if user_id is a UUID
-      try {
-        const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
-        if (isUUID) {
-          const db = getServerDb();
-          const { data: allotmentsData } = await db
-            .from('saved_allotments')
-            .select('*')
-            .eq('user_id', institutionId)
-            .order('created_at', { ascending: false });
-
-          if (allotmentsData && Array.isArray(allotmentsData)) {
-            for (const row of allotmentsData) {
-              if (row.id === `dutyflow_workspace_${institutionId}` && row.assignments?.workspace) {
-                // Fresh Supabase workspace takes precedence over server file cache
-                workspace = {
-                  ...(workspace || {}),
-                  ...row.assignments.workspace,
-                };
-              } else if (
-                row.id === `dutyflow_hallticket_room_sync_${institutionId}` ||
-                row.assignments?._record_type === 'HallTicketRoomSync'
-              ) {
-                if (row.assignments?.sessions && typeof row.assignments.sessions === 'object') {
-                  hallTicketRoomSync = row.assignments.sessions;
-                }
-              } else if (
-                row.assignments?._record_type === 'SeatingAllocation' ||
-                row.assignments?.seatingAllocation ||
-                (row.id && String(row.id).startsWith('alloc-'))
-              ) {
-                const alloc = row.assignments?.seatingAllocation || row;
-                if (alloc && alloc.id) {
-                  if (row.status === 'Published' || alloc.status === 'Published' || alloc.isPublished) {
-                    alloc.status = 'Published';
-                    alloc.isPublished = true;
-                  }
-                  if (alloc.isPublished && !allocations.some((a) => a.id === alloc.id)) {
-                    allocations.push(alloc);
-                  }
-                }
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Database allotments lookup skipped:', err);
+      const regData = Array.isArray(regLookup?.data) ? regLookup.data[0] : null;
+      const profData = Array.isArray(profLookup?.data) ? profLookup.data[0] : null;
+      if (regData?.institution_id) {
+        institutionId = regData.institution_id;
+        resolvedCode = regData.institution_code || resolvedCode;
+        institutionName = regData.institution_name || institutionName;
+      } else if (profData?.id) {
+        institutionId = profData.id;
+        resolvedCode = profData.institution_code || resolvedCode;
+        institutionName = profData.institution_name || institutionName;
       }
     }
 
-    // Step 2.5: Always fetch published examination timetables for this institution
-    if (institutionId || resolvedCode) {
-      try {
-        const db = getServerDb();
-        let query = db
-          .from('published_timetables')
-          .select('*')
-          .order('published_at', { ascending: false });
+    // Merge saved_allotments rows (fetch now only if institutionId wasn't a UUID in the initial parallel batch)
+    let allotmentsData: any[] | null = Array.isArray((allotmentsResult as any)?.data)
+      ? (allotmentsResult as any).data
+      : null;
 
-        const orParts: string[] = [];
-        if (institutionId) orParts.push(`institution_id.eq.${institutionId}`);
-        for (const cv of buildCodeVariants(resolvedCode)) {
-          orParts.push(`institution_code.eq.${cv}`);
-        }
-        if (orParts.length === 1) {
-          if (institutionId) query = query.eq('institution_id', institutionId);
-          else query = query.eq('institution_code', buildCodeVariants(resolvedCode)[0]);
-        } else if (orParts.length > 1) {
-          query = query.or(orParts.join(','));
-        }
-
-        const { data: ptData } = await query;
-        if (ptData && Array.isArray(ptData)) {
-          publishedTimetables = ptData.map((row: any) => ({
-            id: row.id,
-            institutionId: row.institution_id,
-            institutionCode: row.institution_code,
-            institutionName: row.institution_name,
-            examinationName: row.examination_name,
-            timetable: row.timetable_data,
-            isActive: row.timetable_data?.isActive !== false,
-            publishedAt: row.published_at,
-            updatedAt: row.updated_at,
-          }));
-        }
-      } catch (err) {
-        console.warn('Could not query published_timetables in sync route:', err);
+    if (!allotmentsData && institutionId && !isUUIDParam) {
+      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(institutionId);
+      if (isUUID) {
+        const { data } = await db
+          .from('saved_allotments')
+          .select('id, status, name, assignments')
+          .eq('user_id', institutionId)
+          .order('created_at', { ascending: false });
+        if (Array.isArray(data)) allotmentsData = data;
       }
+    }
+
+    if (allotmentsData && Array.isArray(allotmentsData)) {
+      for (const row of allotmentsData) {
+        if (row.id === `dutyflow_workspace_${institutionId}` && row.assignments?.workspace) {
+          workspace = {
+            ...(workspace || {}),
+            ...row.assignments.workspace,
+          };
+        } else if (
+          row.id === `dutyflow_hallticket_room_sync_${institutionId}` ||
+          row.assignments?._record_type === 'HallTicketRoomSync'
+        ) {
+          if (row.assignments?.sessions && typeof row.assignments.sessions === 'object') {
+            hallTicketRoomSync = row.assignments.sessions;
+          }
+        } else if (
+          row.assignments?._record_type === 'SeatingAllocation' ||
+          row.assignments?.seatingAllocation ||
+          (row.id && String(row.id).startsWith('alloc-'))
+        ) {
+          const alloc = row.assignments?.seatingAllocation || row;
+          if (alloc && alloc.id) {
+            if (row.status === 'Published' || alloc.status === 'Published' || alloc.isPublished) {
+              alloc.status = 'Published';
+              alloc.isPublished = true;
+            }
+            if (alloc.isPublished && !allocations.some((a) => a.id === alloc.id)) {
+              allocations.push(alloc);
+            }
+          }
+        }
+      }
+    }
+
+    // Apply published timetables (only fetched when !isDashboardMode)
+    const ptData = (timetablesResult as any)?.data;
+    if (!isDashboardMode && Array.isArray(ptData)) {
+      publishedTimetables = ptData.map((row: any) => ({
+        id: row.id,
+        institutionId: row.institution_id,
+        institutionCode: row.institution_code,
+        institutionName: row.institution_name,
+        examinationName: row.examination_name,
+        timetable: row.timetable_data,
+        isActive: row.timetable_data?.isActive !== false,
+        publishedAt: row.published_at,
+        updatedAt: row.updated_at,
+      }));
     }
 
     // Step 3: Student-specific resolution
@@ -645,9 +666,10 @@ export async function GET(req: NextRequest) {
               activeTimetableRecord?.examinationName ||
               'Examination',
             publishedAt: mergedMasterProfile.hallTicketPublishedAt || null,
-            timetable: activeTimetableRecord?.timetable || null,
+            timetable: isDashboardMode ? null : activeTimetableRecord?.timetable || null,
             signatory: (workspace as any)?.signatory || null,
-            allocations,
+            allocations: isDashboardMode ? [] : allocations,
+            hasFullData: !isDashboardMode,
           }
         : null;
 
@@ -672,10 +694,10 @@ export async function GET(req: NextRequest) {
             }
           : null,
         examinations: studentExaminations,
-        calendarSchedules,
-        publishedTimetables,
+        calendarSchedules: isDashboardMode ? [] : calendarSchedules,
+        publishedTimetables: isDashboardMode ? [] : publishedTimetables,
         publishedHallTicket,
-        hallTicketRoomSync,
+        hallTicketRoomSync: isDashboardMode ? {} : hallTicketRoomSync,
         seatingRooms: (() => {
           const roomMap = new Map<string, { roomNo: string; leftBenches: number; middleBenches: number; rightBenches: number; totalBenches: number }>();
           const normRoomKey = (val: any) => String(val || '').trim().replace(/^room\s+/i, '').toLowerCase();

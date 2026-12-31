@@ -44,6 +44,7 @@ interface StudentPortalContextType {
   isPinModalOpen: boolean;
   setIsPinModalOpen: (open: boolean) => void;
   refreshExaminations: () => Promise<void>;
+  loadFullHallTicketData: () => Promise<any | null>;
   login: (institutionCode: string, registerNumber: string, pin: string) => Promise<StudentAuthResult>;
   logout: () => void;
   changePin: (currentPin: string, newPin: string) => Promise<{ success: boolean; error?: string }>;
@@ -382,8 +383,20 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
       if (res.success && res.session) {
         sessionRef.current = res.session;
         setSessionState(res.session);
-        // Launch fresh cloud sync strictly scoped to the newly logged-in student
-        syncWithCloud(res.session);
+
+        // Immediately hydrate dashboard state from the login response (zero extra fetch waterfall!)
+        if (res.syncData?.success) {
+          setPublishedHallTicket(res.syncData.publishedHallTicket || null);
+          if (Array.isArray(res.syncData.seatingRooms)) {
+            setSeatingRooms(res.syncData.seatingRooms);
+          }
+          if (Array.isArray(res.syncData.examinations)) {
+            setExaminations(res.syncData.examinations);
+          }
+          setLastSyncedAt(new Date().toISOString());
+        } else {
+          syncWithCloud(res.session);
+        }
       }
       return res;
     } finally {
@@ -426,6 +439,27 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
     }
   }, [session, syncWithCloud]);
 
+  const loadFullHallTicketData = useCallback(async () => {
+    const cur = sessionRef.current;
+    if (!cur?.registerNumber || !cur?.institutionCode) return null;
+    if (publishedHallTicket?.hasFullData === true && Array.isArray(publishedHallTicket?.allocations)) {
+      return publishedHallTicket;
+    }
+    const res = await syncStudentPortalFromCloud(
+      cur.institutionCode,
+      cur.institutionId,
+      cur.registerNumber.trim().toUpperCase(),
+      undefined,
+      'full'
+    );
+    if (res.success && res.publishedHallTicket) {
+      setPublishedHallTicket(res.publishedHallTicket);
+      if (Array.isArray(res.seatingRooms)) setSeatingRooms(res.seatingRooms);
+      return res.publishedHallTicket;
+    }
+    return publishedHallTicket || null;
+  }, [publishedHallTicket]);
+
   return (
     <StudentPortalContext.Provider
       value={{
@@ -442,6 +476,7 @@ export function StudentPortalProvider({ children }: { children: ReactNode }) {
         isPinModalOpen,
         setIsPinModalOpen,
         refreshExaminations,
+        loadFullHallTicketData,
         login,
         logout,
         changePin,

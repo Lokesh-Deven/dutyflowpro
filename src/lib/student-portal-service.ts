@@ -309,7 +309,8 @@ export async function syncStudentPortalFromCloud(
   institutionCode: string,
   institutionId?: string,
   registerNumber?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  mode: 'dashboard' | 'full' = 'dashboard'
 ): Promise<{
   success: boolean;
   student?: StudentRecord | null;
@@ -344,6 +345,7 @@ export async function syncStudentPortalFromCloud(
       institutionCode: (institutionCode || '').trim(),
       institutionId: (institutionId || '').trim(),
       registerNumber: (registerNumber || '').trim(),
+      mode,
       _t: String(Date.now()),
     });
 
@@ -436,10 +438,12 @@ export async function authenticateStudent(
     const apiJson = await apiRes.json().catch(() => null);
     if (apiJson) {
       if (apiRes.ok && apiJson.success && apiJson.session) {
-        setStudentSession(apiJson.session);
+        // silent=true avoids triggering a duplicate background sync immediately after login
+        setStudentSession(apiJson.session, true);
         return {
           success: true,
           session: apiJson.session,
+          syncData: apiJson.syncData,
           isFirstTime: Boolean(apiJson.isFirstTime),
         };
       }

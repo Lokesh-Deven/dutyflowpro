@@ -58,6 +58,7 @@ export interface StudentPinRecord {
 export interface StudentAuthResult {
   success: boolean;
   session?: StudentSession;
+  syncData?: any;
   error?: string;
   isFirstTime?: boolean;
 }
