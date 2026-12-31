@@ -1,4 +1,7 @@
 import sgMail from '@sendgrid/mail';
+import { formatSalutationName } from '@/lib/utils';
+
+export { formatSalutationName };
 
 export interface DutyEmailItem {
   to: string;
@@ -28,44 +31,6 @@ export interface SendEmailSummary {
   failed: number;
   results: SendEmailResultItem[];
   error?: string;
-}
-
-/**
- * Normalizes a gender string into 'M' | 'F' | null.
- */
-function normalizeGender(gender?: string | null): 'M' | 'F' | null {
-  const g = (gender || '').trim().toUpperCase();
-  if (g === 'M' || g === 'MALE') return 'M';
-  if (g === 'F' || g === 'FEMALE') return 'F';
-  return null;
-}
-
-/**
- * Format invigilator name with smart Mr. / Ms. salutation based on gender:
- * - Male ('M'): "Mr. [Name]"
- * - Female ('F'): "Ms. [Name]"
- * - Title Exception Rule: Names starting with Dr., Dr, Doctor, Prof., Prof, or Professor
- *   (case-insensitive) are returned as-is without prepending Mr. or Ms.
- * - Unspecified gender: falls back cleanly to "[Name]".
- */
-export function formatSalutationName(rawName: string, gender?: string | null): string {
-  const trimmed = (rawName || '').trim();
-  if (!trimmed) return 'Invigilator';
-
-  // Preserve academic titles (Dr., Dr, Doctor, Prof., Prof, Professor) as-is
-  const academicTitleRegex = /^(?:(?:dr|prof)\.|(?:dr|doctor|prof|professor)(?:\s+|$))/i;
-  if (academicTitleRegex.test(trimmed)) {
-    return trimmed;
-  }
-
-  const normGender = normalizeGender(gender);
-  if (!normGender) {
-    return trimmed;
-  }
-
-  // Strip any existing Mr./Ms./Mrs. prefix so we never double-prefix
-  const withoutHonorific = trimmed.replace(/^(?:mrs|mr|ms)(?:\.|\s+)\s*/i, '').trim() || trimmed;
-  return normGender === 'M' ? `Mr. ${withoutHonorific}` : `Ms. ${withoutHonorific}`;
 }
 
 /**

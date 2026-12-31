@@ -7,6 +7,7 @@ export type AttendanceStatus = 'Present' | 'Absent' | 'Not Marked';
 export interface InvigilatorSession {
   invigilatorId: string;
   name: string;
+  gender?: 'M' | 'F' | 'Male' | 'Female' | string | null;
   email: string;
   mobile: string;
   designation?: string;

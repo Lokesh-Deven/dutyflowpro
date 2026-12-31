@@ -22,7 +22,7 @@ import {
   ArrowRight,
   RefreshCw,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, formatSalutationName } from '@/lib/utils';
 
 export function InvigilatorDashboardView() {
   const {
@@ -143,7 +143,7 @@ export function InvigilatorDashboardView() {
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <h1 className="font-headline font-black text-base text-slate-900 dark:text-white tracking-tight truncate">
-              {greeting}, {session?.name || 'Invigilator'}
+              {greeting} {formatSalutationName(session?.name || 'Invigilator', session?.gender)}
             </h1>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
               Live examination duties synced from DutyFlow

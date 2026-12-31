@@ -342,6 +342,7 @@ export async function authenticateInvigilator(
   const session: InvigilatorSession = {
     invigilatorId: invigilator.id,
     name: invigilator.name,
+    gender: (invigilator as any).gender || null,
     email: invigilator.email || `${cleanId}@dutyflow.in`,
     mobile: invigilator.mobile || cleanId,
     designation: invigilator.designation || 'Faculty Invigilator',
@@ -686,14 +687,30 @@ export function getInvigilatorDuties(
     } catch (_) {}
   }
 
-  // Helper to format Date to local YYYY-MM-DD without UTC timezone shift
+  // Helper to format any Date / ISO / DD.MM.YYYY value strictly to YYYY-MM-DD in IST (Asia/Kolkata)
   const toLocalYYYYMMDD = (val: any): string => {
     if (!val) return '';
-    if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim())) {
-      return val.trim();
+    if (typeof val === 'string') {
+      const s = val.trim();
+      const ymd = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (ymd) return `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+      const dmy = s.match(/^(\d{2})[./-](\d{2})[./-](\d{4})$/);
+      if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
     }
     const d = new Date(val);
     if (isNaN(d.getTime())) return '';
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(d);
+      const y = parts.find((p) => p.type === 'year')?.value;
+      const m = parts.find((p) => p.type === 'month')?.value;
+      const day = parts.find((p) => p.type === 'day')?.value;
+      if (y && m && day) return `${y}-${m}-${day}`;
+    } catch (_) {}
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   };
 
@@ -738,16 +755,151 @@ export function getInvigilatorDuties(
     return { count: 0, combinations: [] };
   };
 
-  // 2. Scan saved allotments for this invigilator's room allocations
-  const now = new Date();
-  const todayStr = toLocalYYYYMMDD(now);
+  // 2. Scan saved allotments for 100% 1:1 duty sync (invigilatorDuties + relieverDuties + allotment.assignments)
+  const todayStr = toLocalYYYYMMDD(new Date());
+  const seenDutyKeys = new Set<string>();
+
+  const normalizePhone10 = (v?: string | null) => {
+    const digits = String(v || '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+  };
+  const normalizeEmail = (v?: string | null) => String(v || '').trim().toLowerCase();
+  const normalizePlainName = (v?: string | null) => {
+    let s = String(v || '').trim().toLowerCase();
+    const titleRegex = /^(prof(?:essor)?|dr|doctor|mrs|mr|ms|miss|shri|smt|sri|er|rev|adv)(?:\.|\s+)\s*/i;
+    let prev = '';
+    while (s !== prev) {
+      prev = s;
+      s = s.replace(titleRegex, '').trim();
+    }
+    return s.replace(/\s+/g, ' ');
+  };
+
+  const targetPhone10 = normalizePhone10(activeSession?.mobile);
+  const targetEmailNorm = normalizeEmail(activeSession?.email);
+  const targetPlainName = normalizePlainName(cleanInvName);
+
+  const isTargetInvigilator = (candidate: {
+    id?: string | null;
+    name?: string | null;
+    email?: string | null;
+    mobile?: string | null;
+  }, rosterList?: any[]): boolean => {
+    const candId = String(candidate.id || '').trim().toLowerCase();
+    if (candId && targetId && candId === targetId) return true;
+
+    const rosterMatch = (rosterList || []).find(
+      (i) => i?.id && candId && String(i.id).trim().toLowerCase() === candId
+    );
+    const candPhone10 = normalizePhone10(candidate.mobile || rosterMatch?.mobile);
+    const candEmailNorm = normalizeEmail(candidate.email || rosterMatch?.email);
+    const candPlainName = normalizePlainName(candidate.name || rosterMatch?.name);
+
+    if (targetPhone10 && candPhone10 && candPhone10 === targetPhone10 && targetPhone10 !== '9000000000') {
+      return true;
+    }
+    if (targetEmailNorm && candEmailNorm && candEmailNorm === targetEmailNorm && !targetEmailNorm.includes('username@')) {
+      return true;
+    }
+    if (targetPlainName && candPlainName && candPlainName === targetPlainName) {
+      return true;
+    }
+    return false;
+  };
+
+  const pushDutyRecord = (params: {
+    allotment: SavedAllotment;
+    examId: string;
+    exam: any;
+    roomNo: string;
+    dutyRole: string;
+    sessionCode: string;
+    dutyInvName?: string;
+    relieverDisplayName?: string;
+    extraNotes?: string;
+    extraInstructions?: string;
+  }) => {
+    const {
+      allotment,
+      examId,
+      exam,
+      roomNo,
+      dutyRole,
+      sessionCode,
+      dutyInvName,
+      relieverDisplayName,
+      extraNotes,
+      extraInstructions,
+    } = params;
+
+    const dedupeKey = `${allotment.id}|${examId}|${dutyRole.toLowerCase()}|${roomNo.toLowerCase()}`;
+    if (seenDutyKeys.has(dedupeKey)) return;
+    seenDutyKeys.add(dedupeKey);
+
+    const examName = exam?.examName || allotment.name || 'College Examination';
+    const subjectName = exam?.subject || 'Subject';
+    const dateStr = toLocalYYYYMMDD(exam?.date);
+    const startTime = exam?.startTime || '09:00 AM';
+    const endTime = exam?.endTime || '12:00 PM';
+    const sessionTime = `${startTime} – ${endTime}`;
+    const sessionPeriod = getSessionPeriod(startTime);
+    const { formatted: formattedDate, day: dayOfWeek } = formatDutyDate(dateStr);
+
+    const dutyId = `duty-${allotment.id}-${examId}-${dutyRole.toLowerCase().replace(/\s+/g, '-')}-${roomNo || 'tba'}`;
+    const existingSub = subMap.get(dutyId) || subMap.get(`duty-${allotment.id}-${examId}-${roomNo}`);
+
+    const isToday = Boolean(!dateStr || dateStr === todayStr);
+    const isUpcoming = Boolean(dateStr && dateStr > todayStr);
+    const isPast = Boolean(dateStr && dateStr < todayStr);
+
+    const seatingMeta = roomNo && roomNo !== 'TBA'
+      ? getRoomSeatingMeta(roomNo, examId, dateStr)
+      : { count: 0, combinations: [] };
+
+    const externalDetails: Record<string, string> = {};
+    if (allotment.name) externalDetails['Master Allotment'] = allotment.name;
+    if (seatingMeta.combinations.length > 0) externalDetails['Subjects / Batches'] = seatingMeta.combinations.join(', ');
+    if (relieverDisplayName) externalDetails['Reliever'] = relieverDisplayName;
+    if (dutyRole) externalDetails['Role'] = dutyRole;
+
+    duties.push({
+      dutyId,
+      examinationId: examId,
+      examName,
+      subjectName,
+      date: dateStr || todayStr,
+      formattedDate,
+      dayOfWeek,
+      startTime,
+      endTime,
+      sessionTime,
+      sessionCode,
+      sessionPeriod,
+      roomNo: roomNo || 'TBA',
+      totalStudents: seatingMeta.count,
+      invigilatorId,
+      invigilatorName: dutyInvName || invigilatorName || 'Invigilator',
+      combination: seatingMeta.combinations.join(', ') || undefined,
+      dutyRole,
+      relieverName: relieverDisplayName || undefined,
+      notes: extraNotes || undefined,
+      instructions: extraInstructions || undefined,
+      externalDetails: Object.keys(externalDetails).length > 0 ? externalDetails : undefined,
+      isToday,
+      isUpcoming,
+      isPast,
+      attendanceSubmitted: Boolean(existingSub?.isLocked),
+      attendanceStatus: existingSub ? (existingSub.correctionRequested ? 'Correction Requested' : 'Submitted') : 'Pending',
+      submittedAt: existingSub?.submittedAt,
+      submissionId: existingSub?.id,
+    });
+  };
 
   for (const allotment of savedAllotments) {
-    if (!allotment.roomAllocations) continue;
-
     // Build chronological per-day session code map (S1, S2, S3...) for this allotment
     const sessionCodeByExamId: Record<string, string> = {};
-    const sortedExams = [...(allotment.examinations || [])].sort((a, b) => {
+    const examsList = Array.isArray(allotment.examinations) ? allotment.examinations : [];
+    const sortedExams = [...examsList].sort((a, b) => {
       const dA = toLocalYYYYMMDD(a.date);
       const dB = toLocalYYYYMMDD(b.date);
       if (dA !== dB) return dA.localeCompare(dB);
@@ -761,111 +913,122 @@ export function getInvigilatorDuties(
       sessionCodeByExamId[ex.id] = `S${nextNum}`;
     }
 
-    for (const [examId, sessionRoomAlloc] of Object.entries(allotment.roomAllocations)) {
-      const exam = allotment.examinations.find((e) => e.id === examId);
-      const examName = exam?.examName || allotment.name || 'College Examination';
-      const subjectName = exam?.subject || 'Subject';
-      const dateStr = toLocalYYYYMMDD(exam?.date);
-      const startTime = exam?.startTime || '09:00 AM';
-      const endTime = exam?.endTime || '12:00 PM';
-      const sessionTime = `${startTime} – ${endTime}`;
-      const sessionCode = sessionCodeByExamId[examId] || 'S1';
-      const sessionPeriod = getSessionPeriod(startTime);
-      const { formatted: formattedDate, day: dayOfWeek } = formatDutyDate(dateStr);
+    const coveredExamIds = new Set<string>();
 
-      const normalizePhone10 = (v?: string | null) => {
-        const digits = String(v || '').replace(/\D/g, '');
-        return digits.length >= 10 ? digits.slice(-10) : digits;
-      };
-      const normalizeEmail = (v?: string | null) => String(v || '').trim().toLowerCase();
-      const normalizePlainName = (v?: string | null) => {
-        let s = String(v || '').trim().toLowerCase();
-        const titleRegex = /^(prof(?:essor)?|dr|doctor|mrs|mr|ms|miss|shri|smt|sri|er|rev|adv)(?:\.|\s+)\s*/i;
-        let prev = '';
-        while (s !== prev) {
-          prev = s;
-          s = s.replace(titleRegex, '').trim();
+    // 2a. Duties from roomAllocations (BOTH invigilatorDuties AND relieverDuties)
+    if (allotment.roomAllocations && typeof allotment.roomAllocations === 'object') {
+      for (const [examId, sessionRoomAlloc] of Object.entries(allotment.roomAllocations)) {
+        const exam = examsList.find((e) => e.id === examId);
+        const sessionCode = sessionCodeByExamId[examId] || 'S1';
+
+        for (const duty of sessionRoomAlloc?.invigilatorDuties || []) {
+          if (
+            isTargetInvigilator(
+              {
+                id: duty.invigilatorId,
+                name: duty.invigilatorName,
+                email: (duty as any).email,
+                mobile: (duty as any).mobile,
+              },
+              allotment.invigilators
+            )
+          ) {
+            const roomNo = String((duty as any).roomNo ?? duty.room ?? '').trim() || 'TBA';
+            const relieverInfo = (sessionRoomAlloc?.relieverDuties || []).find((r: any) =>
+              Array.isArray(r.rooms) && r.rooms.some((rm: any) => String(rm) === roomNo)
+            );
+            coveredExamIds.add(examId);
+            pushDutyRecord({
+              allotment,
+              examId,
+              exam,
+              roomNo,
+              dutyRole: (duty as any).role || 'Room Invigilator',
+              sessionCode,
+              dutyInvName: duty.invigilatorName,
+              relieverDisplayName: (relieverInfo as any)?.relieverName || (relieverInfo as any)?.invigilatorName,
+              extraNotes: (duty as any).notes || (exam as any)?.notes || (sessionRoomAlloc as any).notes || '',
+              extraInstructions: (duty as any).instructions || (exam as any)?.instructions || '',
+            });
+          }
         }
-        return s.replace(/\s+/g, ' ');
-      };
-      const targetPhone10 = normalizePhone10(activeSession?.mobile);
-      const targetEmailNorm = normalizeEmail(activeSession?.email);
-      const targetPlainName = normalizePlainName(cleanInvName);
 
-      for (const duty of sessionRoomAlloc.invigilatorDuties || []) {
-        const matchesId = Boolean(duty.invigilatorId && targetId && duty.invigilatorId.toLowerCase() === targetId);
-        const dutyRosterMatch = (allotment.invigilators || []).find(
-          (i) => i.id && duty.invigilatorId && i.id.toLowerCase() === duty.invigilatorId.toLowerCase()
-        );
-        const dutyPhone10 = normalizePhone10((duty as any).mobile || dutyRosterMatch?.mobile);
-        const dutyEmailNorm = normalizeEmail((duty as any).email || dutyRosterMatch?.email);
-        const dutyPlainName = normalizePlainName(duty.invigilatorName);
-
-        const matchesPhone = Boolean(targetPhone10 && dutyPhone10 && dutyPhone10 === targetPhone10 && targetPhone10 !== '9000000000');
-        const matchesEmail = Boolean(targetEmailNorm && dutyEmailNorm && dutyEmailNorm === targetEmailNorm && !targetEmailNorm.includes('username@'));
-        const matchesName = Boolean(
-          (targetPlainName && dutyPlainName && (dutyPlainName === targetPlainName || dutyPlainName.includes(targetPlainName) || targetPlainName.includes(dutyPlainName))) ||
-          (cleanInvName && duty.invigilatorName && duty.invigilatorName.toLowerCase().includes(cleanInvName))
-        );
-
-        if (matchesId || matchesPhone || matchesEmail || matchesName) {
-          const roomNo = String((duty as any).roomNo ?? duty.room ?? '').trim();
-          if (!roomNo) continue;
-
-          const dutyId = `duty-${allotment.id}-${examId}-${roomNo}`;
-          const existingSub = subMap.get(dutyId);
-
-          const isToday = Boolean(!dateStr || dateStr === todayStr);
-          const isUpcoming = Boolean(dateStr && dateStr > todayStr);
-          const isPast = Boolean(dateStr && dateStr < todayStr);
-
-          const seatingMeta = getRoomSeatingMeta(roomNo, examId, dateStr);
-          const studentCount = seatingMeta.count;
-
-          const extraNotes = (duty as any).notes || (exam as any)?.notes || (sessionRoomAlloc as any).notes || '';
-          const extraInstructions = (duty as any).instructions || (exam as any)?.instructions || '';
-          const relieverInfo = (sessionRoomAlloc.relieverDuties || []).find((r: any) =>
-            Array.isArray(r.rooms) && r.rooms.some((rm: any) => String(rm) === roomNo)
-          );
-          const externalDetails: Record<string, string> = {};
-          if (allotment.name) externalDetails['Master Allotment'] = allotment.name;
-          if (seatingMeta.combinations.length > 0) externalDetails['Subjects / Batches'] = seatingMeta.combinations.join(', ');
-          const relieverDisplayName = (relieverInfo as any)?.relieverName || (relieverInfo as any)?.invigilatorName;
-          if (relieverDisplayName) externalDetails['Reliever'] = relieverDisplayName;
-          if ((duty as any).role) externalDetails['Role'] = String((duty as any).role);
-
-          duties.push({
-            dutyId,
-            examinationId: examId,
-            examName,
-            subjectName,
-            date: dateStr || todayStr,
-            formattedDate,
-            dayOfWeek,
-            startTime,
-            endTime,
-            sessionTime,
-            sessionCode,
-            sessionPeriod,
-            roomNo,
-            totalStudents: studentCount,
-            invigilatorId,
-            invigilatorName: duty.invigilatorName || invigilatorName || 'Invigilator',
-            combination: seatingMeta.combinations.join(', ') || undefined,
-            dutyRole: (duty as any).role || 'Room Invigilator',
-            relieverName: relieverDisplayName || undefined,
-            notes: extraNotes || undefined,
-            instructions: extraInstructions || undefined,
-            externalDetails: Object.keys(externalDetails).length > 0 ? externalDetails : undefined,
-            isToday,
-            isUpcoming,
-            isPast,
-            attendanceSubmitted: Boolean(existingSub?.isLocked),
-            attendanceStatus: existingSub ? (existingSub.correctionRequested ? 'Correction Requested' : 'Submitted') : 'Pending',
-            submittedAt: existingSub?.submittedAt,
-            submissionId: existingSub?.id,
-          });
+        for (const rel of sessionRoomAlloc?.relieverDuties || []) {
+          const relName = (rel as any).relieverName || (rel as any).invigilatorName || '';
+          const relId = (rel as any).relieverId || (rel as any).invigilatorId || '';
+          if (
+            isTargetInvigilator(
+              {
+                id: relId,
+                name: relName,
+                email: (rel as any).email,
+                mobile: (rel as any).mobile,
+              },
+              allotment.invigilators
+            )
+          ) {
+            const roomsList = Array.isArray((rel as any).rooms) && (rel as any).rooms.length > 0
+              ? (rel as any).rooms.map((rm: any) => String(rm).trim()).filter(Boolean).join(', ')
+              : 'Reliever';
+            coveredExamIds.add(examId);
+            pushDutyRecord({
+              allotment,
+              examId,
+              exam,
+              roomNo: roomsList,
+              dutyRole: 'Reliever',
+              sessionCode,
+              dutyInvName: relName,
+              extraNotes: (rel as any).notes || (exam as any)?.notes || '',
+              extraInstructions: (rel as any).instructions || (exam as any)?.instructions || '',
+            });
+          }
         }
+      }
+    }
+
+    // 2b. Exact 1:1 reconciliation with allotment.assignments (Duty Summary source of truth!)
+    // Any exam allotted in Duty Allocation that wasn't already covered above MUST still appear.
+    if (allotment.assignments && typeof allotment.assignments === 'object') {
+      const assignedExamIds = new Set<string>();
+      for (const [assignedInvId, examIds] of Object.entries(allotment.assignments)) {
+        if (!Array.isArray(examIds)) continue;
+        if (assignedInvId.startsWith('_')) continue; // skip metadata keys like _room_allocations
+        const rosterMatch = (allotment.invigilators || []).find(
+          (i) => i?.id && String(i.id).trim().toLowerCase() === assignedInvId.trim().toLowerCase()
+        );
+        if (
+          isTargetInvigilator(
+            {
+              id: assignedInvId,
+              name: rosterMatch?.name,
+              email: rosterMatch?.email,
+              mobile: rosterMatch?.mobile,
+            },
+            allotment.invigilators
+          )
+        ) {
+          for (const exId of examIds) {
+            if (typeof exId === 'string' && exId.trim()) {
+              assignedExamIds.add(exId.trim());
+            }
+          }
+        }
+      }
+
+      for (const examId of assignedExamIds) {
+        if (coveredExamIds.has(examId)) continue;
+        const exam = examsList.find((e) => e.id === examId);
+        if (!exam) continue;
+        pushDutyRecord({
+          allotment,
+          examId,
+          exam,
+          roomNo: 'TBA',
+          dutyRole: 'Invigilator',
+          sessionCode: sessionCodeByExamId[examId] || 'S1',
+          dutyInvName: invigilatorName,
+        });
       }
     }
   }
@@ -1132,13 +1295,15 @@ export function getInvigilatorSession(): InvigilatorSession | null {
   }
 }
 
-export function setInvigilatorSession(session: InvigilatorSession) {
+export function setInvigilatorSession(session: InvigilatorSession, silent: boolean = false) {
   if (typeof window === 'undefined') return;
   try {
     const val = JSON.stringify(session);
     sessionStorage.setItem(SESSION_KEY, val);
     localStorage.setItem(SESSION_KEY, val);
-    window.dispatchEvent(new Event('dutyflow:invigilator-auth-change'));
+    if (!silent) {
+      window.dispatchEvent(new Event('dutyflow:invigilator-auth-change'));
+    }
   } catch (_) {}
 }
 

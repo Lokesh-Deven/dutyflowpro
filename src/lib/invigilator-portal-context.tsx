@@ -16,6 +16,7 @@ import {
 } from './invigilator-portal-types';
 import {
   getInvigilatorSession,
+  setInvigilatorSession,
   clearInvigilatorSession,
   clearInvigilatorPortalMemoryCache,
   authenticateInvigilator,
@@ -146,9 +147,31 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
       }
 
       if (res.success) {
+        // Reconcile fresh gender / name / designation from live Supabase directory
+        if (res.invigilator) {
+          const nextGender = res.invigilator.gender ?? cur.gender ?? null;
+          const nextName = res.invigilator.name || cur.name;
+          const nextInstName = res.institutionName || cur.institutionName;
+          if (
+            nextGender !== (cur.gender ?? null) ||
+            nextName !== cur.name ||
+            nextInstName !== cur.institutionName
+          ) {
+            const updatedSession: InvigilatorSession = {
+              ...cur,
+              name: nextName,
+              gender: nextGender,
+              institutionName: nextInstName,
+            };
+            sessionRef.current = updatedSession;
+            setSessionState(updatedSession);
+            setInvigilatorSession(updatedSession, true);
+          }
+        }
+
         const freshDuties = getInvigilatorDuties(
           cur.invigilatorId,
-          cur.name,
+          res.invigilator?.name || cur.name,
           cur.institutionId
         );
         setDuties(freshDuties);
