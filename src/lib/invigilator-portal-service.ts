@@ -18,8 +18,18 @@ const PINS_KEY = 'dutyflow_invigilator_pins';
 const DRAFT_PREFIX = 'dutyflow_attendance_draft_';
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// In-memory store synchronized directly with Supabase (never relies on localStorage as source of truth)
+// In-memory stores synchronized directly with Supabase (strictly scoped by institutionId)
 let memoryAttendanceSubmissions: RoomAttendanceSubmission[] = [];
+const memorySavedAllotments = new Map<string, SavedAllotment[]>();
+const memorySeatingAllocations = new Map<string, SeatingAllocationRecord[]>();
+const memoryInvigilatorDirectory = new Map<string, DirectoryInvigilator[]>();
+
+export function clearInvigilatorPortalMemoryCache(): void {
+  memoryAttendanceSubmissions = [];
+  memorySavedAllotments.clear();
+  memorySeatingAllocations.clear();
+  memoryInvigilatorDirectory.clear();
+}
 
 /**
  * SHA-256 PIN hashing helper using native Web Crypto API
@@ -66,12 +76,14 @@ function saveStoredPins(pins: Record<string, InvigilatorPinRecord>) {
 export async function syncInvigilatorPortalFromCloud(
   institutionCode: string,
   institutionId?: string,
-  identifier?: string
+  identifier?: string,
+  signal?: AbortSignal
 ): Promise<{
   success: boolean;
   invigilator?: any;
   invigilatorDirectory?: any[];
   savedAllotments?: any[];
+  allocations?: any[];
   institutionId?: string;
   institutionCode?: string;
   institutionName?: string;
@@ -87,6 +99,7 @@ export async function syncInvigilatorPortalFromCloud(
 
     const res = await fetch(`/api/invigilator-portal/sync?${params.toString()}`, {
       cache: 'no-store',
+      signal,
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
@@ -104,7 +117,18 @@ export async function syncInvigilatorPortalFromCloud(
           };
         }
 
-        // Sync room publishing state directly from Supabase into memory (no localStorage source of truth)
+        // Hydrate scoped in-memory live Supabase stores (never relies on stale localStorage)
+        if (Array.isArray(json.invigilatorDirectory)) {
+          memoryInvigilatorDirectory.set(effInstId, json.invigilatorDirectory);
+        }
+        if (Array.isArray(json.savedAllotments)) {
+          memorySavedAllotments.set(effInstId, json.savedAllotments);
+        }
+        if (Array.isArray(json.allocations)) {
+          memorySeatingAllocations.set(effInstId, json.allocations);
+        }
+
+        // Sync room publishing state directly from Supabase into memory
         if (json.roomPublishMap && typeof json.roomPublishMap === 'object') {
           setRoomPublishMapFromCloud(json.roomPublishMap, effInstId);
         }
@@ -119,6 +143,7 @@ export async function syncInvigilatorPortalFromCloud(
           invigilator: json.matchedInvigilator || null,
           invigilatorDirectory: json.invigilatorDirectory || [],
           savedAllotments: json.savedAllotments || [],
+          allocations: json.allocations || [],
           institutionId: json.institutionId,
           institutionCode: json.institutionCode,
           institutionName: json.institutionName,
@@ -126,7 +151,9 @@ export async function syncInvigilatorPortalFromCloud(
       }
     }
   } catch (err: any) {
-    console.warn('Invigilator portal cloud sync notice:', err);
+    if (err?.name !== 'AbortError') {
+      console.warn('Invigilator portal cloud sync notice:', err);
+    }
   }
 
   return {
@@ -212,27 +239,6 @@ export function findInvigilatorByIdentifier(
     } catch (_) {}
   }
 
-  // 3. Sample Demo Fallback for Mr. Kumar (eligible only for default guest or institution 001)
-  if (
-    institutionId === 'guest-session' &&
-    (cleanId.includes('kumar') ||
-      cleanId === '9876543210' ||
-      cleanId === 'kumar@dutyflow.in' ||
-      cleanId === 'demo' ||
-      cleanId === 'invigilator')
-  ) {
-    return {
-      invigilator: {
-        id: 'inv-kumar-001',
-        name: 'Mr. Kumar',
-        designation: 'Assistant Professor',
-        email: 'kumar@dutyflow.in',
-        mobile: '9876543210',
-      },
-      source: 'demo',
-    };
-  }
-
   return null;
 }
 
@@ -268,25 +274,20 @@ export async function authenticateInvigilator(
     };
   }
 
-  // 2. Locate Invigilator STRICTLY within that institution's ecosystem
-  let record = findInvigilatorByIdentifier(cleanId, inst.institutionId);
+  // 2. Always sync live directory, saved allotments & seating allocations from Supabase first
+  let record: { invigilator: DirectoryInvigilator | Invigilator; source: string } | null = null;
+  const cloudRes = await syncInvigilatorPortalFromCloud(
+    inst.institutionCode,
+    inst.institutionId,
+    cleanId
+  );
+  if (cloudRes.success && cloudRes.invigilator) {
+    record = { invigilator: cloudRes.invigilator, source: 'cloud' };
+  }
 
-  // 2b. Cloud sync fallback: fetch from server if not found locally (new device / mobile)
+  // Fallback to local lookup only if cloud didn't return a direct match
   if (!record) {
-    const cloudRes = await syncInvigilatorPortalFromCloud(
-      inst.institutionCode,
-      inst.institutionId,
-      cleanId
-    );
-    if (cloudRes.success) {
-      // Cloud sync has populated localStorage — retry local lookup
-      record = findInvigilatorByIdentifier(cleanId, inst.institutionId);
-
-      // If still not found but cloud returned a matched invigilator, use it directly
-      if (!record && cloudRes.invigilator) {
-        record = { invigilator: cloudRes.invigilator, source: 'cloud' };
-      }
-    }
+    record = findInvigilatorByIdentifier(cleanId, inst.institutionId);
   }
 
   if (!record) {
@@ -655,29 +656,35 @@ export function getInvigilatorDuties(
   const institutionCode = activeSession?.institutionCode || '001';
 
   // 1. Gather SavedAllotments & SeatingAllocations STRICTLY for this institution
+  // Prefer live Supabase in-memory store; fall back to localStorage only if memory store hasn't loaded yet
   const savedAllotments: SavedAllotment[] = [];
   const seatingAllocations: SeatingAllocationRecord[] = [];
 
-  try {
-    const allotKeysToCheck = [`dutyflow_${institutionId}_saved_allotments`];
-    const allocKeysToCheck = [`dutyflow_${institutionId}_seating_allocations`];
-
-    for (const key of allotKeysToCheck) {
-      const val = localStorage.getItem(key);
+  const memAllotments = memorySavedAllotments.get(institutionId);
+  if (Array.isArray(memAllotments)) {
+    savedAllotments.push(...memAllotments);
+  } else {
+    try {
+      const val = localStorage.getItem(`dutyflow_${institutionId}_saved_allotments`);
       if (val) {
         const p = JSON.parse(val);
         if (Array.isArray(p)) savedAllotments.push(...p);
       }
-    }
+    } catch (_) {}
+  }
 
-    for (const key of allocKeysToCheck) {
-      const val = localStorage.getItem(key);
+  const memAllocations = memorySeatingAllocations.get(institutionId);
+  if (Array.isArray(memAllocations)) {
+    seatingAllocations.push(...memAllocations);
+  } else {
+    try {
+      const val = localStorage.getItem(`dutyflow_${institutionId}_seating_allocations`);
       if (val) {
         const p = JSON.parse(val);
         if (Array.isArray(p)) seatingAllocations.push(...p);
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
 
   // Helper to format Date to local YYYY-MM-DD without UTC timezone shift
   const toLocalYYYYMMDD = (val: any): string => {
@@ -802,12 +809,8 @@ export function getInvigilatorDuties(
         );
 
         if (matchesId || matchesPhone || matchesEmail || matchesName) {
-          const roomNo = String(duty.room);
-
-          // Exclusivity rule: Only published rooms appear on invigilator portal
-          if (!isRoomPublished(roomNo, examId, institutionId)) {
-            continue;
-          }
+          const roomNo = String((duty as any).roomNo ?? duty.room ?? '').trim();
+          if (!roomNo) continue;
 
           const dutyId = `duty-${allotment.id}-${examId}-${roomNo}`;
           const existingSub = subMap.get(dutyId);
@@ -867,142 +870,13 @@ export function getInvigilatorDuties(
     }
   }
 
-  // 3. Demo / Sample Duties for Mr. Kumar (active only for default guest or institution 001)
-  const isDemoEligible = institutionId === 'guest-session' || institutionCode === '001';
-  if (isDemoEligible && (duties.length === 0 || targetId.includes('kumar') || cleanInvName.includes('kumar'))) {
-    // Duty 1: English, Room 108, 10:00 AM – 11:30 AM, 32 Students
-    const duty1Id = 'demo-duty-108-english';
-    const sub1 = subMap.get(duty1Id);
-    const hasDuty1 = duties.some((d) => d.dutyId === duty1Id || (d.roomNo === '108' && d.subjectName === 'English'));
-
-    if (!hasDuty1 && isRoomPublished('108', 'exam-eng-midterm', institutionId)) {
-      duties.unshift({
-        dutyId: duty1Id,
-        examinationId: 'exam-eng-midterm',
-        examName: 'Midterm Examination',
-        subjectName: 'English',
-        subjectCode: 'ENG101',
-        date: '2026-09-28',
-        formattedDate: '28 September 2026',
-        dayOfWeek: 'Monday',
-        startTime: '10:00 AM',
-        endTime: '11:30 AM',
-        sessionTime: '10:00 AM – 11:30 AM',
-        sessionPeriod: 'Morning',
-        roomNo: '108',
-        totalStudents: 32,
-        invigilatorId: 'inv-kumar-001',
-        invigilatorName: 'Mr. Kumar',
-        isToday: true,
-        isUpcoming: false,
-        isPast: false,
-        attendanceSubmitted: Boolean(sub1?.isLocked),
-        attendanceStatus: sub1 ? (sub1.correctionRequested ? 'Correction Requested' : 'Submitted') : 'Pending',
-        submittedAt: sub1?.submittedAt,
-        submissionId: sub1?.id,
-      });
-    }
-
-    // Duty 2: Physics, Room 204, 2:00 PM – 3:30 PM, 28 Students
-    const duty2Id = 'demo-duty-204-physics';
-    const sub2 = subMap.get(duty2Id);
-    const hasDuty2 = duties.some((d) => d.dutyId === duty2Id || (d.roomNo === '204' && d.subjectName === 'Physics'));
-
-    if (!hasDuty2 && isRoomPublished('204', 'exam-phy-midterm', institutionId)) {
-      duties.push({
-        dutyId: duty2Id,
-        examinationId: 'exam-phy-midterm',
-        examName: 'Midterm Examination',
-        subjectName: 'Physics',
-        subjectCode: 'PHY101',
-        date: '2026-09-28',
-        formattedDate: '28 September 2026',
-        dayOfWeek: 'Monday',
-        startTime: '2:00 PM',
-        endTime: '3:30 PM',
-        sessionTime: '2:00 PM – 3:30 PM',
-        sessionPeriod: 'Afternoon',
-        roomNo: '204',
-        totalStudents: 28,
-        invigilatorId: 'inv-kumar-001',
-        invigilatorName: 'Mr. Kumar',
-        isToday: true,
-        isUpcoming: false,
-        isPast: false,
-        attendanceSubmitted: Boolean(sub2?.isLocked),
-        attendanceStatus: sub2 ? (sub2.correctionRequested ? 'Correction Requested' : 'Submitted') : 'Pending',
-        submittedAt: sub2?.submittedAt,
-        submissionId: sub2?.id,
-      });
-    }
-
-    // Past Duty 3: Physics, 27 Sep, Room 204, 2:00 PM, 28 Students, Submitted
-    const duty3Id = 'demo-duty-past-phy-204';
-    if (!duties.some((d) => d.dutyId === duty3Id)) {
-      duties.push({
-        dutyId: duty3Id,
-        examinationId: 'exam-phy-prev',
-        examName: 'Midterm Examination',
-        subjectName: 'Physics',
-        subjectCode: 'PHY101',
-        date: '2026-09-27',
-        formattedDate: '27 September 2026',
-        dayOfWeek: 'Sunday',
-        startTime: '2:00 PM',
-        endTime: '3:30 PM',
-        sessionTime: '2:00 PM – 3:30 PM',
-        sessionPeriod: 'Afternoon',
-        roomNo: '204',
-        totalStudents: 28,
-        invigilatorId: 'inv-kumar-001',
-        invigilatorName: 'Mr. Kumar',
-        isToday: false,
-        isUpcoming: false,
-        isPast: true,
-        attendanceSubmitted: true,
-        attendanceStatus: 'Submitted',
-        submittedAt: '03:15 PM',
-        submissionId: 'sub-past-phy',
-      });
-    }
-
-    // Past Duty 4: Chemistry, 26 Sep, Room 105, 10:00 AM, 30 Students, Submitted
-    const duty4Id = 'demo-duty-past-chem-105';
-    if (!duties.some((d) => d.dutyId === duty4Id)) {
-      duties.push({
-        dutyId: duty4Id,
-        examinationId: 'exam-chem-prev',
-        examName: 'Unit Test Examination',
-        subjectName: 'Chemistry',
-        subjectCode: 'CHE101',
-        date: '2026-09-26',
-        formattedDate: '26 September 2026',
-        dayOfWeek: 'Saturday',
-        startTime: '10:00 AM',
-        endTime: '11:30 AM',
-        sessionTime: '10:00 AM – 11:30 AM',
-        sessionPeriod: 'Morning',
-        roomNo: '105',
-        totalStudents: 30,
-        invigilatorId: 'inv-kumar-001',
-        invigilatorName: 'Mr. Kumar',
-        isToday: false,
-        isUpcoming: false,
-        isPast: true,
-        attendanceSubmitted: true,
-        attendanceStatus: 'Submitted',
-        submittedAt: '10:45 AM',
-        submissionId: 'sub-past-chem',
-      });
-    }
-  }
-
-  // Sort: Today's duties first by start time, then upcoming, then past
+  // Sort: Today's duties first, then upcoming (earliest first), then past (most recent first)
   duties.sort((a, b) => {
     if (a.isToday && !b.isToday) return -1;
     if (!a.isToday && b.isToday) return 1;
     if (a.isUpcoming && !b.isUpcoming) return -1;
     if (!a.isUpcoming && b.isUpcoming) return 1;
+    if (a.date !== b.date) return a.date.localeCompare(b.date);
     return a.startTime.localeCompare(b.startTime);
   });
 
@@ -1025,183 +899,54 @@ export function getRoomStudentsForDuty(
   const institutionId = targetInstitutionId || activeSession?.institutionId || 'guest-session';
   const institutionCode = activeSession?.institutionCode || '001';
 
-  // 1. Scan existing seating allocations STRICTLY for target institution
-  try {
-    const keysToCheck = [`dutyflow_${institutionId}_seating_allocations`];
-    if (institutionId === 'guest-session') {
-      keysToCheck.push('dutyflow_guest_seating_allocations');
-    }
-
-    for (const key of keysToCheck) {
-      const val = localStorage.getItem(key);
+  // 1. Scan live Supabase seating allocations STRICTLY for target institution
+  const allocationsSource: SeatingAllocationRecord[] = [];
+  const memAllocs = memorySeatingAllocations.get(institutionId);
+  if (Array.isArray(memAllocs)) {
+    allocationsSource.push(...memAllocs);
+  } else {
+    try {
+      const val = localStorage.getItem(`dutyflow_${institutionId}_seating_allocations`);
       if (val) {
         const list = JSON.parse(val);
-        if (Array.isArray(list)) {
-          for (const alloc of list) {
-            if (duty.examinationId && alloc.examination?.examId && alloc.examination.examId !== duty.examinationId) {
-              // Skip if distinct exam
-              continue;
-            }
-            for (const room of alloc.roomPlans || []) {
-              if (String(room.roomNo).trim() === targetRoom) {
-                for (const bench of room.benches || []) {
-                  for (const seat of bench.seats || []) {
-                    if (seat && seat.student && seat.student.rollNo) {
-                      const pos = seat.position === 'SIDE_A' ? 'Left' : seat.position === 'SIDE_B' ? 'Right' : seat.position === 'CENTER' ? 'Center' : 'Unassigned';
-                      students.push({
-                        registerNumber: seat.student.rollNo,
-                        studentName: seat.student.name || 'Candidate',
-                        section: seat.student.section || 'A',
-                        benchNumber: `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`,
-                        position: pos,
-                        status: 'Not Marked',
-                      });
-                    }
-                  }
-                }
-              }
+        if (Array.isArray(list)) allocationsSource.push(...list);
+      }
+    } catch (_) {}
+  }
+
+  for (const alloc of allocationsSource) {
+    if (duty.examinationId && alloc.examination?.examId && alloc.examination.examId !== duty.examinationId) {
+      continue;
+    }
+    for (const room of alloc.roomPlans || []) {
+      if (String(room.roomNo).trim().toLowerCase() === targetRoom.toLowerCase()) {
+        for (const bench of room.benches || []) {
+          for (const seat of bench.seats || []) {
+            if (seat && seat.student && seat.student.rollNo) {
+              const pos = seat.position === 'SIDE_A' ? 'Left' : seat.position === 'SIDE_B' ? 'Right' : seat.position === 'CENTER' ? 'Center' : 'Unassigned';
+              students.push({
+                registerNumber: seat.student.rollNo,
+                studentName: seat.student.name || 'Candidate',
+                section: seat.student.section || 'A',
+                benchNumber: `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`,
+                position: pos,
+                status: 'Not Marked',
+              });
             }
           }
         }
       }
     }
-  } catch (_) {}
-
-  if (students.length > 0) {
-    // Deduplicate by register number
-    const seen = new Set<string>();
-    return students.filter((s) => {
-      const k = s.registerNumber.toLowerCase();
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
   }
 
-  // 2. Generate Realistic Candidate Roster matching prompt requirements (only for institution 001 or guest-session)
-  const isDemoEligible = institutionId === 'guest-session' || institutionCode === '001';
-  if (!isDemoEligible) {
-    return students;
-  }
-
-  // E.g. Room 108 has 32 students, including Rahul Kumar (123456, Section 2A, Bench B12, Left)
-  if (targetRoom === '108') {
-    const list: StudentAttendanceRecord[] = [
-      {
-        registerNumber: '101',
-        studentName: 'Student A (Aarav Patel)',
-        section: '2A',
-        benchNumber: 'B1',
-        position: 'Left',
-        status: 'Not Marked',
-      },
-      {
-        registerNumber: '102',
-        studentName: 'Student B (Ananya Sharma)',
-        section: '2A',
-        benchNumber: 'B1',
-        position: 'Right',
-        status: 'Not Marked',
-      },
-      {
-        registerNumber: '103',
-        studentName: 'Student C (Bhavya Rao)',
-        section: '2A',
-        benchNumber: 'B2',
-        position: 'Left',
-        status: 'Not Marked',
-      },
-      {
-        registerNumber: '104',
-        studentName: 'Student D (Chirag Mehta)',
-        section: '2A',
-        benchNumber: 'B2',
-        position: 'Right',
-        status: 'Not Marked',
-      },
-      {
-        registerNumber: '123456',
-        studentName: 'Rahul Kumar',
-        section: '2A',
-        benchNumber: 'B12',
-        position: 'Left',
-        status: 'Not Marked',
-      },
-    ];
-
-    // Pad remaining up to 32 students
-    const names = [
-      'Devendra Joshi', 'Esha Sen', 'Farhan Khan', 'Gauri Nair', 'Hariharan Iyer',
-      'Ishaan Roy', 'Jaya Reddy', 'Kavya Verma', 'Lakshman Prasad', 'Meera Pillai',
-      'Nikhil Bose', 'Ojasvi Kulkarni', 'Pranav Das', 'Rohan Bhat', 'Sanya Gupta',
-      'Tarun Saxena', 'Urvashi Jha', 'Varun Menon', 'Vidya Swaminathan', 'Yashwant Kale',
-      'Zoya Akhtar', 'Aditya Singh', 'Deepika Rao', 'Gautam Nambiar', 'Pooja Hegde',
-      'Siddharth Malhotra', 'Tanvi Deshmukh'
-    ];
-
-    for (let i = 0; i < names.length; i++) {
-      const reg = 105 + i;
-      const bNum = Math.floor(i / 2) + 3;
-      const pos = i % 2 === 0 ? 'Left' : 'Right';
-      list.push({
-        registerNumber: String(reg),
-        studentName: names[i],
-        section: '2A',
-        benchNumber: `B${bNum}`,
-        position: pos as any,
-        status: 'Not Marked',
-      });
-    }
-
-    return list.slice(0, 32);
-  }
-
-  // Room 204 default (28 students)
-  if (targetRoom === '204') {
-    const list: StudentAttendanceRecord[] = [];
-    const sampleNames = [
-      'Aakash Gupta', 'Bina Das', 'Chetan Bhagat', 'Divya Bharti', 'Emanuel Paul',
-      'Fatima Sana', 'Girish Karnad', 'Harsh Vardan', 'Indira Varma', 'Jayant Narlikar',
-      'Kiran Bedi', 'Lata Mangeshkar', 'Mohanlal Nair', 'Nandita Das', 'Om Puri',
-      'Prakash Padukone', 'Qasim Rizvi', 'Rekha Ganesan', 'Sunil Gavaskar', 'Tabu Hashmi',
-      'Udit Narayan', 'Vikas Khanna', 'Waheeda Rehman', 'Xavier D Souza', 'Yuvraj Singh',
-      'Zakir Hussain', 'Aryan Khan', 'Priya Sharma'
-    ];
-
-    for (let i = 0; i < 28; i++) {
-      const reg = 201 + i;
-      const bNum = Math.floor(i / 2) + 1;
-      const pos = i % 2 === 0 ? 'Left' : 'Right';
-      list.push({
-        registerNumber: i === 27 ? '23CS042' : String(reg),
-        studentName: sampleNames[i] || `Candidate ${reg}`,
-        section: 'CS-B',
-        benchNumber: `B${bNum}`,
-        position: pos as any,
-        status: 'Not Marked',
-      });
-    }
-    return list;
-  }
-
-  // Generic fallback for any other room
-  const genericList: StudentAttendanceRecord[] = [];
-  const count = duty.totalStudents || 30;
-  for (let i = 1; i <= count; i++) {
-    const reg = 1000 + i;
-    const bNum = Math.floor((i - 1) / 2) + 1;
-    const pos = (i % 2 === 1) ? 'Left' : 'Right';
-    genericList.push({
-      registerNumber: String(reg),
-      studentName: `Student ${String.fromCharCode(65 + (i % 26))} (${reg})`,
-      section: 'A',
-      benchNumber: `B${bNum}`,
-      position: pos as any,
-      status: 'Not Marked',
-    });
-  }
-
-  return genericList;
+  // Deduplicate by register number (returns [] cleanly when no students allocated yet — zero sample data)
+  const seen = new Set<string>();
+  return students.filter((s) => {
+    const k = s.registerNumber.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 /**
@@ -1398,6 +1143,7 @@ export function setInvigilatorSession(session: InvigilatorSession) {
 }
 
 export function clearInvigilatorSession() {
+  clearInvigilatorPortalMemoryCache();
   if (typeof window === 'undefined') return;
   try {
     sessionStorage.removeItem(SESSION_KEY);

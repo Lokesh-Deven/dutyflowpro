@@ -144,6 +144,8 @@ async function upsertAttendanceSyncRow(
 
 const NO_CACHE_HEADERS = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+  'CDN-Cache-Control': 'no-store',
+  'Vercel-CDN-Cache-Control': 'no-store',
   'Pragma': 'no-cache',
   'Expires': '0',
 };
@@ -342,15 +344,34 @@ export async function GET(req: NextRequest) {
     if (identifier) {
       const cleanId = normalizeIdentifier(identifier);
       const cleanMob = cleanId.replace(/[^0-9]/g, '');
+      const cleanMob10 = cleanMob.length >= 10 ? cleanMob.slice(-10) : cleanMob;
+
+      const stripTitles = (v?: string | null) => {
+        let s = String(v || '').trim().toLowerCase();
+        const titleRegex = /^(prof(?:essor)?|dr|doctor|mrs|mr|ms|miss|shri|smt|sri|er|rev|adv)(?:\.|\s+)\s*/i;
+        let prev = '';
+        while (s !== prev) {
+          prev = s;
+          s = s.replace(titleRegex, '').trim();
+        }
+        return s.replace(/\s+/g, ' ');
+      };
+      const cleanName = stripTitles(identifier);
 
       const matchesInv = (inv: any): boolean => {
         if (!inv) return false;
+        const id = String(inv.id || '').trim().toLowerCase();
         const em = (inv.email || '').trim().toLowerCase();
         const mob = (inv.mobile || '').trim().replace(/[^0-9]/g, '');
+        const mob10 = mob.length >= 10 ? mob.slice(-10) : mob;
+        const nm = stripTitles(inv.name);
+
+        if (id && id === cleanId) return true;
         if (em && em === cleanId) return true;
-        if (mob && cleanMob && cleanMob.length >= 6) {
-          return mob === cleanMob || mob.endsWith(cleanMob) || cleanMob.endsWith(mob);
+        if (mob10 && cleanMob10 && cleanMob10.length >= 6) {
+          if (mob10 === cleanMob10 || mob.endsWith(cleanMob) || cleanMob.endsWith(mob)) return true;
         }
+        if (cleanName && nm && cleanName.length >= 3 && nm === cleanName) return true;
         return false;
       };
 

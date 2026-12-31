@@ -33,8 +33,9 @@ export function InvigilatorHeader({ activeTab = 'today', onTabChange }: Invigila
           </div>
           <div>
             <div className="flex items-center gap-1.5 leading-none">
-              <span className="font-headline font-black text-lg text-white">Duty</span>
-              <span className="font-headline font-black text-lg text-blue-400">Flow</span>
+              <span className="font-headline font-black text-lg text-white tracking-tight">
+                Duty<span className="text-blue-400">Flow</span>
+              </span>
               <span className="text-[10px] bg-indigo-500/30 text-indigo-300 font-bold px-2 py-0.5 rounded-full border border-indigo-400/30 uppercase tracking-wider ml-1">
                 Invigilator
               </span>
@@ -44,8 +45,8 @@ export function InvigilatorHeader({ activeTab = 'today', onTabChange }: Invigila
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-400 font-medium truncate max-w-[200px] sm:max-w-xs">
-              {session?.institutionName || 'Examination Portal'}
+            <p className="text-[10.5px] text-slate-300/90 font-medium truncate max-w-[210px] sm:max-w-xs mt-0.5">
+              Your Smart Exam Partner
             </p>
           </div>
         </div>

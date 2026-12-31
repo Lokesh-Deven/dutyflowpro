@@ -357,9 +357,14 @@ export function StudentPortalShell({
               onClick={handleLogout}
               title="Log Out"
               aria-label="Log Out"
-              className="w-8 h-8 rounded-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="group flex flex-col items-center justify-center shrink-0 cursor-pointer text-rose-600 dark:text-rose-300"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <span className="w-8 h-8 rounded-full bg-rose-50 group-hover:bg-rose-100 dark:bg-rose-950/50 dark:group-hover:bg-rose-900/60 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center transition-colors">
+                <LogOut className="w-3.5 h-3.5" />
+              </span>
+              <span className="text-[9px] leading-none mt-0.5 font-medium whitespace-nowrap transition-colors">
+                Log Out
+              </span>
             </button>
           </div>
         </div>

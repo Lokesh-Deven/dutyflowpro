@@ -40,7 +40,7 @@ export function InvigilatorDashboardView() {
   };
 
   // Navigation tab: 'today' | 'attendance' | 'history' | 'profile'
-  const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'history' | 'profile'>('today');
+  const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'history' | 'profile'>('history');
 
   // Time-aware greeting: Good Morning / Good Afternoon / Good Evening
   const greeting = useMemo(() => {
@@ -208,9 +208,24 @@ export function InvigilatorDashboardView() {
             </div>
           </div>
         ) : (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs text-center">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs text-center space-y-2">
             <h3 className="font-headline font-bold text-slate-800 dark:text-white text-lg">No Examination Duty For Today</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Review your duties history or check upcoming schedules below.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {historyDuties.length > 0
+                ? `You have ${historyDuties.length} allocated examination${historyDuties.length === 1 ? '' : 's'} in Allocated Duties below.`
+                : 'No live examination duties are currently allocated to your account.'}
+            </p>
+            {historyDuties.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setActiveTab('history')}
+                className="mt-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs h-9 px-4 rounded-xl gap-1.5"
+              >
+                <span>View Allocated Duties</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            )}
           </div>
         )}
 
@@ -277,7 +292,7 @@ export function InvigilatorDashboardView() {
             </div>
           </button>
 
-          {/* 3. Duties History */}
+          {/* 3. Allocated Duties */}
           <button
             type="button"
             onClick={() => setActiveTab('history')}
@@ -295,12 +310,12 @@ export function InvigilatorDashboardView() {
             <div className={`font-headline font-black text-sm sm:text-base leading-snug ${
               activeTab === 'history' ? 'text-white' : 'text-slate-900 dark:text-white'
             }`}>
-              3. Duties History
+              3. Allocated Duties
             </div>
             <div className={`text-[11px] mt-0.5 ${
               activeTab === 'history' ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
             }`}>
-              {historyDuties.length} previous duty record{historyDuties.length > 1 ? 's' : ''}
+              {historyDuties.length} examination{historyDuties.length === 1 ? '' : 's'} allotted
             </div>
           </button>
 

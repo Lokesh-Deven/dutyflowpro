@@ -6,6 +6,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
   ReactNode,
 } from 'react';
 import {
@@ -16,6 +17,7 @@ import {
 import {
   getInvigilatorSession,
   clearInvigilatorSession,
+  clearInvigilatorPortalMemoryCache,
   authenticateInvigilator,
   changeInvigilatorPin,
   getInvigilatorDuties,
@@ -27,13 +29,14 @@ interface InvigilatorPortalContextType {
   session: InvigilatorSession | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isSyncing: boolean;
   duties: InvigilatorDuty[];
   todayDuties: InvigilatorDuty[];
   historyDuties: InvigilatorDuty[];
   activeDuty: InvigilatorDuty | null;
   setActiveDuty: (duty: InvigilatorDuty | null) => void;
   isOnline: boolean;
-  refreshDuties: () => void;
+  refreshDuties: () => Promise<void>;
   login: (institutionCode: string, identifier: string, pin: string) => Promise<InvigilatorAuthResult>;
   logout: () => void;
   changePin: (currentPin: string, newPin: string) => Promise<{ success: boolean; error?: string }>;
@@ -46,7 +49,16 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
   const [duties, setDuties] = useState<InvigilatorDuty[]>([]);
   const [activeDuty, setActiveDuty] = useState<InvigilatorDuty | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+
+  const sessionRef = useRef<InvigilatorSession | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef<number>(0);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   // Monitor network connectivity for examination hall robustness
   useEffect(() => {
@@ -65,82 +77,121 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
     };
   }, []);
 
+  // Strict per-invigilator cloud sync guarded by AbortController + monotonic requestId
+  const syncDutiesFromCloud = useCallback(async (activeSession: InvigilatorSession | null) => {
+    if (!activeSession?.invigilatorId || !activeSession?.institutionId) return;
+
+    const expectedInstId = activeSession.institutionId;
+    const expectedInvId = activeSession.invigilatorId;
+
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const reqId = ++requestIdRef.current;
+
+    setIsSyncing(true);
+    try {
+      const res = await syncInvigilatorPortalFromCloud(
+        activeSession.institutionCode || '001',
+        expectedInstId,
+        activeSession.email || activeSession.mobile || activeSession.name,
+        controller.signal
+      );
+
+      const cur = sessionRef.current;
+      if (
+        controller.signal.aborted ||
+        reqId !== requestIdRef.current ||
+        !cur ||
+        cur.institutionId !== expectedInstId ||
+        cur.invigilatorId !== expectedInvId
+      ) {
+        return;
+      }
+
+      if (res.success) {
+        const freshDuties = getInvigilatorDuties(
+          cur.invigilatorId,
+          cur.name,
+          cur.institutionId
+        );
+        setDuties(freshDuties);
+        setActiveDuty((prev) => {
+          if (prev) {
+            const updated = freshDuties.find((d) => d.dutyId === prev.dutyId);
+            return updated || freshDuties[0] || null;
+          }
+          const todayPending = freshDuties.find((d) => d.isToday && !d.attendanceSubmitted);
+          return todayPending || freshDuties[0] || null;
+        });
+      }
+    } catch (_) {
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setIsSyncing(false);
+      }
+    }
+  }, []);
+
   // Sync session and duty records strictly within institution scope
   const syncSessionAndData = useCallback(() => {
     const cur = getInvigilatorSession();
     setSessionState(cur);
+    sessionRef.current = cur;
 
-    if (cur?.invigilatorId) {
-      const allDuties = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
-      setDuties(allDuties);
-      // Auto-set active duty if none chosen and today's duties exist
+    if (cur?.invigilatorId && cur?.institutionId) {
+      const initialDuties = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
+      setDuties(initialDuties);
       setActiveDuty((prev) => {
         if (prev) {
-          const updated = allDuties.find((d) => d.dutyId === prev.dutyId);
+          const updated = initialDuties.find((d) => d.dutyId === prev.dutyId);
           return updated || prev;
         }
-        const todayPending = allDuties.find((d) => d.isToday && !d.attendanceSubmitted);
-        return todayPending || allDuties[0] || null;
+        const todayPending = initialDuties.find((d) => d.isToday && !d.attendanceSubmitted);
+        return todayPending || initialDuties[0] || null;
       });
-
-      // Always run fresh Supabase/cloud sync in background so published updates appear immediately
-      syncInvigilatorPortalFromCloud(
-        cur.institutionCode || '001',
-        cur.institutionId,
-        cur.email || cur.mobile
-      ).then((res) => {
-        if (res.success) {
-          const freshDuties = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
-          setDuties(freshDuties);
-          setActiveDuty((prev) => {
-            if (prev) {
-              const updated = freshDuties.find((d) => d.dutyId === prev.dutyId);
-              return updated || freshDuties[0] || null;
-            }
-            const todayPending = freshDuties.find((d) => d.isToday && !d.attendanceSubmitted);
-            return todayPending || freshDuties[0] || null;
-          });
-        }
-      }).catch(() => {});
+      syncDutiesFromCloud(cur);
     } else {
       setDuties([]);
       setActiveDuty(null);
     }
     setIsLoading(false);
-  }, []);
+  }, [syncDutiesFromCloud]);
 
   useEffect(() => {
     syncSessionAndData();
 
     const handleAuthChange = () => syncSessionAndData();
     const handleAttendanceChange = () => {
-      if (session?.invigilatorId) {
-        const updated = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
+      const cur = sessionRef.current;
+      if (cur?.invigilatorId && cur?.institutionId) {
+        const updated = getInvigilatorDuties(cur.invigilatorId, cur.name, cur.institutionId);
         setDuties(updated);
       }
     };
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncSessionAndData();
+      if (document.visibilityState === 'visible' && sessionRef.current) {
+        syncDutiesFromCloud(sessionRef.current);
       }
     };
 
     window.addEventListener('dutyflow:invigilator-auth-change', handleAuthChange);
     window.addEventListener('dutyflow:attendance-updated', handleAttendanceChange);
     window.addEventListener('dutyflow:room-publishing-changed', handleAuthChange);
-    window.addEventListener('storage', handleAuthChange);
-    window.addEventListener('focus', handleAuthChange);
+    // Do NOT listen to cross-tab `storage` events — prevents session bleed between tabs!
+    window.addEventListener('focus', handleVisibility);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.removeEventListener('dutyflow:invigilator-auth-change', handleAuthChange);
       window.removeEventListener('dutyflow:attendance-updated', handleAttendanceChange);
       window.removeEventListener('dutyflow:room-publishing-changed', handleAuthChange);
-      window.removeEventListener('storage', handleAuthChange);
-      window.removeEventListener('focus', handleAuthChange);
+      window.removeEventListener('focus', handleVisibility);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [syncSessionAndData, session?.invigilatorId, session?.name, session?.institutionId]);
+  }, [syncSessionAndData, syncDutiesFromCloud]);
 
   // Supabase Realtime subscription for immediate DutyFlow updates on Invigilator Portal
   useEffect(() => {
@@ -154,7 +205,9 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
           ? { event: '*', schema: 'public', table: 'saved_allotments', filter: `user_id=eq.${session.institutionId}` }
           : { event: '*', schema: 'public', table: 'saved_allotments' },
         () => {
-          syncSessionAndData();
+          if (sessionRef.current) {
+            syncDutiesFromCloud(sessionRef.current);
+          }
         }
       )
       .subscribe();
@@ -162,27 +215,29 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [session?.institutionId, syncSessionAndData]);
+  }, [session?.institutionId, syncDutiesFromCloud]);
 
   const login = useCallback(async (institutionCode: string, identifier: string, pin: string) => {
+    // Wipe previous invigilator state before starting new login (zero session bleed)
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    requestIdRef.current++;
+    clearInvigilatorPortalMemoryCache();
+    setDuties([]);
+    setActiveDuty(null);
+
     const res = await authenticateInvigilator(institutionCode, identifier, pin);
     if (res.success && res.session) {
+      sessionRef.current = res.session;
       setSessionState(res.session);
-      let allDuties = getInvigilatorDuties(res.session.invigilatorId, res.session.name, res.session.institutionId);
-
-      // If no duties found locally after auth, cloud sync should have already populated localStorage
-      // but retry once more just in case
-      if (allDuties.length === 0) {
-        try {
-          await syncInvigilatorPortalFromCloud(
-            res.session.institutionCode || '001',
-            res.session.institutionId,
-            identifier
-          );
-          allDuties = getInvigilatorDuties(res.session.invigilatorId, res.session.name, res.session.institutionId);
-        } catch (_) {}
-      }
-
+      // authenticateInvigilator already synced live Supabase data into memory
+      const allDuties = getInvigilatorDuties(
+        res.session.invigilatorId,
+        res.session.name,
+        res.session.institutionId
+      );
       setDuties(allDuties);
       const todayPending = allDuties.find((d) => d.isToday && !d.attendanceSubmitted);
       setActiveDuty(todayPending || allDuties[0] || null);
@@ -191,7 +246,13 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
   }, []);
 
   const logout = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    requestIdRef.current++;
     clearInvigilatorSession();
+    sessionRef.current = null;
     setSessionState(null);
     setDuties([]);
     setActiveDuty(null);
@@ -204,23 +265,11 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
     return changeInvigilatorPin(session.invigilatorId, currentPin, newPin, session.institutionId);
   }, [session?.invigilatorId, session?.institutionId]);
 
-  const refreshDuties = useCallback(() => {
-    if (!session?.invigilatorId) return;
-    const allDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
-    setDuties(allDuties);
-
-    // Always trigger background cloud sync to pick up any new or updated assignments
-    syncInvigilatorPortalFromCloud(
-      session.institutionCode || '001',
-      session.institutionId,
-      session.email || session.mobile
-    ).then((res) => {
-      if (res.success) {
-        const retryDuties = getInvigilatorDuties(session.invigilatorId, session.name, session.institutionId);
-        setDuties(retryDuties);
-      }
-    }).catch(() => {});
-  }, [session?.invigilatorId, session?.name, session?.institutionId, session?.institutionCode, session?.email, session?.mobile]);
+  const refreshDuties = useCallback(async () => {
+    const cur = sessionRef.current;
+    if (!cur?.invigilatorId || !cur?.institutionId) return;
+    await syncDutiesFromCloud(cur);
+  }, [syncDutiesFromCloud]);
 
   const todayDuties = duties.filter((d) => d.isToday);
   const historyDuties = duties;
@@ -231,6 +280,7 @@ export function InvigilatorPortalProvider({ children }: { children: ReactNode })
         session,
         isAuthenticated: Boolean(session),
         isLoading,
+        isSyncing,
         duties,
         todayDuties,
         historyDuties,

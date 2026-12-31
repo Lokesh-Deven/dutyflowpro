@@ -31,7 +31,7 @@ export function TodayDutiesView({ duties, onSelectDuty }: TodayDutiesViewProps) 
           No Duties Assigned For Today
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-          You currently have no active examination duties scheduled for today. Check Duties History to review past sessions.
+          You currently have no active examination duties scheduled for today. Check Allocated Duties to review all allotted examinations.
         </p>
       </div>
     );
