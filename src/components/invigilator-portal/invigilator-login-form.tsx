@@ -13,9 +13,12 @@ import {
   EyeOff,
   Building2,
   ArrowRight,
+  ArrowLeft,
   Info,
   Sun,
   Moon,
+  Mail,
+  CheckCircle2,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -31,6 +34,61 @@ export function InvigilatorLoginForm() {
   const [showPin, setShowPin] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Forgot PIN? email reset flow state
+  const [isForgotMode, setIsForgotMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [isSendingReset, setIsSendingReset] = useState(false);
+  const [resetSuccessMessage, setResetSuccessMessage] = useState<string | null>(null);
+  const [resetErrorMessage, setResetErrorMessage] = useState<string | null>(null);
+
+  const openForgotMode = () => {
+    setResetErrorMessage(null);
+    setResetSuccessMessage(null);
+    setResetEmail(identifier.includes('@') ? identifier.trim() : '');
+    setIsForgotMode(true);
+  };
+
+  const handleSendResetLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetErrorMessage(null);
+    setResetSuccessMessage(null);
+
+    const cleanEmail = resetEmail.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setResetErrorMessage('Please enter your registered email address.');
+      return;
+    }
+
+    setIsSendingReset(true);
+    try {
+      const res = await fetch('/api/invigilator-portal/reset-pin', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request-reset',
+          institutionCode: institutionCode.trim(),
+          email: cleanEmail,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        setResetErrorMessage(
+          json?.error || 'Could not send password reset link. Please try again.'
+        );
+      } else {
+        setResetSuccessMessage(
+          json.message ||
+            'Password reset link sent to your registered email. Please check your inbox.'
+        );
+      }
+    } catch (err: any) {
+      setResetErrorMessage(err?.message || 'Network error while sending reset link.');
+    } finally {
+      setIsSendingReset(false);
+    }
+  };
 
   // Read code query param if passed e.g. /invigilator/login?code=001
   useEffect(() => {
@@ -113,12 +171,79 @@ export function InvigilatorLoginForm() {
         {/* Heading (Decorative icon removed, bold title) */}
         <div className="text-center">
           <h1 className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-tight">
-            Invigilator Login
+            {isForgotMode ? 'Reset PIN' : 'Invigilator Login'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
-            Access your allotted duties &amp; room attendance
+            {isForgotMode
+              ? 'Enter your registered email to receive a reset link'
+              : 'Access your allotted duties & room attendance'}
           </p>
         </div>
+
+        {isForgotMode ? (
+          <form onSubmit={handleSendResetLink} className="space-y-3.5">
+            {resetErrorMessage && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs leading-relaxed flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{resetErrorMessage}</span>
+              </div>
+            )}
+
+            {resetSuccessMessage && (
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs leading-relaxed flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{resetSuccessMessage}</span>
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label htmlFor="inv-reset-email" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                Registered Email
+              </Label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  id="inv-reset-email"
+                  type="email"
+                  placeholder="e.g. name@college.edu"
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  className="rounded-xl h-11 pl-9 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
+                  required
+                />
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              disabled={isSendingReset}
+              className="w-full h-11 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-bold text-sm shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+            >
+              {isSendingReset ? (
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Sending Reset Link...
+                </span>
+              ) : (
+                'Send Password Reset Link'
+              )}
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsForgotMode(false);
+                setResetErrorMessage(null);
+                setResetSuccessMessage(null);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white py-1 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Login
+            </button>
+          </form>
+        ) : (
+        <>
 
         {/* Error Banner */}
         {errorMessage && (
@@ -194,6 +319,15 @@ export function InvigilatorLoginForm() {
                 {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            <div className="flex justify-end pt-0.5">
+              <button
+                type="button"
+                onClick={openForgotMode}
+                className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline transition-colors cursor-pointer"
+              >
+                Forgot PIN?
+              </button>
+            </div>
           </div>
 
           {/* First-time login helpful tip */}
@@ -224,6 +358,8 @@ export function InvigilatorLoginForm() {
             )}
           </Button>
         </form>
+        </>
+        )}
 
         {/* Bottom Switcher */}
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11.5px] text-slate-500 dark:text-slate-400">

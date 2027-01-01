@@ -11,10 +11,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Access Denied.' }, { status: 403 });
     }
 
-    // 1. Send Supabase Auth password reset email
+    // 1. Send Supabase Auth password reset email (always force dutyflow.in, never .vercel.app)
+    const envSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+    const baseUrl =
+      envSiteUrl && !envSiteUrl.toLowerCase().includes('.vercel.app')
+        ? envSiteUrl
+        : 'https://dutyflow.in';
+
     try {
       await supabase.auth.resetPasswordForEmail(SUPERADMIN_EMAIL, {
-        redirectTo: 'https://www.dutyflow.in/reset-password',
+        redirectTo: `${baseUrl}/reset-password`,
       });
     } catch (_) {}
 

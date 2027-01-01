@@ -16,7 +16,7 @@ import {
   getAttendanceSubmission,
   requestAttendanceCorrection,
 } from '@/lib/invigilator-portal-service';
-import { Input } from '@/components/ui/input';
+import { isRoomPublished } from '@/lib/room-attendance-publishing-service';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -29,7 +29,6 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Search,
   CheckCircle2,
   XCircle,
   AlertTriangle,
@@ -65,8 +64,14 @@ export function RoomAttendanceSheet({
 
   const [students, setStudents] = useState<StudentAttendanceRecord[]>([]);
   const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceStatus>>({});
-  const [searchQuery, setSearchQuery] = useState('');
   const [submission, setSubmission] = useState<RoomAttendanceSubmission | null>(null);
+
+  const isPublishedByAdmin = useMemo(
+    () =>
+      Boolean(submission) ||
+      isRoomPublished(duty.roomNo, duty.examinationId, session?.institutionId),
+    [submission, duty.roomNo, duty.examinationId, session?.institutionId]
+  );
 
   // Modal states
   const [isConfirmSubmitOpen, setIsConfirmSubmitOpen] = useState(false);
@@ -174,17 +179,8 @@ export function RoomAttendanceSheet({
     [students, attendanceMap]
   );
 
-  // Filter students by search
-  const filteredStudents = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) =>
-        s.registerNumber.toLowerCase().includes(q) ||
-        s.studentName.toLowerCase().includes(q) ||
-        (s.benchNumber && s.benchNumber.toLowerCase().includes(q))
-    );
-  }, [students, searchQuery]);
+  // Full student list (search bar removed per requirement)
+  const filteredStudents = students;
 
   // Handle Submit Attendance
   const handleConfirmSubmit = async () => {
@@ -249,61 +245,85 @@ export function RoomAttendanceSheet({
   const isLocked = Boolean(submission?.isLocked || isViewOnly);
 
   return (
-    <div className="space-y-4 pb-20 max-w-4xl mx-auto">
-      {/* Navigation & Header */}
+    <div className="space-y-3 pb-20 w-full">
+      {/* Navigation Back Button */}
       {onBack && (
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 hover:text-indigo-900 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-400 hover:text-indigo-900 dark:hover:text-indigo-300 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Today&apos;s Duties
+          Back to Allocated Duties
         </button>
       )}
 
-      {/* Main Room Card */}
-      <div className="bg-gradient-to-r from-[#151241] via-[#1E2A5E] to-[#1E3A8A] text-white rounded-2xl p-5 sm:p-6 shadow-md border border-white/10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-xs bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                {duty.sessionPeriod} Session
-              </span>
-              <span className="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-semibold px-2.5 py-0.5 rounded-full">
-                {duty.formattedDate}
-              </span>
-            </div>
-            <h1 className="font-headline font-black text-2xl sm:text-3xl text-white tracking-tight flex items-center gap-2">
-              <DoorOpen className="w-7 h-7 text-indigo-300 shrink-0" />
-              Room {duty.roomNo}
-            </h1>
-            <p className="text-sm font-semibold text-indigo-200 mt-1">
-              {duty.subjectName} {duty.subjectCode ? `(${duty.subjectCode})` : ''} • {duty.examName}
-            </p>
+      {/* Reorganized Compact Room Header Card (No Exam Title, Mobile-First) */}
+      <div className="bg-gradient-to-br from-[#151241] via-[#1E2A5E] to-[#1E3A8A] text-white rounded-2xl p-4 shadow-md border border-white/10 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[10px] bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
+            {duty.sessionPeriod} Session
+          </span>
+          <span className="text-[10.5px] bg-white/15 text-blue-50 border border-white/20 font-semibold px-2 py-0.5 rounded-full">
+            {duty.formattedDate}
+          </span>
+        </div>
+
+        <div className="space-y-0.5">
+          <span className="text-[10px] uppercase tracking-wider text-indigo-200/80 font-bold block">
+            Subject(s)
+          </span>
+          <h1 className="font-headline font-black text-lg text-white leading-snug break-words">
+            {duty.subjectName}{duty.subjectCode ? ` (${duty.subjectCode})` : ''}
+          </h1>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/15">
+          <div className="bg-white/10 rounded-lg px-2 py-1.5">
+            <span className="text-[9px] text-indigo-200/80 uppercase tracking-wider font-bold block">
+              Room No.
+            </span>
+            <span className="font-black text-sm text-white flex items-center gap-1 mt-0.5">
+              <DoorOpen className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+              {duty.roomNo}
+            </span>
           </div>
 
-          <div className="flex flex-wrap sm:flex-col items-start sm:items-end justify-between sm:justify-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/10">
-            <div className="text-left sm:text-right">
-              <div className="text-[11px] text-slate-300 uppercase tracking-wider font-semibold">
-                Exam Timing
-              </div>
-              <div className="font-bold text-white text-sm sm:text-base flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-indigo-300" />
-                {duty.sessionTime}
-              </div>
-            </div>
-            <div className="text-left sm:text-right">
-              <div className="text-[11px] text-slate-300 uppercase tracking-wider font-semibold">
-                Room Strength
-              </div>
-              <div className="font-bold text-emerald-300 text-sm sm:text-base">
-                {summary.total} Candidates
-              </div>
-            </div>
+          <div className="bg-white/10 rounded-lg px-2 py-1.5">
+            <span className="text-[9px] text-indigo-200/80 uppercase tracking-wider font-bold block">
+              Timing
+            </span>
+            <span className="font-bold text-[10.5px] text-white leading-tight block mt-0.5">
+              {duty.sessionTime}
+            </span>
+          </div>
+
+          <div className="bg-white/10 rounded-lg px-2 py-1.5">
+            <span className="text-[9px] text-indigo-200/80 uppercase tracking-wider font-bold block">
+              Strength
+            </span>
+            <span className="font-black text-sm text-emerald-300 block mt-0.5">
+              {isPublishedByAdmin ? summary.total : '—'}
+            </span>
           </div>
         </div>
       </div>
+
+      {/* Live Admin Publish Status Gate */}
+      {!isPublishedByAdmin ? (
+        <div className="p-6 rounded-2xl bg-white dark:bg-[#141414] border-[1.5px] border-amber-300/80 dark:border-amber-600/60 text-center space-y-2.5 shadow-2xs">
+          <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/70 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
+          <h2 className="font-headline font-black text-sm text-slate-900 dark:text-white">
+            Room Attendance Not Published
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            Attendance for this room has not been published by the admin yet. Once enabled, the room strength and student attendance list will appear here automatically.
+          </p>
+        </div>
+      ) : (
+        <>
 
       {/* Submission Status Lock Banner (Requirement 11) */}
       {isLocked && submission && (
@@ -428,34 +448,12 @@ export function RoomAttendanceSheet({
         )}
       </div>
 
-      {/* Search Input Box (Requirement 7) */}
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400 dark:text-slate-500" />
-        <Input
-          type="text"
-          placeholder="Search Register Number or Student Name (e.g. 123456 or Rahul)..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="pl-10 h-11 bg-white dark:bg-slate-800/50 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-indigo-600 shadow-2xs"
-        />
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            className="absolute right-3 top-3 text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
-      {/* Student Attendance List Cards (Requirement 6, 8, 19) */}
+      {/* Student Attendance List Cards */}
       <div className="space-y-2.5">
         {filteredStudents.length === 0 ? (
-          <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-            <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No candidates match your search.</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Try another register number or student name.</p>
+          <div className="p-6 text-center bg-white dark:bg-[#141414] rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+            <Users className="w-7 h-7 mx-auto text-slate-400 dark:text-slate-600 mb-2" />
+            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">No students allocated to this room yet.</p>
           </div>
         ) : (
           filteredStudents.map((student, idx) => {
@@ -561,6 +559,8 @@ export function RoomAttendanceSheet({
               : `MARK ALL CANDIDATES TO SUBMIT (${summary.notMarked} REMAINING)`}
           </Button>
         </div>
+      )}
+        </>
       )}
 
       {/* Confirmation & Absent Students Review Modal */}

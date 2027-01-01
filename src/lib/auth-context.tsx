@@ -579,9 +579,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetPassword = async (email: string) => {
     try {
       const cleanEmail = email.trim();
-      const redirectUrl = typeof window !== 'undefined'
-        ? `${window.location.origin}/reset-password`
-        : undefined;
+      const envSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+      const isValidEnvSite =
+        Boolean(envSiteUrl) && !envSiteUrl.toLowerCase().includes('.vercel.app');
+      const isLocalhost =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+      const baseUrl = isValidEnvSite
+        ? envSiteUrl
+        : isLocalhost
+          ? window.location.origin
+          : 'https://dutyflow.in';
+
+      const redirectUrl = `${baseUrl}/reset-password`;
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
         redirectTo: redirectUrl,
       });

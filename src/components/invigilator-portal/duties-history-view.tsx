@@ -175,19 +175,19 @@ export function DutiesHistoryView({ duties }: DutiesHistoryViewProps) {
                 </div>
 
                 {duty.attendanceSubmitted ? (
-                  <Badge className="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 font-bold text-[10px] px-1.5 py-0">
-                    Submitted
+                  <Badge className="bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600 dark:text-white dark:border-emerald-500 font-bold text-[10px] px-2 py-0.5">
+                    Attendance Submitted
                   </Badge>
                 ) : duty.attendanceStatus === 'Correction Requested' ? (
-                  <Badge className="bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-800 font-bold text-[10px] px-1.5 py-0">
+                  <Badge className="bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-800 font-bold text-[10px] px-2 py-0.5">
                     Edit Requested
                   </Badge>
                 ) : (
                   <Badge
                     variant="outline"
-                    className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 font-bold text-[10px] px-1.5 py-0"
+                    className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 font-bold text-[10px] px-2 py-0.5"
                   >
-                    Pending
+                    Attendance Pending
                   </Badge>
                 )}
               </div>
