@@ -1152,20 +1152,47 @@ export function getRoomStudentsForDuty(
     } catch (_) {}
   }
 
-  for (const alloc of allocationsSource) {
-    if (duty.examinationId && alloc.examination?.examId && alloc.examination.examId !== duty.examinationId) {
-      continue;
+  // Pass 1: exact examId match; Pass 2: exact IST YYYY-MM-DD date match
+  const matchedAllocs: SeatingAllocationRecord[] = [];
+  if (duty.examinationId) {
+    for (const alloc of allocationsSource) {
+      if (alloc.examination?.examId === duty.examinationId || alloc.id === duty.examinationId) {
+        matchedAllocs.push(alloc);
+      }
     }
+  }
+  if (matchedAllocs.length === 0 && duty.date) {
+    const targetDateISO = toISTDateString(duty.date);
+    if (targetDateISO) {
+      for (const alloc of allocationsSource) {
+        const allocDateISO = toISTDateString(alloc.examination?.date);
+        if (allocDateISO && allocDateISO === targetDateISO) {
+          matchedAllocs.push(alloc);
+        }
+      }
+    }
+  }
+
+  const cleanRoomLower = targetRoom.toLowerCase();
+  for (const alloc of matchedAllocs) {
     for (const room of alloc.roomPlans || []) {
-      if (String(room.roomNo).trim().toLowerCase() === targetRoom.toLowerCase()) {
+      if (String(room.roomNo).trim().toLowerCase() === cleanRoomLower) {
         for (const bench of room.benches || []) {
           for (const seat of bench.seats || []) {
             if (seat && seat.student && seat.student.rollNo) {
-              const pos = seat.position === 'SIDE_A' ? 'Left' : seat.position === 'SIDE_B' ? 'Right' : seat.position === 'CENTER' ? 'Center' : 'Unassigned';
+              const pos =
+                seat.position === 'SIDE_A'
+                  ? 'Left'
+                  : seat.position === 'SIDE_B'
+                    ? 'Right'
+                    : seat.position === 'CENTER'
+                      ? 'Center'
+                      : 'Unassigned';
               students.push({
-                registerNumber: seat.student.rollNo,
+                registerNumber: String(seat.student.rollNo).trim(),
                 studentName: seat.student.name || 'Candidate',
                 section: seat.student.section || 'A',
+                subject: seat.subjectName || (seat.student as any).subjectName || duty.subjectName || '',
                 benchNumber: `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`,
                 position: pos,
                 status: 'Not Marked',
@@ -1177,14 +1204,29 @@ export function getRoomStudentsForDuty(
     }
   }
 
-  // Deduplicate by register number (returns [] cleanly when no students allocated yet — zero sample data)
+  // Deduplicate by register number and sort strictly:
+  // 1) Subject-wise (alphabetical)  2) Register / Roll Number-wise (ascending natural order)
   const seen = new Set<string>();
-  return students.filter((s) => {
+  const deduped = students.filter((s) => {
     const k = s.registerNumber.toLowerCase();
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
   });
+
+  deduped.sort((a, b) => {
+    const subA = (a.subject || '').trim().toLowerCase();
+    const subB = (b.subject || '').trim().toLowerCase();
+    if (subA !== subB) {
+      return subA.localeCompare(subB, undefined, { numeric: true, sensitivity: 'base' });
+    }
+    return a.registerNumber.localeCompare(b.registerNumber, undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+  });
+
+  return deduped;
 }
 
 /**

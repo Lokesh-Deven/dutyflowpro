@@ -16,7 +16,8 @@ import {
   getAttendanceSubmission,
   requestAttendanceCorrection,
 } from '@/lib/invigilator-portal-service';
-import { isRoomPublished } from '@/lib/room-attendance-publishing-service';
+import { isRoomPublished, fetchRoomPublishMapFromCloud } from '@/lib/room-attendance-publishing-service';
+import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -65,17 +66,74 @@ export function RoomAttendanceSheet({
   const [students, setStudents] = useState<StudentAttendanceRecord[]>([]);
   const [attendanceMap, setAttendanceMap] = useState<Record<string, AttendanceStatus>>({});
   const [submission, setSubmission] = useState<RoomAttendanceSubmission | null>(null);
+  const [publishVersion, setPublishVersion] = useState<number>(0);
 
   const isPublishedByAdmin = useMemo(
     () =>
       Boolean(submission) ||
       isRoomPublished(duty.roomNo, duty.examinationId, session?.institutionId),
-    [submission, duty.roomNo, duty.examinationId, session?.institutionId]
+    [submission, duty.roomNo, duty.examinationId, session?.institutionId, publishVersion]
   );
+
+  // Instant real-time sync listener for admin Publish / Unpublish & tab focus
+  useEffect(() => {
+    const instId = session?.institutionId;
+    if (!instId) return;
+
+    const triggerLivePublishCheck = async () => {
+      try {
+        await fetchRoomPublishMapFromCloud(instId);
+        setPublishVersion((v) => v + 1);
+      } catch (_) {}
+    };
+
+    const handlePublishEvent = () => {
+      setPublishVersion((v) => v + 1);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerLivePublishCheck();
+        refreshDuties();
+      }
+    };
+
+    // Initial fresh cloud check on tab open
+    triggerLivePublishCheck();
+
+    window.addEventListener('dutyflow:room-publishing-changed', handlePublishEvent);
+    window.addEventListener('focus', handleVisibility);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    const channel = supabase
+      .channel(`room_att_live_${instId}_${duty.roomNo}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'saved_allotments',
+          filter: `id=eq.dutyflow_attendance_${instId}`,
+        },
+        () => {
+          triggerLivePublishCheck();
+          refreshDuties();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      window.removeEventListener('dutyflow:room-publishing-changed', handlePublishEvent);
+      window.removeEventListener('focus', handleVisibility);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      supabase.removeChannel(channel);
+    };
+  }, [session?.institutionId, duty.roomNo, refreshDuties]);
 
   // Modal states
   const [isConfirmSubmitOpen, setIsConfirmSubmitOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmittedPopupOpen, setIsSubmittedPopupOpen] = useState(false);
   const [isCorrectionModalOpen, setIsCorrectionModalOpen] = useState(false);
   const [correctionReason, setCorrectionReason] = useState('');
   const [hasDraftSaved, setHasDraftSaved] = useState(false);
@@ -95,8 +153,8 @@ export function RoomAttendanceSheet({
       return;
     }
 
-    // 2. Load fresh students for this duty
-    const rawStudents = getRoomStudentsForDuty(duty);
+    // 2. Load fresh students for this duty strictly scoped to this institution
+    const rawStudents = getRoomStudentsForDuty(duty, session?.institutionId);
     setStudents(rawStudents);
 
     // 3. Load in-progress draft if available
@@ -112,7 +170,7 @@ export function RoomAttendanceSheet({
       });
       setAttendanceMap(initialMap);
     }
-  }, [duty]);
+  }, [duty, session?.institutionId, publishVersion]);
 
   // Handle Mark Attendance
   const handleMarkStatus = useCallback(
@@ -191,11 +249,8 @@ export function RoomAttendanceSheet({
       if (res.success && res.submission) {
         setSubmission(res.submission);
         setIsConfirmSubmitOpen(false);
+        setIsSubmittedPopupOpen(true);
         refreshDuties();
-        toast({
-          title: 'Attendance Submitted Successfully!',
-          description: `Room ${duty.roomNo} attendance has been locked and permanently recorded.`,
-        });
       } else {
         toast({
           variant: 'destructive',
@@ -245,7 +300,7 @@ export function RoomAttendanceSheet({
   const isLocked = Boolean(submission?.isLocked || isViewOnly);
 
   return (
-    <div className="space-y-3 pb-20 w-full">
+    <div className="space-y-3 pb-20 w-full max-w-full overflow-x-hidden">
       {/* Navigation Back Button */}
       {onBack && (
         <button
@@ -448,8 +503,8 @@ export function RoomAttendanceSheet({
         )}
       </div>
 
-      {/* Student Attendance List Cards */}
-      <div className="space-y-2.5">
+      {/* Student Attendance List (Strict Mobile Fit, Subject-wise then Roll No. Ascending) */}
+      <div className="space-y-2 w-full max-w-full overflow-x-hidden">
         {filteredStudents.length === 0 ? (
           <div className="p-6 text-center bg-white dark:bg-[#141414] rounded-2xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
             <Users className="w-7 h-7 mx-auto text-slate-400 dark:text-slate-600 mb-2" />
@@ -460,108 +515,142 @@ export function RoomAttendanceSheet({
             const currentStatus = attendanceMap[student.registerNumber] || 'Not Marked';
             const isPresent = currentStatus === 'Present';
             const isAbsent = currentStatus === 'Absent';
+            const prevSubject = idx > 0 ? (filteredStudents[idx - 1].subject || '').trim() : null;
+            const curSubject = (student.subject || duty.subjectName || '').trim();
+            const showSubjectHeader = curSubject && (prevSubject === null || prevSubject.toLowerCase() !== curSubject.toLowerCase());
 
             return (
-              <div
-                key={student.registerNumber}
-                className={`p-3.5 sm:p-4 rounded-xl border transition-all ${
-                  isPresent
-                    ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 shadow-2xs'
-                    : isAbsent
-                    ? 'bg-rose-50/60 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800 shadow-2xs'
-                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                }`}
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  {/* Student Details (Requirement 8) */}
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-sm sm:text-base text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
-                        {student.registerNumber}
-                      </span>
-                      <span className="font-headline font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base">
-                        {student.studentName}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                      <span className="font-semibold text-indigo-700 dark:text-indigo-400">Section {student.section}</span>
-                      <span>•</span>
-                      <span>Room {duty.roomNo}</span>
-                      {student.benchNumber && (
-                        <>
-                          <span>•</span>
-                          <span className="font-bold text-slate-800 dark:text-slate-200">Bench {student.benchNumber}</span>
-                        </>
-                      )}
-                      {student.position && student.position !== 'Unassigned' && (
-                        <>
-                          <span>•</span>
-                          <span className="text-slate-500 dark:text-slate-400 font-medium">Position: {student.position}</span>
-                        </>
-                      )}
-                    </div>
+              <React.Fragment key={student.registerNumber}>
+                {showSubjectHeader && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[11px] font-extrabold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 break-words">
+                    {curSubject}
                   </div>
+                )}
 
-                  {/* Present / Absent Buttons (Large Mobile-Friendly Tappable Buttons) */}
-                  <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() => handleMarkStatus(student.registerNumber, 'Present')}
-                      className={`flex-1 sm:flex-none min-w-[90px] h-11 sm:h-10 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
-                        isPresent
-                          ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-600/30'
-                          : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30'
-                      } ${isLocked ? 'cursor-not-allowed opacity-90' : ''}`}
-                    >
-                      <Check className={`w-4 h-4 ${isPresent ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
-                      <span>Present</span>
-                    </button>
+                <div
+                  className={`w-full max-w-full p-2.5 rounded-xl border transition-all overflow-hidden ${
+                    isPresent
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                      : isAbsent
+                      ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800'
+                      : 'bg-white dark:bg-[#141414] border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 w-full min-w-0">
+                    {/* Left: Register No + Name + Bench (wraps cleanly, zero overflow) */}
+                    <div className="flex-1 min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                        <span className="font-mono font-black text-[11px] text-slate-900 dark:text-white bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 shrink-0">
+                          {student.registerNumber}
+                        </span>
+                        {student.section && (
+                          <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                            {student.section}
+                          </span>
+                        )}
+                        {student.benchNumber && (
+                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                            {student.benchNumber}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-headline font-bold text-[12.5px] text-slate-900 dark:text-slate-100 leading-snug break-words">
+                        {student.studentName}
+                      </p>
+                    </div>
 
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() => handleMarkStatus(student.registerNumber, 'Absent')}
-                      className={`flex-1 sm:flex-none min-w-[90px] h-11 sm:h-10 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
-                        isAbsent
-                          ? 'bg-rose-600 text-white shadow-md ring-2 ring-rose-600/30'
-                          : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-rose-400 hover:bg-rose-50/50 dark:hover:bg-rose-950/30'
-                      } ${isLocked ? 'cursor-not-allowed opacity-90' : ''}`}
-                    >
-                      <XCircle className={`w-4 h-4 ${isAbsent ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
-                      <span>Absent</span>
-                    </button>
+                    {/* Right: Compact Thumb-Friendly Present / Absent Toggles */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => handleMarkStatus(student.registerNumber, 'Present')}
+                        aria-label={`Mark ${student.studentName} Present`}
+                        className={`h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer ${
+                          isPresent
+                            ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-500'
+                            : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+                        } ${isLocked ? 'cursor-not-allowed opacity-90' : ''}`}
+                      >
+                        <Check className={`w-3.5 h-3.5 shrink-0 ${isPresent ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                        <span>P</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => handleMarkStatus(student.registerNumber, 'Absent')}
+                        aria-label={`Mark ${student.studentName} Absent`}
+                        className={`h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer ${
+                          isAbsent
+                            ? 'bg-rose-600 text-white shadow-sm ring-1 ring-rose-500'
+                            : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-rose-400'
+                        } ${isLocked ? 'cursor-not-allowed opacity-90' : ''}`}
+                      >
+                        <XCircle className={`w-3.5 h-3.5 shrink-0 ${isAbsent ? 'text-white' : 'text-rose-600 dark:text-rose-400'}`} />
+                        <span>A</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </React.Fragment>
             );
           })
         )}
       </div>
 
-      {/* Submit Attendance Button Bar (Requirement 10) */}
+      {/* Submit Attendance Button Bar */}
       {!isLocked && (
-        <div className="pt-4">
+        <div className="pt-3 w-full">
           <Button
             type="button"
-            disabled={!summary.isComplete}
+            disabled={!summary.isComplete || isSubmitting}
             onClick={() => setIsConfirmSubmitOpen(true)}
-            className={`w-full h-12 text-sm font-bold tracking-wider rounded-xl shadow-md transition-all ${
+            className={`w-full h-11 text-xs font-extrabold tracking-wide rounded-xl shadow-md transition-all cursor-pointer ${
               summary.isComplete
-                ? 'bg-[#1E2A5E] hover:bg-[#151D42] text-white'
-                : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                ? 'bg-[#1E2A5E] hover:bg-[#151D42] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white'
+                : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
             }`}
           >
-            <FileCheck2 className="w-5 h-5 mr-2" />
-            {summary.isComplete
-              ? `SUBMIT ATTENDANCE FOR ROOM ${duty.roomNo}`
-              : `MARK ALL CANDIDATES TO SUBMIT (${summary.notMarked} REMAINING)`}
+            <FileCheck2 className="w-4 h-4 mr-1.5 shrink-0" />
+            <span className="truncate">
+              {isSubmitting
+                ? 'Submitting Attendance...'
+                : summary.isComplete
+                ? 'Submit Attendance'
+                : `Mark All Candidates (${summary.notMarked} Remaining)`}
+            </span>
           </Button>
         </div>
       )}
         </>
       )}
+
+      {/* Success Confirmation Pop-up ("Your attendance is submitted. Thank you.") */}
+      <Dialog open={isSubmittedPopupOpen} onOpenChange={setIsSubmittedPopupOpen}>
+        <DialogContent className="w-[calc(100vw-32px)] max-w-[340px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-2xl p-6 text-center shadow-2xl">
+          <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-7 h-7" />
+          </div>
+          <DialogHeader className="space-y-1.5 pt-2">
+            <DialogTitle className="font-headline font-black text-base text-center text-slate-900 dark:text-white">
+              Attendance Submitted
+            </DialogTitle>
+            <DialogDescription className="text-center text-sm font-medium text-slate-700 dark:text-slate-200">
+              Your attendance is submitted. Thank you.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="pt-3">
+            <Button
+              type="button"
+              onClick={() => setIsSubmittedPopupOpen(false)}
+              className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm cursor-pointer"
+            >
+              OK
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmation & Absent Students Review Modal */}
       <Dialog open={isConfirmSubmitOpen} onOpenChange={setIsConfirmSubmitOpen}>
