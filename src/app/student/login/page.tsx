@@ -8,7 +8,7 @@ export const revalidate = 0;
 export default function StudentLoginPage() {
   return (
     <div
-      className="min-h-[100dvh] w-full overflow-x-hidden overscroll-x-none bg-slate-50 dark:bg-[#0B0F19] flex flex-col px-5 py-5 transition-colors duration-200"
+      className="min-h-[100dvh] w-full overflow-x-hidden overscroll-x-none bg-slate-50 dark:bg-[#0B0F19] flex flex-col px-4 py-5 transition-colors duration-200"
       style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
     >
       <main className="w-full flex-1 flex flex-col">

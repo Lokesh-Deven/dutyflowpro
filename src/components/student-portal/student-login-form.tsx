@@ -251,12 +251,12 @@ export function StudentLoginForm() {
       </header>
 
       <div className="my-auto w-full">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65)] px-5 py-6 space-y-5 transition-colors duration-200">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65)] px-5 py-6 space-y-4 transition-colors duration-200">
           {/* Centered Prominent Heading */}
           <div className="text-center">
-            <h1 className="font-headline font-black text-[25.5px] tracking-tight text-slate-900 dark:text-white leading-tight">
+            <h1 className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-tight">
               {viewMode === 'login'
-                ? 'Student Portal'
+                ? 'Student Login'
                 : viewMode === 'reset-verify'
                   ? 'Verify Identity'
                   : 'Set New PIN'}
@@ -605,7 +605,7 @@ export function StudentLoginForm() {
       </div>
 
       {/* Subtle Footer */}
-      <footer className="text-center pt-4 text-[11px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+      <footer className="text-center pt-4 text-[10.5px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
         &copy; {new Date().getFullYear()} DutyFlow. All rights reserved.
       </footer>
     </div>
