@@ -844,9 +844,9 @@ export default function AdminAttendanceKioskPage() {
                 setSubmitError(null);
                 setStatusNotice(null);
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-400 cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 border-[1.5px] border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 text-sm font-bold shadow-sm transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 shrink-0" />
               <span>Back to Room List</span>
             </button>
 
@@ -1198,33 +1198,95 @@ export default function AdminAttendanceKioskPage() {
                           </div>
                         )}
 
-                        {/* Benches / Capacity / Students Grid */}
-                        <div className="grid grid-cols-3 gap-1.5 text-center">
-                          <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
-                            <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                              Benches
-                            </span>
-                            <span className="block text-sm font-black text-slate-900 dark:text-white">
-                              {room.totalBenches}
-                            </span>
-                          </div>
-                          <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
-                            <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                              Capacity
-                            </span>
-                            <span className="block text-sm font-black text-slate-900 dark:text-white">
-                              {room.capacity}
-                            </span>
-                          </div>
-                          <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-1.5 py-1.5">
-                            <span className="block text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                              Students
-                            </span>
-                            <span className="block text-sm font-black text-emerald-700 dark:text-emerald-300">
-                              {room.studentCount}
-                            </span>
-                          </div>
-                        </div>
+                        {/* Total / Present / Absent Grid */}
+                        {(() => {
+                          const hasPresent = isSubmitted && sub;
+                          const presentVal = hasPresent
+                            ? typeof sub.presentCount === 'number'
+                              ? sub.presentCount
+                              : Array.isArray(sub.records)
+                                ? sub.records.filter((r: any) => r?.status !== 'Absent').length
+                                : 'N/A'
+                            : 'N/A';
+                          const absentVal = hasPresent
+                            ? typeof sub.absentCount === 'number'
+                              ? sub.absentCount
+                              : Array.isArray(sub.records)
+                                ? sub.records.filter((r: any) => r?.status === 'Absent').length
+                                : 'N/A'
+                            : 'N/A';
+
+                          return (
+                            <div className="grid grid-cols-3 gap-1.5 text-center">
+                              <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
+                                <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                                  Total
+                                </span>
+                                <span className="block text-sm font-black text-slate-900 dark:text-white">
+                                  {room.studentCount}
+                                </span>
+                              </div>
+                              <div
+                                className={cn(
+                                  'rounded-lg border px-1.5 py-1.5',
+                                  hasPresent
+                                    ? 'bg-emerald-50/75 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
+                                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80'
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'block text-[9px] font-bold uppercase',
+                                    hasPresent
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-slate-400 dark:text-slate-500'
+                                  )}
+                                >
+                                  Present
+                                </span>
+                                <span
+                                  className={cn(
+                                    'block text-sm font-black',
+                                    hasPresent
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
+                                  )}
+                                >
+                                  {presentVal}
+                                </span>
+                              </div>
+                              <div
+                                className={cn(
+                                  'rounded-lg border px-1.5 py-1.5',
+                                  hasPresent
+                                    ? 'bg-rose-50/75 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
+                                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80'
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'block text-[9px] font-bold uppercase',
+                                    hasPresent
+                                      ? 'text-rose-700 dark:text-rose-400'
+                                      : 'text-slate-400 dark:text-slate-500'
+                                  )}
+                                >
+                                  Absent
+                                </span>
+                                <span
+                                  className={cn(
+                                    'block text-sm font-black',
+                                    hasPresent
+                                      ? 'text-rose-700 dark:text-rose-300'
+                                      : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
+                                  )}
+                                >
+                                  {absentVal}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Subject Title */}
                         <div className="rounded-lg bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/60 px-2.5 py-1.5">
