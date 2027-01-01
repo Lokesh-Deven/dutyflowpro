@@ -940,7 +940,7 @@ export default function AdminAttendanceKioskPage() {
                 return (
                   <React.Fragment key={student.registerNumber}>
                     {showHeader && (
-                      <div className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-extrabold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 break-words">
+                      <div className="w-full text-center px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16.5px] leading-snug font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 break-words">
                         {curSub}
                       </div>
                     )}
@@ -1064,9 +1064,8 @@ export default function AdminAttendanceKioskPage() {
               <div className="space-y-1">
                 <Label
                   htmlFor="kiosk-exam"
-                  className="text-[11px] font-extrabold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5"
+                  className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300 flex items-center gap-1.5"
                 >
-                  <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
                   Select Examination
                 </Label>
                 <select
@@ -1082,7 +1081,7 @@ export default function AdminAttendanceKioskPage() {
                     );
                   }}
                   className={cn(
-                    'w-full h-10 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-[13px] font-extrabold tracking-wide text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500',
+                    'w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2.5 text-[13px] font-extrabold tracking-wide text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400',
                     isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
                   )}
                 >
@@ -1101,9 +1100,8 @@ export default function AdminAttendanceKioskPage() {
               <div className="space-y-1">
                 <Label
                   htmlFor="kiosk-session"
-                  className="text-[11px] font-extrabold uppercase tracking-wide text-teal-700 dark:text-teal-300 flex items-center gap-1.5"
+                  className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300 flex items-center gap-1.5"
                 >
-                  <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />
                   Select Session
                 </Label>
                 <select
@@ -1112,7 +1110,7 @@ export default function AdminAttendanceKioskPage() {
                   value={selectedSession?.id || ''}
                   onChange={(e) => setSelectedSessionId(e.target.value)}
                   className={cn(
-                    'w-full h-10 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-[13px] font-extrabold tracking-wide text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500',
+                    'w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-2.5 text-[13px] font-extrabold tracking-wide text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400',
                     isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
                   )}
                 >
@@ -1171,11 +1169,10 @@ export default function AdminAttendanceKioskPage() {
                   const effectiveInvigilator = replacement?.name || room.invigilator || 'Unassigned';
 
                   return (
-                    <div
+                    <article
                       key={room.roomNo}
-                      className="p-[1.5px] rounded-2xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 shadow-sm w-full max-w-full"
+                      className="bg-white dark:bg-[#141414] border-[3px] border-[#1E2A5E] rounded-2xl p-3.5 space-y-2.5 w-full max-w-full overflow-hidden shadow-sm"
                     >
-                      <article className="bg-white dark:bg-[#141414] rounded-[14.5px] p-3.5 space-y-2.5 w-full max-w-full overflow-hidden">
                         {/* Room Header + Status */}
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <div className="flex items-center gap-1.5 font-headline font-black text-[19px] leading-tight text-slate-900 dark:text-white min-w-0">
@@ -1224,71 +1221,63 @@ export default function AdminAttendanceKioskPage() {
 
                           return (
                             <div className="grid grid-cols-3 gap-1.5 text-center">
-                              <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
-                                <span className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                                  Total
-                                </span>
-                                <span className="block text-[15px] font-black text-slate-900 dark:text-white">
-                                  {room.studentCount}
-                                </span>
+                              <div className="p-[1.5px] rounded-xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                                <div className="rounded-[10.5px] bg-white dark:bg-[#141414] px-1.5 py-1.5 h-full flex flex-col items-center justify-center">
+                                  <span className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                                    Total
+                                  </span>
+                                  <span className="block text-[15px] font-black text-slate-900 dark:text-white">
+                                    {room.studentCount}
+                                  </span>
+                                </div>
                               </div>
-                              <div
-                                className={cn(
-                                  'rounded-lg border px-1.5 py-1.5',
-                                  hasPresent
-                                    ? 'bg-emerald-50/75 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
-                                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80'
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    'block text-[10px] font-bold uppercase',
-                                    hasPresent
-                                      ? 'text-emerald-700 dark:text-emerald-400'
-                                      : 'text-slate-400 dark:text-slate-500'
-                                  )}
-                                >
-                                  Present
-                                </span>
-                                <span
-                                  className={cn(
-                                    'block font-black',
-                                    hasPresent
-                                      ? 'text-[15px] text-emerald-700 dark:text-emerald-300'
-                                      : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
-                                  )}
-                                >
-                                  {presentVal}
-                                </span>
+                              <div className="p-[1.5px] rounded-xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                                <div className="rounded-[10.5px] bg-white dark:bg-[#141414] px-1.5 py-1.5 h-full flex flex-col items-center justify-center">
+                                  <span
+                                    className={cn(
+                                      'block text-[10px] font-bold uppercase',
+                                      hasPresent
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-slate-400 dark:text-slate-500'
+                                    )}
+                                  >
+                                    Present
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'block font-black',
+                                      hasPresent
+                                        ? 'text-[15px] text-emerald-700 dark:text-emerald-300'
+                                        : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
+                                    )}
+                                  >
+                                    {presentVal}
+                                  </span>
+                                </div>
                               </div>
-                              <div
-                                className={cn(
-                                  'rounded-lg border px-1.5 py-1.5',
-                                  hasPresent
-                                    ? 'bg-rose-50/75 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
-                                    : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/80'
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    'block text-[10px] font-bold uppercase',
-                                    hasPresent
-                                      ? 'text-rose-700 dark:text-rose-400'
-                                      : 'text-slate-400 dark:text-slate-500'
-                                  )}
-                                >
-                                  Absent
-                                </span>
-                                <span
-                                  className={cn(
-                                    'block font-black',
-                                    hasPresent
-                                      ? 'text-[15px] text-rose-700 dark:text-rose-300'
-                                      : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
-                                  )}
-                                >
-                                  {absentVal}
-                                </span>
+                              <div className="p-[1.5px] rounded-xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                                <div className="rounded-[10.5px] bg-white dark:bg-[#141414] px-1.5 py-1.5 h-full flex flex-col items-center justify-center">
+                                  <span
+                                    className={cn(
+                                      'block text-[10px] font-bold uppercase',
+                                      hasPresent
+                                        ? 'text-rose-700 dark:text-rose-400'
+                                        : 'text-slate-400 dark:text-slate-500'
+                                    )}
+                                  >
+                                    Absent
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'block font-black',
+                                      hasPresent
+                                        ? 'text-[15px] text-rose-700 dark:text-rose-300'
+                                        : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
+                                    )}
+                                  >
+                                    {absentVal}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           );
@@ -1355,8 +1344,7 @@ export default function AdminAttendanceKioskPage() {
                             <span>Take Attendance</span>
                           )}
                         </Button>
-                      </article>
-                    </div>
+                    </article>
                   );
                 })
               )}
