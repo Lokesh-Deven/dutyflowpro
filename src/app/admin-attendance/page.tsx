@@ -848,19 +848,6 @@ export default function AdminAttendanceKioskPage() {
         {activeRoom ? (
           /* ================= TAKE / VIEW ATTENDANCE VIEW ================= */
           <div className="space-y-3 pb-10 w-full max-w-full overflow-x-hidden">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveRoom(null);
-                setSubmitError(null);
-                setStatusNotice(null);
-              }}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl bg-gradient-to-r from-blue-950 via-blue-900 to-blue-800 hover:from-blue-900 hover:via-blue-800 hover:to-blue-700 text-white text-[21px] leading-tight font-bold shadow-md transition-all cursor-pointer"
-            >
-              <ArrowLeft className="w-5 h-5 shrink-0 text-white" />
-              <span>Back to Room List</span>
-            </button>
-
             {isActiveRoomLocked && (
               <div className="w-full rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-3 flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
                 <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
@@ -1128,6 +1115,21 @@ export default function AdminAttendanceKioskPage() {
                 </div>
               </>
             )}
+
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveRoom(null);
+                  setSubmitError(null);
+                  setStatusNotice(null);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back</span>
+              </button>
+            </div>
           </div>
         ) : (
           /* ================= EXAM, SESSION & ROOM LIST ================= */
