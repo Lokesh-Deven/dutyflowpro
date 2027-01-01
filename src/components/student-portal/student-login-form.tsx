@@ -494,7 +494,7 @@ export function StudentLoginForm() {
                     placeholder="e.g. 1A95 or 20261A95"
                     value={registerNumber}
                     onChange={(e) => setRegisterNumber(e.target.value.replace(/\s+/g, '').toUpperCase())}
-                    className={`${inputBaseClass} text-base font-semibold tracking-wider uppercase`}
+                    className={`${inputBaseClass} font-sans text-[11px] font-normal tracking-normal placeholder:font-sans placeholder:text-[11px] placeholder:font-normal placeholder:tracking-normal uppercase`}
                     required
                   />
                 </div>
@@ -519,7 +519,7 @@ export function StudentLoginForm() {
                     placeholder="Enter PIN (default: 1234)"
                     value={pin}
                     onChange={(e) => setPin(e.target.value)}
-                    className={`${inputBaseClass} pr-10 text-base font-semibold`}
+                    className={`${inputBaseClass} pr-10 font-sans text-[11px] font-normal tracking-normal placeholder:font-sans placeholder:text-[11px] placeholder:font-normal placeholder:tracking-normal`}
                     required
                   />
                   <button
@@ -563,7 +563,7 @@ export function StudentLoginForm() {
                     maxLength={3}
                     value={institutionCode}
                     onChange={(e) => setInstitutionCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
-                    className={`${inputBaseClass} text-base font-mono font-bold tracking-widest uppercase`}
+                    className={`${inputBaseClass} font-sans text-[11px] font-normal tracking-normal placeholder:font-sans placeholder:text-[11px] placeholder:font-normal placeholder:tracking-normal`}
                     required
                   />
                 </div>
