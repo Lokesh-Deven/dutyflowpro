@@ -898,20 +898,26 @@ export default function AdminAttendanceKioskPage() {
               </div>
             </div>
 
-            {/* Live Attendance Counts */}
+            {/* Live Attendance Counts (Top) */}
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-1.5">
               <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800">
-                  <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total</div>
-                  <div className="text-sm font-black">{summary.total}</div>
+                <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                  <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                    <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total</div>
+                    <div className="text-sm font-black text-slate-900 dark:text-white">{summary.total}</div>
+                  </div>
                 </div>
-                <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40">
-                  <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Present</div>
-                  <div className="text-sm font-black text-emerald-700 dark:text-emerald-300">{summary.present}</div>
+                <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                  <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                    <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Present</div>
+                    <div className="text-sm font-black text-emerald-700 dark:text-emerald-300">{summary.present}</div>
+                  </div>
                 </div>
-                <div className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40">
-                  <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase">Absent</div>
-                  <div className="text-sm font-black text-rose-700 dark:text-rose-300">{summary.absent}</div>
+                <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                  <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                    <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase">Absent</div>
+                    <div className="text-sm font-black text-rose-700 dark:text-rose-300">{summary.absent}</div>
+                  </div>
                 </div>
               </div>
               {!isActiveRoomLocked && (
@@ -1019,26 +1025,55 @@ export default function AdminAttendanceKioskPage() {
             </div>
 
             {!isActiveRoomLocked && (
-              <div className="flex justify-center w-full">
-                <Button
-                  type="button"
-                  disabled={!summary.isComplete || isSubmitting}
-                  onClick={handleSubmitAttendance}
-                  className="w-full max-w-full h-12 px-6 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-[17px] leading-tight tracking-wide gap-2 cursor-pointer disabled:opacity-50 shadow-md"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                      <span>Submitting Attendance...</span>
-                    </>
-                  ) : (
-                    <>
-                      <FileCheck2 className="w-5 h-5 shrink-0" />
-                      <span>Submit Attendance</span>
-                    </>
-                  )}
-                </Button>
-              </div>
+              <>
+                {/* Live Attendance Counts (Bottom — Confirm Before Submission) */}
+                <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-1.5">
+                  <div className="grid grid-cols-3 gap-1.5 text-center">
+                    <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                      <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                        <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total</div>
+                        <div className="text-sm font-black text-slate-900 dark:text-white">{summary.total}</div>
+                      </div>
+                    </div>
+                    <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                      <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                        <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Present</div>
+                        <div className="text-sm font-black text-emerald-700 dark:text-emerald-300">{summary.present}</div>
+                      </div>
+                    </div>
+                    <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                      <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                        <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase">Absent</div>
+                        <div className="text-sm font-black text-rose-700 dark:text-rose-300">{summary.absent}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[10.5px] text-center font-medium text-slate-500 dark:text-slate-400">
+                    Please confirm the list of absentees before submission.
+                  </p>
+                </div>
+
+                <div className="flex justify-center w-full">
+                  <Button
+                    type="button"
+                    disabled={!summary.isComplete || isSubmitting}
+                    onClick={handleSubmitAttendance}
+                    className="w-full max-w-full h-12 px-6 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-[17px] leading-tight tracking-wide gap-2 cursor-pointer disabled:opacity-50 shadow-md"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                        <span>Submitting Attendance...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileCheck2 className="w-5 h-5 shrink-0" />
+                        <span>Submit Attendance</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </>
             )}
           </div>
         ) : (
