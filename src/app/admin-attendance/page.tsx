@@ -31,8 +31,7 @@ import {
   Loader2,
   DoorOpen,
   Users,
-  Check,
-  XCircle,
+  Clock,
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
@@ -47,6 +46,7 @@ import { cn } from '@/lib/utils';
 type KioskTheme = 'dark' | 'light';
 const KIOSK_THEME_KEY = 'dutyflow_admin_attendance_kiosk_theme';
 const KIOSK_SELECTION_LOCK_KEY = 'dutyflow_admin_attendance_kiosk_selection_locked';
+const KIOSK_SELECTION_PIN_KEY = 'dutyflow_admin_attendance_kiosk_selection_pin';
 const LOCKED_ATTENDANCE_MESSAGE =
   'Attendance has already been submitted and is locked. To make any changes, please request an edit from the Exam Admin.';
 
@@ -96,8 +96,12 @@ export default function AdminAttendanceKioskPage() {
   const [invigilatorDirectory, setInvigilatorDirectory] = useState<InvigilatorOption[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
 
-  // Lock Selection toggle state (persisted across room navigation & refreshes)
+  // PIN-protected Lock Selection state (persisted across room navigation & refreshes)
   const [isSelectionLocked, setIsSelectionLocked] = useState(false);
+  const [selectionPin, setSelectionPin] = useState('');
+  const [pinModalMode, setPinModalMode] = useState<'lock' | 'unlock' | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
 
   // Replace Invigilator modal state
   const [replaceModalRoom, setReplaceModalRoom] = useState<AttendanceRoomRow | null>(null);
@@ -127,20 +131,56 @@ export default function AdminAttendanceKioskPage() {
         document.documentElement.classList.add('dark');
       }
       const savedLock = localStorage.getItem(KIOSK_SELECTION_LOCK_KEY);
-      if (savedLock === 'true') {
+      const savedPin = localStorage.getItem(KIOSK_SELECTION_PIN_KEY) || '';
+      if (savedLock === 'true' && savedPin) {
         setIsSelectionLocked(true);
+        setSelectionPin(savedPin);
       }
     } catch (_) {}
   }, []);
 
-  const toggleSelectionLock = () => {
-    setIsSelectionLocked((prev) => {
-      const next = !prev;
+  const handleOpenPinModal = () => {
+    setPinInput('');
+    setPinError(null);
+    setPinModalMode(isSelectionLocked ? 'unlock' : 'lock');
+  };
+
+  const handleConfirmPinModal = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const entered = pinInput.trim();
+    if (!entered) {
+      setPinError('Please enter a PIN / password.');
+      return;
+    }
+
+    if (pinModalMode === 'lock') {
+      setSelectionPin(entered);
+      setIsSelectionLocked(true);
       try {
-        localStorage.setItem(KIOSK_SELECTION_LOCK_KEY, String(next));
+        localStorage.setItem(KIOSK_SELECTION_LOCK_KEY, 'true');
+        localStorage.setItem(KIOSK_SELECTION_PIN_KEY, entered);
       } catch (_) {}
-      return next;
-    });
+      setPinModalMode(null);
+      setPinInput('');
+      setPinError(null);
+      return;
+    }
+
+    if (pinModalMode === 'unlock') {
+      if (entered !== selectionPin) {
+        setPinError('Incorrect PIN. Please try again.');
+        return;
+      }
+      setIsSelectionLocked(false);
+      setSelectionPin('');
+      try {
+        localStorage.removeItem(KIOSK_SELECTION_LOCK_KEY);
+        localStorage.removeItem(KIOSK_SELECTION_PIN_KEY);
+      } catch (_) {}
+      setPinModalMode(null);
+      setPinInput('');
+      setPinError(null);
+    }
   };
 
   const toggleTheme = () => {
@@ -245,8 +285,13 @@ export default function AdminAttendanceKioskPage() {
     setSelectedExamName('');
     setSelectedSessionId('');
     setIsSelectionLocked(false);
+    setSelectionPin('');
+    setPinModalMode(null);
+    setPinInput('');
+    setPinError(null);
     try {
       localStorage.removeItem(KIOSK_SELECTION_LOCK_KEY);
+      localStorage.removeItem(KIOSK_SELECTION_PIN_KEY);
     } catch (_) {}
     setEmail('');
     setPassword('');
@@ -933,15 +978,14 @@ export default function AdminAttendanceKioskPage() {
                               handleSetStudentStatus(student.registerNumber, 'Present');
                             }}
                             className={cn(
-                              'h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1',
+                              'w-10 h-9 rounded-lg font-black text-sm leading-none flex items-center justify-center',
                               isActiveRoomLocked ? 'cursor-not-allowed opacity-90' : 'cursor-pointer',
                               isPresent
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                             )}
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>P</span>
+                            P
                           </button>
                           <button
                             type="button"
@@ -951,15 +995,14 @@ export default function AdminAttendanceKioskPage() {
                               handleSetStudentStatus(student.registerNumber, 'Absent');
                             }}
                             className={cn(
-                              'h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1',
+                              'w-10 h-9 rounded-lg font-black text-sm leading-none flex items-center justify-center',
                               isActiveRoomLocked ? 'cursor-not-allowed opacity-90' : 'cursor-pointer',
                               isAbsent
                                 ? 'bg-rose-600 text-white'
                                 : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                             )}
                           >
-                            <XCircle className="w-3.5 h-3.5" />
-                            <span>A</span>
+                            A
                           </button>
                         </div>
                       </div>
@@ -1082,7 +1125,7 @@ export default function AdminAttendanceKioskPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={toggleSelectionLock}
+                onClick={handleOpenPinModal}
                 className={cn(
                   'w-full h-9 rounded-lg font-bold text-xs gap-1.5 cursor-pointer transition-colors',
                   isSelectionLocked
@@ -1104,8 +1147,8 @@ export default function AdminAttendanceKioskPage() {
               </Button>
             </div>
 
-            {/* Ordered Room List — Mirroring Invigilator Admin Cards */}
-            <div className="space-y-2.5">
+            {/* Ordered Room List — Multi-Shade Blue Gradient Border Cards */}
+            <div className="space-y-3.5">
               {isLoadingData ? (
                 <div className="p-8 text-center">
                   <Loader2 className="w-6 h-6 animate-spin text-indigo-600 dark:text-indigo-400 mx-auto" />
@@ -1119,119 +1162,129 @@ export default function AdminAttendanceKioskPage() {
                   const sub = findRoomSubmission(room.roomNo);
                   const isSubmitted = Boolean(sub);
                   const replacement = replacedInvigilators[getRoomReplaceKey(room.roomNo)];
-                  const effectiveInvigilator = replacement?.name || room.invigilator || 'Not Assigned';
+                  const effectiveInvigilator = replacement?.name || room.invigilator || 'Unassigned';
 
                   return (
-                    <article
+                    <div
                       key={room.roomNo}
-                      className="bg-white dark:bg-[#141414] border-[1.5px] border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5 w-full max-w-full overflow-hidden"
+                      className="p-[3.5px] rounded-2xl bg-gradient-to-br from-blue-800 via-blue-500 to-sky-400 shadow-sm w-full max-w-full"
                     >
-                      {/* Room Header + Status */}
-                      <div className="flex items-center justify-between gap-2 min-w-0">
-                        <div className="flex items-center gap-1.5 font-headline font-black text-base text-slate-900 dark:text-white min-w-0">
-                          <DoorOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                          <span className="truncate">Room {room.roomNo}</span>
-                        </div>
-                        {isSubmitted ? (
-                          <Badge className="bg-emerald-600 text-white border-emerald-600 text-[10px] font-bold px-2 py-0.5 shrink-0">
-                            Attendance Submitted
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 text-[10px] font-bold px-2 py-0.5 shrink-0"
-                          >
-                            Attendance Pending
-                          </Badge>
-                        )}
-                      </div>
-
-                      {/* Benches / Capacity / Students Grid */}
-                      <div className="grid grid-cols-3 gap-1.5 text-center">
-                        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                            Benches
-                          </span>
-                          <span className="block text-sm font-black text-slate-900 dark:text-white">
-                            {room.totalBenches}
-                          </span>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
-                            Capacity
-                          </span>
-                          <span className="block text-sm font-black text-slate-900 dark:text-white">
-                            {room.capacity}
-                          </span>
-                        </div>
-                        <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-1.5 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
-                            Students
-                          </span>
-                          <span className="block text-sm font-black text-emerald-700 dark:text-emerald-300">
-                            {room.studentCount}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Subject Title */}
-                      <div className="rounded-lg bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/60 px-2.5 py-1.5">
-                        <span className="block text-[9px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-                          Subject
-                        </span>
-                        <p className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
-                          {room.subject || 'Prescribed Subjects'}
-                        </p>
-                      </div>
-
-                      {/* Invigilator Name + Replace Invigilator */}
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-2.5 py-2 min-w-0">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                              Invigilator
-                            </span>
-                            {replacement && (
-                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
-                                Replaced
-                              </span>
-                            )}
+                      <article className="bg-white dark:bg-[#141414] rounded-[13px] p-3.5 space-y-2.5 w-full max-w-full overflow-hidden">
+                        {/* Room Header + Status */}
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <div className="flex items-center gap-1.5 font-headline font-black text-base text-slate-900 dark:text-white min-w-0">
+                            <DoorOpen className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
+                            <span className="truncate">Room {room.roomNo}</span>
                           </div>
-                          <p className="text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
-                            {effectiveInvigilator}
+                          {isSubmitted ? (
+                            <Badge className="bg-emerald-600 text-white border-emerald-600 text-[10px] font-bold px-2 py-0.5 shrink-0">
+                              Attendance Submitted
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 text-[10px] font-bold px-2 py-0.5 shrink-0"
+                            >
+                              Attendance Pending
+                            </Badge>
+                          )}
+                        </div>
+
+                        {/* Session Timing */}
+                        {selectedSession?.formattedTimings && (
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 dark:text-sky-300 min-w-0">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{selectedSession.formattedTimings}</span>
+                          </div>
+                        )}
+
+                        {/* Benches / Capacity / Students Grid */}
+                        <div className="grid grid-cols-3 gap-1.5 text-center">
+                          <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
+                            <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                              Benches
+                            </span>
+                            <span className="block text-sm font-black text-slate-900 dark:text-white">
+                              {room.totalBenches}
+                            </span>
+                          </div>
+                          <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
+                            <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                              Capacity
+                            </span>
+                            <span className="block text-sm font-black text-slate-900 dark:text-white">
+                              {room.capacity}
+                            </span>
+                          </div>
+                          <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-1.5 py-1.5">
+                            <span className="block text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
+                              Students
+                            </span>
+                            <span className="block text-sm font-black text-emerald-700 dark:text-emerald-300">
+                              {room.studentCount}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Subject Title */}
+                        <div className="rounded-lg bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/60 px-2.5 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                            Subject
+                          </span>
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
+                            {room.subject || 'Prescribed Subjects'}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReplaceModal(room)}
-                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/50 cursor-pointer"
-                        >
-                          <UserCog className="w-3 h-3 shrink-0" />
-                          <span className="whitespace-nowrap">Replace</span>
-                        </button>
-                      </div>
 
-                      {/* Action Button */}
-                      <Button
-                        type="button"
-                        onClick={() => handleOpenRoom(room)}
-                        className={cn(
-                          'w-full h-9 rounded-md font-bold text-xs cursor-pointer gap-1.5',
-                          isSubmitted
-                            ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700'
-                            : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-                        )}
-                      >
-                        {isSubmitted ? (
-                          <>
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>View Attendance</span>
-                          </>
-                        ) : (
-                          <span>Take Attendance</span>
-                        )}
-                      </Button>
-                    </article>
+                        {/* Invigilator Name + Replace Invigilator */}
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-2.5 py-2 min-w-0">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                Invigilator
+                              </span>
+                              {replacement && (
+                                <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                                  Replaced
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
+                              {effectiveInvigilator}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenReplaceModal(room)}
+                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-sky-300 text-[10px] font-bold hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+                          >
+                            <UserCog className="w-3 h-3 shrink-0" />
+                            <span className="whitespace-nowrap">Replace</span>
+                          </button>
+                        </div>
+
+                        {/* Action Button */}
+                        <Button
+                          type="button"
+                          onClick={() => handleOpenRoom(room)}
+                          className={cn(
+                            'w-full h-9 rounded-md font-bold text-xs cursor-pointer gap-1.5',
+                            isSubmitted
+                              ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700'
+                              : 'bg-blue-600 hover:bg-blue-500 text-white'
+                          )}
+                        >
+                          {isSubmitted ? (
+                            <>
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>View Attendance</span>
+                            </>
+                          ) : (
+                            <span>Take Attendance</span>
+                          )}
+                        </Button>
+                      </article>
+                    </div>
                   );
                 })
               )}
@@ -1239,6 +1292,92 @@ export default function AdminAttendanceKioskPage() {
           </div>
         )}
       </main>
+
+      {/* PIN / Password Lock & Unlock Selection Modal */}
+      <Dialog
+        open={pinModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPinModalMode(null);
+            setPinInput('');
+            setPinError(null);
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-32px)] max-w-[340px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-2xl">
+          <DialogHeader className="space-y-1">
+            <DialogTitle className="font-headline font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
+              {pinModalMode === 'unlock' ? (
+                <Unlock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              ) : (
+                <Lock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              )}
+              {pinModalMode === 'unlock' ? 'Unlock Selection' : 'Lock Selection'}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 dark:text-slate-300">
+              {pinModalMode === 'unlock'
+                ? 'Enter the PIN / password you set to unlock the examination and session dropdowns.'
+                : 'Set a PIN / password to prevent accidental changes to the examination and session.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleConfirmPinModal} className="space-y-3 pt-1">
+            <div className="space-y-1.5">
+              <Label
+                htmlFor="kiosk-selection-pin"
+                className="text-xs font-bold text-slate-700 dark:text-slate-200"
+              >
+                Enter PIN / Password
+              </Label>
+              <Input
+                id="kiosk-selection-pin"
+                type="password"
+                inputMode="text"
+                autoFocus
+                placeholder="e.g. 1234"
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value);
+                  if (pinError) setPinError(null);
+                }}
+                className="h-10 rounded-lg bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-sm font-bold"
+              />
+              {pinError && (
+                <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{pinError}</span>
+                </p>
+              )}
+            </div>
+
+            <DialogFooter className="flex flex-row gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setPinModalMode(null);
+                  setPinInput('');
+                  setPinError(null);
+                }}
+                className="flex-1 h-9 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className={cn(
+                  'flex-1 h-9 rounded-lg text-white text-xs font-bold cursor-pointer',
+                  pinModalMode === 'unlock'
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-indigo-600 hover:bg-indigo-500'
+                )}
+              >
+                {pinModalMode === 'unlock' ? 'Unlock' : 'Lock'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Replace Invigilator Modal */}
       <Dialog
