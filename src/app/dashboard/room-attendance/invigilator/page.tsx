@@ -19,6 +19,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import {
   buildAttendanceExamGroups,
+  pickDefaultActiveSession,
   buildSessionRoomRows,
   AttendanceExamGroup,
   AttendanceSessionItem,
@@ -99,14 +100,14 @@ export default function InvigilatorAttendancePage() {
     });
   }, [availableSessions]);
 
-  // Resolve currently selected session (defaults to first session of selected examination)
+  // Resolve currently selected session (defaults to active/today/upcoming session)
   const selectedSession: AttendanceSessionItem | null = useMemo(() => {
     if (availableSessions.length === 0) return null;
     if (selectedSessionId) {
       const found = availableSessions.find((s) => s.id === selectedSessionId);
       if (found) return found;
     }
-    return availableSessions[0];
+    return pickDefaultActiveSession(availableSessions);
   }, [availableSessions, selectedSessionId]);
 
   // Keep dropdown state aligned when examGroups or selectedExamGroup changes
@@ -125,7 +126,8 @@ export default function InvigilatorAttendancePage() {
   const handleExamChange = (examName: string) => {
     setSelectedExamName(examName);
     const group = examGroups.find((g) => g.examName === examName);
-    setSelectedSessionId(group?.sessions[0]?.id || '');
+    const defaultSess = group ? pickDefaultActiveSession(group.sessions) : null;
+    setSelectedSessionId(defaultSess?.id || '');
     setSearchQuery('');
   };
 

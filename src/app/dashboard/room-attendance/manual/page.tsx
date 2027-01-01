@@ -19,6 +19,7 @@ import {
 import { RoomAttendanceSubmission, StudentAttendanceRecord } from '@/lib/invigilator-portal-types';
 import {
   buildAttendanceExamGroups,
+  pickDefaultActiveSession,
   buildSessionRoomRows,
   AttendanceExamGroup,
   AttendanceSessionItem,
@@ -149,7 +150,7 @@ export default function RoomAttendanceManualPage() {
       const found = availableSessions.find((s) => s.id === selectedSessionId);
       if (found) return found;
     }
-    return availableSessions[0];
+    return pickDefaultActiveSession(availableSessions);
   }, [availableSessions, selectedSessionId]);
 
   useEffect(() => {

@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase';
 import { RoomAttendanceSubmission, StudentAttendanceRecord } from '@/lib/invigilator-portal-types';
 import {
   buildAttendanceExamGroups,
+  pickDefaultActiveSession,
   buildSessionRoomRows,
   AttendanceExamGroup,
   AttendanceSessionItem,
@@ -128,7 +129,7 @@ export default function AttendanceStatusPage() {
       const found = availableSessions.find((s) => s.id === selectedSessionId);
       if (found) return found;
     }
-    return availableSessions[0];
+    return pickDefaultActiveSession(availableSessions);
   }, [availableSessions, selectedSessionId]);
 
   useEffect(() => {
@@ -146,7 +147,8 @@ export default function AttendanceStatusPage() {
   const handleExamChange = (examName: string) => {
     setSelectedExamName(examName);
     const group = examGroups.find((g) => g.examName === examName);
-    setSelectedSessionId(group?.sessions[0]?.id || '');
+    const defaultSess = group ? pickDefaultActiveSession(group.sessions) : null;
+    setSelectedSessionId(defaultSess?.id || '');
     setSearchQuery('');
   };
 

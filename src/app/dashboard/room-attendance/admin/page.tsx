@@ -13,6 +13,7 @@ import {
 import { RoomAttendanceSubmission, StudentAttendanceRecord } from '@/lib/invigilator-portal-types';
 import {
   buildAttendanceExamGroups,
+  pickDefaultActiveSession,
   buildSessionRoomRows,
   AttendanceExamGroup,
   AttendanceSessionItem,
@@ -155,14 +156,14 @@ export default function AdminAttendancePage() {
     });
   }, [availableSessions]);
 
-  // Resolve currently selected session
+  // Resolve currently selected session (defaults to active/today/upcoming session)
   const selectedSession: AttendanceSessionItem | null = useMemo(() => {
     if (availableSessions.length === 0) return null;
     if (selectedSessionId) {
       const found = availableSessions.find((s) => s.id === selectedSessionId);
       if (found) return found;
     }
-    return availableSessions[0];
+    return pickDefaultActiveSession(availableSessions);
   }, [availableSessions, selectedSessionId]);
 
   // Keep dropdown state aligned

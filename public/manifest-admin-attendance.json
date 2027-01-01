@@ -1,0 +1,19 @@
+{
+  "name": "DutyFlow Attendance",
+  "short_name": "DutyFlow Attendance",
+  "description": "Standalone DutyFlow Admin Attendance floor-walk portal",
+  "start_url": "/admin-attendance",
+  "scope": "/admin-attendance",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0F19",
+  "theme_color": "#1E2A5E",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
