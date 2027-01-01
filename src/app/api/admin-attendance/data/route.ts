@@ -54,6 +54,21 @@ export async function GET(req: NextRequest) {
     const allocations: any[] = [];
     const savedAllotments: any[] = [];
     let attendanceSubmissions: any[] = [];
+    let replacedInvigilators: Record<string, { id: string; name: string; replacedAt?: string }> = {};
+    const invigilatorMap = new Map<string, { id: string; name: string; designation?: string }>();
+
+    const addInv = (id?: any, name?: any, designation?: any) => {
+      const cleanName = String(name || '').trim();
+      if (!cleanName) return;
+      const key = cleanName.toLowerCase();
+      if (!invigilatorMap.has(key)) {
+        invigilatorMap.set(key, {
+          id: String(id || cleanName),
+          name: cleanName,
+          designation: designation ? String(designation).trim() : undefined,
+        });
+      }
+    };
 
     for (const row of rows || []) {
       const rowId = String(row.id || '');
@@ -63,7 +78,19 @@ export async function GET(req: NextRequest) {
         if (Array.isArray(row.assignments?.attendanceSubmissions)) {
           attendanceSubmissions = row.assignments.attendanceSubmissions;
         }
+        if (
+          row.assignments?.replacedInvigilators &&
+          typeof row.assignments.replacedInvigilators === 'object'
+        ) {
+          replacedInvigilators = row.assignments.replacedInvigilators;
+        }
         continue;
+      }
+
+      if (Array.isArray(row.invigilators)) {
+        for (const inv of row.invigilators) {
+          addInv(inv?.id, inv?.name, inv?.designation);
+        }
       }
 
       if (recType === 'SeatingAllocation' || row.assignments?.seatingAllocation) {
@@ -104,6 +131,23 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Also pull from profiles.invigilator_directory if available
+    const { data: profileRow } = await db
+      .from('profiles')
+      .select('invigilator_directory')
+      .eq('id', instId)
+      .maybeSingle();
+
+    if (Array.isArray((profileRow as any)?.invigilator_directory)) {
+      for (const inv of (profileRow as any).invigilator_directory) {
+        addInv(inv?.id, inv?.name, inv?.designation);
+      }
+    }
+
+    const invigilatorDirectory = Array.from(invigilatorMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+
     return NextResponse.json(
       {
         success: true,
@@ -117,6 +161,8 @@ export async function GET(req: NextRequest) {
         allocations,
         savedAllotments,
         attendanceSubmissions,
+        replacedInvigilators,
+        invigilatorDirectory,
       },
       { headers: NO_CACHE_HEADERS }
     );

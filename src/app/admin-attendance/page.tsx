@@ -38,11 +38,15 @@ import {
   AlertCircle,
   RefreshCw,
   FileCheck2,
+  Lock,
+  UserCog,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 type KioskTheme = 'dark' | 'light';
 const KIOSK_THEME_KEY = 'dutyflow_admin_attendance_kiosk_theme';
+const LOCKED_ATTENDANCE_MESSAGE =
+  'Attendance has already been submitted and is locked. To make any changes, please request an edit from the Exam Admin.';
 
 interface KioskSessionInfo {
   institutionId: string;
@@ -61,6 +65,12 @@ interface KioskStudent {
   position: string;
 }
 
+interface InvigilatorOption {
+  id: string;
+  name: string;
+  designation?: string;
+}
+
 export default function AdminAttendanceKioskPage() {
   const [theme, setTheme] = useState<KioskTheme>('dark');
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
@@ -77,15 +87,25 @@ export default function AdminAttendanceKioskPage() {
   const [allocations, setAllocations] = useState<any[]>([]);
   const [savedAllotments, setSavedAllotments] = useState<any[]>([]);
   const [submissions, setSubmissions] = useState<any[]>([]);
+  const [replacedInvigilators, setReplacedInvigilators] = useState<
+    Record<string, { id: string; name: string; replacedAt?: string }>
+  >({});
+  const [invigilatorDirectory, setInvigilatorDirectory] = useState<InvigilatorOption[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+
+  // Replace Invigilator modal state
+  const [replaceModalRoom, setReplaceModalRoom] = useState<AttendanceRoomRow | null>(null);
+  const [selectedReplacementId, setSelectedReplacementId] = useState('');
+  const [isSavingReplacement, setIsSavingReplacement] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error' | 'locked'; message: string } | null>(null);
 
   // Selection state
   const [selectedExamName, setSelectedExamName] = useState('');
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [activeRoom, setActiveRoom] = useState<AttendanceRoomRow | null>(null);
 
-  // Taking attendance state
-  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'Present' | 'Absent' | 'Not Marked'>>({});
+  // Taking / Viewing attendance state
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'Present' | 'Absent'>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmittedPopupOpen, setIsSubmittedPopupOpen] = useState(false);
@@ -134,6 +154,14 @@ export default function AdminAttendanceKioskPage() {
         setAllocations(Array.isArray(json.allocations) ? json.allocations : []);
         setSavedAllotments(Array.isArray(json.savedAllotments) ? json.savedAllotments : []);
         setSubmissions(Array.isArray(json.attendanceSubmissions) ? json.attendanceSubmissions : []);
+        setReplacedInvigilators(
+          json.replacedInvigilators && typeof json.replacedInvigilators === 'object'
+            ? json.replacedInvigilators
+            : {}
+        );
+        setInvigilatorDirectory(
+          Array.isArray(json.invigilatorDirectory) ? json.invigilatorDirectory : []
+        );
         return true;
       }
       return false;
@@ -269,65 +297,102 @@ export default function AdminAttendanceKioskPage() {
     [submissions, selectedSession]
   );
 
-  // Extract & strictly sort students Subject-wise -> Register / Roll Number-wise (ascending)
-  const activeRoomStudents: KioskStudent[] = useMemo(() => {
-    if (!activeRoom || !selectedSession?.allocation) return [];
-    const targetRoom = String(activeRoom.roomNo).trim().toLowerCase();
-    const list: KioskStudent[] = [];
+  // Helper to extract & sort students strictly Subject-wise -> Register / Roll Number-wise (ascending)
+  const extractOrderedRoomStudents = useCallback(
+    (room: AttendanceRoomRow | null, sess: AttendanceSessionItem | null): KioskStudent[] => {
+      if (!room || !sess?.allocation) return [];
+      const targetRoom = String(room.roomNo).trim().toLowerCase();
+      const list: KioskStudent[] = [];
 
-    for (const rp of selectedSession.allocation.roomPlans || []) {
-      if (String(rp.roomNo).trim().toLowerCase() !== targetRoom) continue;
-      for (const bench of rp.benches || []) {
-        for (const seat of bench.seats || []) {
-          if (!seat?.student?.rollNo) continue;
-          const pos =
-            seat.position === 'SIDE_A'
-              ? 'Left'
-              : seat.position === 'SIDE_B'
-                ? 'Right'
-                : seat.position === 'CENTER'
-                  ? 'Center'
-                  : '';
-          list.push({
-            registerNumber: String(seat.student.rollNo).trim(),
-            studentName: seat.student.name || 'Candidate',
-            section: seat.student.section || '',
-            subject: seat.subjectName || activeRoom.subject || '',
-            benchNumber: `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`,
-            position: pos,
-          });
+      for (const rp of sess.allocation.roomPlans || []) {
+        if (String(rp.roomNo).trim().toLowerCase() !== targetRoom) continue;
+        for (const bench of rp.benches || []) {
+          for (const seat of bench.seats || []) {
+            if (!seat?.student?.rollNo) continue;
+            const pos =
+              seat.position === 'SIDE_A'
+                ? 'Left'
+                : seat.position === 'SIDE_B'
+                  ? 'Right'
+                  : seat.position === 'CENTER'
+                    ? 'Center'
+                    : '';
+            list.push({
+              registerNumber: String(seat.student.rollNo).trim(),
+              studentName: seat.student.name || 'Candidate',
+              section: seat.student.section || '',
+              subject: seat.subjectName || room.subject || '',
+              benchNumber: `${bench.side === 'LEFT' ? 'L' : bench.side === 'MIDDLE' ? 'M' : 'R'}${bench.benchNumber}`,
+              position: pos,
+            });
+          }
         }
       }
-    }
 
-    const seen = new Set<string>();
-    const deduped = list.filter((s) => {
-      const k = s.registerNumber.toLowerCase();
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-
-    deduped.sort((a, b) => {
-      const subA = (a.subject || '').trim().toLowerCase();
-      const subB = (b.subject || '').trim().toLowerCase();
-      if (subA !== subB) {
-        return subA.localeCompare(subB, undefined, { numeric: true, sensitivity: 'base' });
-      }
-      return a.registerNumber.localeCompare(b.registerNumber, undefined, {
-        numeric: true,
-        sensitivity: 'base',
+      const seen = new Set<string>();
+      const deduped = list.filter((s) => {
+        const k = s.registerNumber.toLowerCase();
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
       });
-    });
 
-    return deduped;
-  }, [activeRoom, selectedSession]);
+      deduped.sort((a, b) => {
+        const subA = (a.subject || '').trim().toLowerCase();
+        const subB = (b.subject || '').trim().toLowerCase();
+        if (subA !== subB) {
+          return subA.localeCompare(subB, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return a.registerNumber.localeCompare(b.registerNumber, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        });
+      });
+
+      return deduped;
+    },
+    []
+  );
+
+  const activeRoomStudents: KioskStudent[] = useMemo(
+    () => extractOrderedRoomStudents(activeRoom, selectedSession),
+    [activeRoom, selectedSession, extractOrderedRoomStudents]
+  );
+
+  const activeRoomSubmission = useMemo(
+    () => (activeRoom ? findRoomSubmission(activeRoom.roomNo) : null),
+    [activeRoom, findRoomSubmission]
+  );
+  const isActiveRoomLocked = Boolean(activeRoomSubmission);
+
+  const getRoomReplaceKey = useCallback(
+    (roomNo: string) => `${selectedSession?.id || 'session'}__${roomNo}`,
+    [selectedSession?.id]
+  );
+
+  const showNotice = useCallback(
+    (type: 'success' | 'error' | 'locked', message: string, durationMs = 4000) => {
+      setStatusNotice({ type, message });
+      if (durationMs > 0) {
+        window.setTimeout(() => {
+          setStatusNotice((curr) => (curr?.message === message ? null : curr));
+        }, durationMs);
+      }
+    },
+    []
+  );
 
   const handleOpenRoom = (room: AttendanceRoomRow) => {
     setSubmitError(null);
+    setStatusNotice(null);
     setActiveRoom(room);
     const existing = findRoomSubmission(room.roomNo);
-    const initial: Record<string, 'Present' | 'Absent' | 'Not Marked'> = {};
+    const students = extractOrderedRoomStudents(room, selectedSession);
+    const initial: Record<string, 'Present' | 'Absent'> = {};
+    // Default every allocated student to Present on Take Attendance
+    for (const s of students) {
+      initial[s.registerNumber] = 'Present';
+    }
     if (existing && Array.isArray(existing.records)) {
       for (const r of existing.records) {
         if (r?.registerNumber) {
@@ -339,39 +404,92 @@ export default function AdminAttendanceKioskPage() {
     setAttendanceMap(initial);
   };
 
+  const handleOpenReplaceModal = (room: AttendanceRoomRow) => {
+    const existing = replacedInvigilators[getRoomReplaceKey(room.roomNo)];
+    const currentName = existing?.name || room.invigilator || '';
+    const matched = invigilatorDirectory.find(
+      (inv) => inv.name.toLowerCase() === currentName.toLowerCase()
+    );
+    setSelectedReplacementId(matched?.id || '');
+    setReplaceModalRoom(room);
+  };
+
+  const handleSaveReplacement = async () => {
+    if (!replaceModalRoom || !selectedSession || !selectedReplacementId) return;
+    const chosen = invigilatorDirectory.find((inv) => inv.id === selectedReplacementId);
+    if (!chosen) return;
+
+    setIsSavingReplacement(true);
+    try {
+      const res = await fetch('/api/admin-attendance/replace-invigilator', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: selectedSession.id,
+          roomNo: replaceModalRoom.roomNo,
+          date: toISTDateString(selectedSession.date),
+          newInvigilatorId: chosen.id,
+          newInvigilatorName: chosen.name,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        showNotice('error', json?.error || 'Could not update invigilator. Please try again.');
+        return;
+      }
+      if (json.replacedInvigilators) {
+        setReplacedInvigilators(json.replacedInvigilators);
+      }
+      if (Array.isArray(json.attendanceSubmissions)) {
+        setSubmissions(json.attendanceSubmissions);
+      }
+      showNotice(
+        'success',
+        `Room ${replaceModalRoom.roomNo} invigilator updated to ${chosen.name}.`
+      );
+      setReplaceModalRoom(null);
+      setSelectedReplacementId('');
+    } catch (err: any) {
+      showNotice('error', err?.message || 'Network error while updating invigilator.');
+    } finally {
+      setIsSavingReplacement(false);
+    }
+  };
+
   const summary = useMemo(() => {
     let present = 0;
     let absent = 0;
-    let notMarked = 0;
     for (const s of activeRoomStudents) {
-      const st = attendanceMap[s.registerNumber] || 'Not Marked';
-      if (st === 'Present') present++;
-      else if (st === 'Absent') absent++;
-      else notMarked++;
+      const st = attendanceMap[s.registerNumber] || 'Present';
+      if (st === 'Absent') absent++;
+      else present++;
     }
     return {
       total: activeRoomStudents.length,
       present,
       absent,
-      notMarked,
-      isComplete: activeRoomStudents.length > 0 && notMarked === 0,
+      isComplete: activeRoomStudents.length > 0,
     };
   }, [activeRoomStudents, attendanceMap]);
 
-  const handleMarkRestPresent = () => {
-    setAttendanceMap((prev) => {
-      const next = { ...prev };
-      for (const s of activeRoomStudents) {
-        if (!next[s.registerNumber] || next[s.registerNumber] === 'Not Marked') {
-          next[s.registerNumber] = 'Present';
-        }
-      }
-      return next;
-    });
+  const handleSetStudentStatus = (registerNumber: string, status: 'Present' | 'Absent') => {
+    if (isActiveRoomLocked) {
+      showNotice('locked', LOCKED_ATTENDANCE_MESSAGE, 5000);
+      return;
+    }
+    setAttendanceMap((prev) => ({
+      ...prev,
+      [registerNumber]: status,
+    }));
   };
 
   const handleSubmitAttendance = async () => {
     if (!activeRoom || !selectedSession || !session || !summary.isComplete) return;
+    if (isActiveRoomLocked) {
+      showNotice('locked', LOCKED_ATTENDANCE_MESSAGE, 5000);
+      return;
+    }
     setSubmitError(null);
     setIsSubmitting(true);
     try {
@@ -383,6 +501,11 @@ export default function AdminAttendanceKioskPage() {
       });
       const dateISO = toISTDateString(selectedSession.date);
       const dutyId = `admin-kiosk-${selectedSession.id}-${activeRoom.roomNo}`;
+      const replacement = replacedInvigilators[getRoomReplaceKey(activeRoom.roomNo)];
+      const effectiveInvigilatorName =
+        replacement?.name || activeRoom.invigilator || 'Admin Attendance';
+      const effectiveInvigilatorId =
+        replacement?.id || activeRoom.invigilatorId || session.institutionId;
 
       const records = activeRoomStudents.map((s) => ({
         registerNumber: s.registerNumber,
@@ -391,7 +514,7 @@ export default function AdminAttendanceKioskPage() {
         subject: s.subject,
         benchNumber: s.benchNumber,
         position: s.position,
-        status: attendanceMap[s.registerNumber] || 'Absent',
+        status: attendanceMap[s.registerNumber] === 'Absent' ? 'Absent' : 'Present',
         markedAt: now.toISOString(),
       }));
 
@@ -404,8 +527,8 @@ export default function AdminAttendanceKioskPage() {
         date: dateISO,
         sessionTime: selectedSession.formattedTimings || '',
         roomNo: activeRoom.roomNo,
-        invigilatorId: session.institutionId,
-        invigilatorName: activeRoom.invigilator || 'Admin Attendance',
+        invigilatorId: effectiveInvigilatorId,
+        invigilatorName: effectiveInvigilatorName,
         totalStudents: records.length,
         presentCount: summary.present,
         absentCount: summary.absent,
@@ -617,20 +740,58 @@ export default function AdminAttendanceKioskPage() {
       </header>
 
       <main className="flex-1 w-full max-w-full overflow-x-hidden px-3 py-3 space-y-3">
+        {statusNotice && (
+          <div
+            role="status"
+            className={cn(
+              'w-full rounded-xl border px-3 py-2 text-xs font-semibold flex items-start gap-2',
+              statusNotice.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                : statusNotice.type === 'locked'
+                  ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                  : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+            )}
+          >
+            {statusNotice.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : statusNotice.type === 'locked' ? (
+              <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span className="break-words leading-snug">{statusNotice.message}</span>
+          </div>
+        )}
+
         {activeRoom ? (
-          /* ================= TAKE ATTENDANCE VIEW ================= */
+          /* ================= TAKE / VIEW ATTENDANCE VIEW ================= */
           <div className="space-y-3 pb-10 w-full max-w-full overflow-x-hidden">
             <button
               type="button"
               onClick={() => {
                 setActiveRoom(null);
                 setSubmitError(null);
+                setStatusNotice(null);
               }}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-400 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Room List</span>
             </button>
+
+            {isActiveRoomLocked && (
+              <div className="w-full rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-3 flex items-start gap-2.5 text-amber-900 dark:text-amber-200">
+                <Lock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wide">
+                    Submitted &amp; Locked (Read-Only)
+                  </p>
+                  <p className="text-xs font-medium leading-snug break-words">
+                    {LOCKED_ATTENDANCE_MESSAGE}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Compact Room Summary Header */}
             <div className="bg-gradient-to-br from-[#151241] via-[#1E2A5E] to-[#1E3A8A] text-white rounded-2xl p-4 space-y-2.5">
@@ -661,8 +822,8 @@ export default function AdminAttendanceKioskPage() {
             </div>
 
             {/* Live Attendance Counts */}
-            <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-2">
-              <div className="grid grid-cols-4 gap-1.5 text-center">
+            <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-1.5">
+              <div className="grid grid-cols-3 gap-1.5 text-center">
                 <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800">
                   <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total</div>
                   <div className="text-sm font-black">{summary.total}</div>
@@ -675,19 +836,11 @@ export default function AdminAttendanceKioskPage() {
                   <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase">Absent</div>
                   <div className="text-sm font-black text-rose-700 dark:text-rose-300">{summary.absent}</div>
                 </div>
-                <div className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40">
-                  <div className="text-[9px] font-bold text-amber-600 dark:text-amber-400 uppercase">Left</div>
-                  <div className="text-sm font-black text-amber-700 dark:text-amber-300">{summary.notMarked}</div>
-                </div>
               </div>
-              {summary.notMarked > 0 && (
-                <button
-                  type="button"
-                  onClick={handleMarkRestPresent}
-                  className="w-full py-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold border border-indigo-200 dark:border-indigo-800 cursor-pointer"
-                >
-                  Mark All Remaining Present
-                </button>
+              {!isActiveRoomLocked && (
+                <p className="text-[10.5px] text-center font-medium text-slate-500 dark:text-slate-400">
+                  All students default to <span className="font-bold text-emerald-600 dark:text-emerald-400">Present</span>. Tap <span className="font-bold text-rose-600 dark:text-rose-400">A</span> only for absentees.
+                </p>
               )}
             </div>
 
@@ -700,7 +853,7 @@ export default function AdminAttendanceKioskPage() {
             {/* Strict Mobile-Fit Student List (Subject-wise -> Roll No. asc) */}
             <div className="space-y-2 w-full max-w-full overflow-x-hidden">
               {activeRoomStudents.map((student, idx) => {
-                const st = attendanceMap[student.registerNumber] || 'Not Marked';
+                const st = attendanceMap[student.registerNumber] || 'Present';
                 const isPresent = st === 'Present';
                 const isAbsent = st === 'Absent';
                 const prevSub = idx > 0 ? activeRoomStudents[idx - 1].subject.trim() : null;
@@ -715,13 +868,17 @@ export default function AdminAttendanceKioskPage() {
                       </div>
                     )}
                     <div
+                      onClick={() => {
+                        if (isActiveRoomLocked) {
+                          showNotice('locked', LOCKED_ATTENDANCE_MESSAGE, 5000);
+                        }
+                      }}
                       className={cn(
                         'w-full max-w-full p-2.5 rounded-xl border transition-all overflow-hidden',
                         isPresent
                           ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
-                          : isAbsent
-                            ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800'
-                            : 'bg-white dark:bg-[#141414] border-slate-200 dark:border-slate-800'
+                          : 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800',
+                        isActiveRoomLocked && 'cursor-not-allowed'
                       )}
                     >
                       <div className="flex items-center justify-between gap-2 w-full min-w-0">
@@ -744,14 +901,14 @@ export default function AdminAttendanceKioskPage() {
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() =>
-                              setAttendanceMap((prev) => ({
-                                ...prev,
-                                [student.registerNumber]: 'Present',
-                              }))
-                            }
+                            aria-disabled={isActiveRoomLocked}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSetStudentStatus(student.registerNumber, 'Present');
+                            }}
                             className={cn(
-                              'h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1 cursor-pointer',
+                              'h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1',
+                              isActiveRoomLocked ? 'cursor-not-allowed opacity-90' : 'cursor-pointer',
                               isPresent
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -762,14 +919,14 @@ export default function AdminAttendanceKioskPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setAttendanceMap((prev) => ({
-                                ...prev,
-                                [student.registerNumber]: 'Absent',
-                              }))
-                            }
+                            aria-disabled={isActiveRoomLocked}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSetStudentStatus(student.registerNumber, 'Absent');
+                            }}
                             className={cn(
-                              'h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1 cursor-pointer',
+                              'h-9 px-2.5 rounded-lg font-extrabold text-[11px] flex items-center gap-1',
+                              isActiveRoomLocked ? 'cursor-not-allowed opacity-90' : 'cursor-pointer',
                               isAbsent
                                 ? 'bg-rose-600 text-white'
                                 : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -786,28 +943,26 @@ export default function AdminAttendanceKioskPage() {
               })}
             </div>
 
-            <Button
-              type="button"
-              disabled={!summary.isComplete || isSubmitting}
-              onClick={handleSubmitAttendance}
-              className="w-full h-11 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-xs tracking-wide gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Submitting Attendance...</span>
-                </>
-              ) : (
-                <>
-                  <FileCheck2 className="w-4 h-4" />
-                  <span>
-                    {summary.isComplete
-                      ? 'Submit Attendance'
-                      : `Mark All Candidates (${summary.notMarked} Left)`}
-                  </span>
-                </>
-              )}
-            </Button>
+            {!isActiveRoomLocked && (
+              <Button
+                type="button"
+                disabled={!summary.isComplete || isSubmitting}
+                onClick={handleSubmitAttendance}
+                className="w-full h-11 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-xs tracking-wide gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Submitting Attendance...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileCheck2 className="w-4 h-4" />
+                    <span>Submit Attendance</span>
+                  </>
+                )}
+              </Button>
+            )}
           </div>
         ) : (
           /* ================= EXAM, SESSION & ROOM LIST ================= */
@@ -829,10 +984,14 @@ export default function AdminAttendanceKioskPage() {
               </Button>
             </div>
 
-            {/* Examination & Session Selectors */}
+            {/* Distinct Color-Coded Examination & Session Selectors */}
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
               <div className="space-y-1">
-                <Label htmlFor="kiosk-exam" className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                <Label
+                  htmlFor="kiosk-exam"
+                  className="text-[11px] font-extrabold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5"
+                >
+                  <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
                   Select Examination
                 </Label>
                 <select
@@ -846,7 +1005,7 @@ export default function AdminAttendanceKioskPage() {
                       pickDefaultActiveSession(g?.sessions || [])?.id || ''
                     );
                   }}
-                  className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-bold text-slate-900 dark:text-white"
+                  className="w-full h-10 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-xs font-bold text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   {examGroups.length === 0 ? (
                     <option value="">No examinations found</option>
@@ -861,14 +1020,18 @@ export default function AdminAttendanceKioskPage() {
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="kiosk-session" className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                <Label
+                  htmlFor="kiosk-session"
+                  className="text-[11px] font-extrabold uppercase tracking-wide text-teal-700 dark:text-teal-300 flex items-center gap-1.5"
+                >
+                  <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />
                   Select Session
                 </Label>
                 <select
                   id="kiosk-session"
                   value={selectedSession?.id || ''}
                   onChange={(e) => setSelectedSessionId(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-bold text-slate-900 dark:text-white"
+                  className="w-full h-10 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-xs font-bold text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
                   {availableSessions.length === 0 ? (
                     <option value="">No sessions available</option>
@@ -883,7 +1046,7 @@ export default function AdminAttendanceKioskPage() {
               </div>
             </div>
 
-            {/* Ordered Room List */}
+            {/* Ordered Room List — Mirroring Invigilator Admin Cards */}
             <div className="space-y-2.5">
               {isLoadingData ? (
                 <div className="p-8 text-center">
@@ -897,52 +1060,118 @@ export default function AdminAttendanceKioskPage() {
                 roomRows.map((room) => {
                   const sub = findRoomSubmission(room.roomNo);
                   const isSubmitted = Boolean(sub);
+                  const replacement = replacedInvigilators[getRoomReplaceKey(room.roomNo)];
+                  const effectiveInvigilator = replacement?.name || room.invigilator || 'Not Assigned';
 
                   return (
                     <article
                       key={room.roomNo}
-                      className="bg-white dark:bg-[#141414] border-[1.5px] border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5"
+                      className="bg-white dark:bg-[#141414] border-[1.5px] border-slate-200 dark:border-slate-700 rounded-xl p-3.5 space-y-2.5 w-full max-w-full overflow-hidden"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 font-headline font-black text-base text-slate-900 dark:text-white">
+                      {/* Room Header + Status */}
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-1.5 font-headline font-black text-base text-slate-900 dark:text-white min-w-0">
                           <DoorOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                          <span>Room {room.roomNo}</span>
+                          <span className="truncate">Room {room.roomNo}</span>
                         </div>
                         {isSubmitted ? (
-                          <Badge className="bg-emerald-600 text-white border-emerald-600 text-[10px] font-bold px-2 py-0.5">
+                          <Badge className="bg-emerald-600 text-white border-emerald-600 text-[10px] font-bold px-2 py-0.5 shrink-0">
                             Attendance Submitted
                           </Badge>
                         ) : (
                           <Badge
                             variant="outline"
-                            className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 text-[10px] font-bold px-2 py-0.5"
+                            className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 text-[10px] font-bold px-2 py-0.5 shrink-0"
                           >
                             Attendance Pending
                           </Badge>
                         )}
                       </div>
 
-                      <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
-                        <p className="font-semibold break-words">
-                          {room.subject || 'Prescribed Subjects'}
-                        </p>
-                        <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-100">
-                          <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>{room.studentCount} Students</span>
+                      {/* Benches / Capacity / Students Grid */}
+                      <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                            Benches
+                          </span>
+                          <span className="block text-sm font-black text-slate-900 dark:text-white">
+                            {room.totalBenches}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                            Capacity
+                          </span>
+                          <span className="block text-sm font-black text-slate-900 dark:text-white">
+                            {room.capacity}
+                          </span>
+                        </div>
+                        <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-1.5 py-1.5">
+                          <span className="block text-[9px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
+                            Students
+                          </span>
+                          <span className="block text-sm font-black text-emerald-700 dark:text-emerald-300">
+                            {room.studentCount}
+                          </span>
                         </div>
                       </div>
 
+                      {/* Subject Title */}
+                      <div className="rounded-lg bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/60 px-2.5 py-1.5">
+                        <span className="block text-[9px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                          Subject
+                        </span>
+                        <p className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
+                          {room.subject || 'Prescribed Subjects'}
+                        </p>
+                      </div>
+
+                      {/* Invigilator Name + Replace Invigilator */}
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-2.5 py-2 min-w-0">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                              Invigilator
+                            </span>
+                            {replacement && (
+                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                                Replaced
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
+                            {effectiveInvigilator}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReplaceModal(room)}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/50 cursor-pointer"
+                        >
+                          <UserCog className="w-3 h-3 shrink-0" />
+                          <span className="whitespace-nowrap">Replace</span>
+                        </button>
+                      </div>
+
+                      {/* Action Button */}
                       <Button
                         type="button"
                         onClick={() => handleOpenRoom(room)}
                         className={cn(
-                          'w-full h-9 rounded-md font-bold text-xs cursor-pointer',
+                          'w-full h-9 rounded-md font-bold text-xs cursor-pointer gap-1.5',
                           isSubmitted
                             ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700'
                             : 'bg-indigo-600 hover:bg-indigo-500 text-white'
                         )}
                       >
-                        {isSubmitted ? 'View / Update Attendance' : 'Take Attendance'}
+                        {isSubmitted ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>View Attendance</span>
+                          </>
+                        ) : (
+                          <span>Take Attendance</span>
+                        )}
                       </Button>
                     </article>
                   );
@@ -952,6 +1181,86 @@ export default function AdminAttendanceKioskPage() {
           </div>
         )}
       </main>
+
+      {/* Replace Invigilator Modal */}
+      <Dialog
+        open={Boolean(replaceModalRoom)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReplaceModalRoom(null);
+            setSelectedReplacementId('');
+          }
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-32px)] max-w-[350px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-2xl">
+          <DialogHeader className="space-y-1">
+            <DialogTitle className="font-headline font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
+              <UserCog className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              Replace Invigilator
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 dark:text-slate-300">
+              Room {replaceModalRoom?.roomNo} — select a substitute invigilator from your institution.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2">
+            <Label
+              htmlFor="replace-invigilator-select"
+              className="text-xs font-bold text-slate-700 dark:text-slate-200"
+            >
+              Substitute Invigilator
+            </Label>
+            <select
+              id="replace-invigilator-select"
+              value={selectedReplacementId}
+              onChange={(e) => setSelectedReplacementId(e.target.value)}
+              className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="">Select invigilator...</option>
+              {invigilatorDirectory.map((inv) => (
+                <option key={inv.id} value={inv.id}>
+                  {inv.name}
+                  {inv.designation ? ` (${inv.designation})` : ''}
+                </option>
+              ))}
+            </select>
+            {invigilatorDirectory.length === 0 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                No invigilators found in the institution directory.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="flex flex-row gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setReplaceModalRoom(null);
+                setSelectedReplacementId('');
+              }}
+              className="flex-1 h-9 rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!selectedReplacementId || isSavingReplacement}
+              onClick={handleSaveReplacement}
+              className="flex-1 h-9 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+            >
+              {isSavingReplacement ? (
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Saving...
+                </span>
+              ) : (
+                'Save Change'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmation Pop-up ("Your attendance is submitted. Thank you.") */}
       <Dialog

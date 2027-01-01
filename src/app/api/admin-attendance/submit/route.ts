@@ -59,26 +59,47 @@ export async function POST(req: NextRequest) {
       typeof existing.assignments.roomPublishMap === 'object'
         ? existing.assignments.roomPublishMap
         : {};
+    const currentReplaced =
+      existing?.assignments?.replacedInvigilators &&
+      typeof existing.assignments.replacedInvigilators === 'object'
+        ? existing.assignments.replacedInvigilators
+        : {};
     const currentSubmissions: any[] = Array.isArray(
       existing?.assignments?.attendanceSubmissions
     )
       ? existing.assignments.attendanceSubmissions
       : [];
 
-    // Replace existing submission for the same duty/room/session or prepend
-    const nextSubmissions = [
-      submission,
-      ...currentSubmissions.filter(
-        (s) =>
-          s.dutyId !== submission.dutyId &&
-          s.id !== submission.id &&
-          !(
-            String(s.roomNo).trim() === String(submission.roomNo).trim() &&
-            s.examinationId === submission.examinationId &&
-            s.date === submission.date
-          )
-      ),
-    ];
+    // Strict server-side read-only lock: reject if attendance for this room/session is already submitted
+    const targetRoom = String(submission.roomNo).trim().toLowerCase();
+    const targetExamId = String(submission.examinationId || '').trim();
+    const targetDate = String(submission.date || '').trim();
+    const alreadySubmitted = currentSubmissions.some((s) => {
+      if (String(s?.roomNo || '').trim().toLowerCase() !== targetRoom) return false;
+      if (targetExamId && s?.examinationId && String(s.examinationId).trim() === targetExamId) {
+        return true;
+      }
+      if (targetDate && s?.date && String(s.date).trim() === targetDate) {
+        return true;
+      }
+      return false;
+    });
+
+    if (alreadySubmitted) {
+      return NextResponse.json(
+        {
+          success: false,
+          locked: true,
+          error:
+            'Attendance has already been submitted and is locked. To make any changes, please request an edit from the Exam Admin.',
+        },
+        { status: 403, headers: NO_CACHE_HEADERS }
+      );
+    }
+
+    // Preserve existing submissions and prepend the new locked submission
+    const lockedSubmission = { ...submission, isLocked: true };
+    const nextSubmissions = [lockedSubmission, ...currentSubmissions];
 
     const now = new Date().toISOString();
     const { data: savedRows, error } = await db
@@ -94,6 +115,7 @@ export async function POST(req: NextRequest) {
           assignments: {
             _record_type: 'RoomAttendanceSync',
             roomPublishMap: currentPublishMap,
+            replacedInvigilators: currentReplaced,
             attendanceSubmissions: nextSubmissions,
             updatedAt: now,
           },
@@ -117,7 +139,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { success: true, submission, attendanceSubmissions: nextSubmissions },
+      { success: true, submission: lockedSubmission, attendanceSubmissions: nextSubmissions },
       { headers: NO_CACHE_HEADERS }
     );
   } catch (err: any) {
