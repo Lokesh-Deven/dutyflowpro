@@ -940,7 +940,7 @@ export default function AdminAttendanceKioskPage() {
                 return (
                   <React.Fragment key={student.registerNumber}>
                     {showHeader && (
-                      <div className="w-full text-center px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[16.5px] leading-snug font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300 break-words">
+                      <div className="w-full text-center px-2.5 py-2 rounded-lg bg-[#1E2A5E] dark:bg-indigo-600 font-headline font-black text-[16.5px] leading-snug text-white break-words shadow-sm">
                         {curSub}
                       </div>
                     )}
@@ -1019,24 +1019,26 @@ export default function AdminAttendanceKioskPage() {
             </div>
 
             {!isActiveRoomLocked && (
-              <Button
-                type="button"
-                disabled={!summary.isComplete || isSubmitting}
-                onClick={handleSubmitAttendance}
-                className="w-full h-11 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-xs tracking-wide gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Submitting Attendance...</span>
-                  </>
-                ) : (
-                  <>
-                    <FileCheck2 className="w-4 h-4" />
-                    <span>Submit Attendance</span>
-                  </>
-                )}
-              </Button>
+              <div className="flex justify-center w-full">
+                <Button
+                  type="button"
+                  disabled={!summary.isComplete || isSubmitting}
+                  onClick={handleSubmitAttendance}
+                  className="w-full max-w-full h-12 px-6 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-[17px] leading-tight tracking-wide gap-2 cursor-pointer disabled:opacity-50 shadow-md"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                      <span>Submitting Attendance...</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileCheck2 className="w-5 h-5 shrink-0" />
+                      <span>Submit Attendance</span>
+                    </>
+                  )}
+                </Button>
+              </div>
             )}
           </div>
         ) : (
@@ -1180,13 +1182,13 @@ export default function AdminAttendanceKioskPage() {
                             <span className="truncate">Room {room.roomNo}</span>
                           </div>
                           {isSubmitted ? (
-                            <Badge className="bg-emerald-600 text-white border-emerald-600 text-[10px] font-bold px-2 py-0.5 shrink-0">
+                            <Badge className="rounded-md bg-emerald-600 text-white border-emerald-600 text-[10px] font-bold px-2 py-0.5 shrink-0">
                               Attendance Submitted
                             </Badge>
                           ) : (
                             <Badge
                               variant="outline"
-                              className="bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 text-[10px] font-bold px-2 py-0.5 shrink-0"
+                              className="rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 text-[10px] font-bold px-2 py-0.5 shrink-0"
                             >
                               Attendance Pending
                             </Badge>
@@ -1538,8 +1540,9 @@ export default function AdminAttendanceKioskPage() {
             <DialogTitle className="font-headline font-black text-base text-center text-slate-900 dark:text-white">
               Attendance Submitted
             </DialogTitle>
-            <DialogDescription className="text-center text-sm font-medium text-slate-700 dark:text-slate-200">
-              Your attendance is submitted. Thank you.
+            <DialogDescription className="text-center text-sm font-medium text-slate-700 dark:text-slate-200 space-y-1">
+              <span className="block">Your attendance is submitted</span>
+              <span className="block">Thank you</span>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="pt-3">
