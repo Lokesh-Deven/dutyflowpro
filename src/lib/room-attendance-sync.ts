@@ -89,9 +89,11 @@ export function normalizeRoomNo(roomNo?: string | number | null): string {
 }
 
 /**
- * Normalizes a date string/Date to YYYY-MM-DD in local time for reliable comparison.
+ * Normalizes a date string/Date strictly to pure IST YYYY-MM-DD (zero UTC shift).
  */
 function toNormalizedDateKey(raw?: Date | string | null): string {
+  const ist = toISTDateISO(raw);
+  if (ist) return ist;
   const parsed = parseAppDate(raw);
   if (!parsed || isNaN(parsed.getTime())) return '';
   const y = parsed.getFullYear();

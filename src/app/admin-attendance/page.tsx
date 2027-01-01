@@ -39,12 +39,14 @@ import {
   RefreshCw,
   FileCheck2,
   Lock,
+  Unlock,
   UserCog,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 type KioskTheme = 'dark' | 'light';
 const KIOSK_THEME_KEY = 'dutyflow_admin_attendance_kiosk_theme';
+const KIOSK_SELECTION_LOCK_KEY = 'dutyflow_admin_attendance_kiosk_selection_locked';
 const LOCKED_ATTENDANCE_MESSAGE =
   'Attendance has already been submitted and is locked. To make any changes, please request an edit from the Exam Admin.';
 
@@ -85,6 +87,7 @@ export default function AdminAttendanceKioskPage() {
 
   // Data state
   const [allocations, setAllocations] = useState<any[]>([]);
+  const [activeAllotment, setActiveAllotment] = useState<any | null>(null);
   const [savedAllotments, setSavedAllotments] = useState<any[]>([]);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [replacedInvigilators, setReplacedInvigilators] = useState<
@@ -92,6 +95,9 @@ export default function AdminAttendanceKioskPage() {
   >({});
   const [invigilatorDirectory, setInvigilatorDirectory] = useState<InvigilatorOption[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+
+  // Lock Selection toggle state (persisted across room navigation & refreshes)
+  const [isSelectionLocked, setIsSelectionLocked] = useState(false);
 
   // Replace Invigilator modal state
   const [replaceModalRoom, setReplaceModalRoom] = useState<AttendanceRoomRow | null>(null);
@@ -110,7 +116,7 @@ export default function AdminAttendanceKioskPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmittedPopupOpen, setIsSubmittedPopupOpen] = useState(false);
 
-  // Load saved Light/Dark theme
+  // Load saved Light/Dark theme and selection lock state
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KIOSK_THEME_KEY);
@@ -120,8 +126,22 @@ export default function AdminAttendanceKioskPage() {
       } else {
         document.documentElement.classList.add('dark');
       }
+      const savedLock = localStorage.getItem(KIOSK_SELECTION_LOCK_KEY);
+      if (savedLock === 'true') {
+        setIsSelectionLocked(true);
+      }
     } catch (_) {}
   }, []);
+
+  const toggleSelectionLock = () => {
+    setIsSelectionLocked((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(KIOSK_SELECTION_LOCK_KEY, String(next));
+      } catch (_) {}
+      return next;
+    });
+  };
 
   const toggleTheme = () => {
     setTheme((prev) => {
@@ -152,6 +172,7 @@ export default function AdminAttendanceKioskPage() {
       if (res.ok && json?.success && json.session) {
         setSession(json.session);
         setAllocations(Array.isArray(json.allocations) ? json.allocations : []);
+        setActiveAllotment(json.activeAllotment || null);
         setSavedAllotments(Array.isArray(json.savedAllotments) ? json.savedAllotments : []);
         setSubmissions(Array.isArray(json.attendanceSubmissions) ? json.attendanceSubmissions : []);
         setReplacedInvigilators(
@@ -216,20 +237,25 @@ export default function AdminAttendanceKioskPage() {
     } catch (_) {}
     setSession(null);
     setAllocations([]);
+    setActiveAllotment(null);
     setSavedAllotments([]);
     setSubmissions([]);
     setActiveRoom(null);
     setAttendanceMap({});
     setSelectedExamName('');
     setSelectedSessionId('');
+    setIsSelectionLocked(false);
+    try {
+      localStorage.removeItem(KIOSK_SELECTION_LOCK_KEY);
+    } catch (_) {}
     setEmail('');
     setPassword('');
   };
 
-  // Build active-first exam groups using shared pure-IST helper
+  // Build active-first exam groups using shared pure-IST helper (1:1 with Invigilator Admin)
   const examGroups: AttendanceExamGroup[] = useMemo(
-    () => buildAttendanceExamGroups(allocations, null, savedAllotments),
-    [allocations, savedAllotments]
+    () => buildAttendanceExamGroups(allocations, activeAllotment, savedAllotments),
+    [allocations, activeAllotment, savedAllotments]
   );
 
   const selectedExamGroup: AttendanceExamGroup | null = useMemo(() => {
@@ -984,7 +1010,7 @@ export default function AdminAttendanceKioskPage() {
               </Button>
             </div>
 
-            {/* Distinct Color-Coded Examination & Session Selectors */}
+            {/* Distinct Color-Coded Examination & Session Selectors + Lock Selection Toggle */}
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-2.5">
               <div className="space-y-1">
                 <Label
@@ -996,6 +1022,7 @@ export default function AdminAttendanceKioskPage() {
                 </Label>
                 <select
                   id="kiosk-exam"
+                  disabled={isSelectionLocked}
                   value={selectedExamGroup?.examName || ''}
                   onChange={(e) => {
                     const name = e.target.value;
@@ -1005,7 +1032,10 @@ export default function AdminAttendanceKioskPage() {
                       pickDefaultActiveSession(g?.sessions || [])?.id || ''
                     );
                   }}
-                  className="w-full h-10 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-xs font-bold text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className={cn(
+                    'w-full h-10 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-xs font-bold text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500',
+                    isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
+                  )}
                 >
                   {examGroups.length === 0 ? (
                     <option value="">No examinations found</option>
@@ -1029,9 +1059,13 @@ export default function AdminAttendanceKioskPage() {
                 </Label>
                 <select
                   id="kiosk-session"
+                  disabled={isSelectionLocked}
                   value={selectedSession?.id || ''}
                   onChange={(e) => setSelectedSessionId(e.target.value)}
-                  className="w-full h-10 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-xs font-bold text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className={cn(
+                    'w-full h-10 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-xs font-bold text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500',
+                    isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
+                  )}
                 >
                   {availableSessions.length === 0 ? (
                     <option value="">No sessions available</option>
@@ -1044,6 +1078,30 @@ export default function AdminAttendanceKioskPage() {
                   )}
                 </select>
               </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={toggleSelectionLock}
+                className={cn(
+                  'w-full h-9 rounded-lg font-bold text-xs gap-1.5 cursor-pointer transition-colors',
+                  isSelectionLocked
+                    ? 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                    : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                )}
+              >
+                {isSelectionLocked ? (
+                  <>
+                    <Unlock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Unlock Selection</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Lock Selection</span>
+                  </>
+                )}
+              </Button>
             </div>
 
             {/* Ordered Room List — Mirroring Invigilator Admin Cards */}

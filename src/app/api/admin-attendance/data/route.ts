@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
 
     const { data: rows, error } = await db
       .from('saved_allotments')
-      .select('id, name, status, invigilators, examinations, assignments, created_at')
+      .select('*')
       .eq('user_id', instId)
       .order('created_at', { ascending: false });
 
@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
 
     const allocations: any[] = [];
     const savedAllotments: any[] = [];
+    let activeAllotmentId: string | null = null;
     let attendanceSubmissions: any[] = [];
     let replacedInvigilators: Record<string, { id: string; name: string; replacedAt?: string }> = {};
     const invigilatorMap = new Map<string, { id: string; name: string; designation?: string }>();
@@ -73,6 +74,12 @@ export async function GET(req: NextRequest) {
     for (const row of rows || []) {
       const rowId = String(row.id || '');
       const recType = String(row.assignments?._record_type || '');
+
+      if (rowId === `dutyflow_workspace_${instId}` || recType === 'WorkspaceSync') {
+        const wsActiveId = row.assignments?.workspace?.activeAllotmentId;
+        if (wsActiveId) activeAllotmentId = String(wsActiveId);
+        continue;
+      }
 
       if (rowId === `dutyflow_attendance_${instId}` || recType === 'RoomAttendanceSync') {
         if (Array.isArray(row.assignments?.attendanceSubmissions)) {
@@ -102,7 +109,7 @@ export async function GET(req: NextRequest) {
       }
 
       if (
-        rowId !== `dutyflow_workspace_${instId}` &&
+        !rowId.startsWith('dutyflow_workspace_') &&
         !rowId.startsWith('dutyflow_hallticket_room_sync_') &&
         !rowId.startsWith('dutyflow_student_pins_') &&
         !rowId.startsWith('dutyflow_invigilator_pins_') &&
@@ -115,21 +122,34 @@ export async function GET(req: NextRequest) {
         recType !== 'DutyReminderSync' &&
         recType !== 'ExaminationTimetable'
       ) {
+        const rawAssignments = row.assignments || {};
+        const roomAllocations =
+          row.room_allocations ||
+          rawAssignments._room_allocations ||
+          rawAssignments.roomAllocations ||
+          rawAssignments.room_allocations ||
+          undefined;
+
         savedAllotments.push({
           id: row.id,
           name: row.name,
           status: row.status || 'Draft',
-          invigilators: row.invigilators || [],
-          examinations: row.examinations || [],
-          assignments: row.assignments || {},
+          invigilators: Array.isArray(row.invigilators) ? row.invigilators : [],
+          examinations: Array.isArray(row.examinations) ? row.examinations : [],
+          assignments: rawAssignments,
           createdAt: row.created_at,
-          roomAllocations:
-            row.assignments?._room_allocations ||
-            row.assignments?.roomAllocations ||
-            undefined,
+          roomAllocations,
         });
       }
     }
+
+    const activeAllotment =
+      (activeAllotmentId
+        ? savedAllotments.find((a) => String(a.id) === activeAllotmentId)
+        : null) ||
+      savedAllotments.find((a) => a.roomAllocations && Object.keys(a.roomAllocations).length > 0) ||
+      savedAllotments[0] ||
+      null;
 
     // Also pull from profiles.invigilator_directory if available
     const { data: profileRow } = await db
@@ -159,6 +179,7 @@ export async function GET(req: NextRequest) {
           role: session.role,
         },
         allocations,
+        activeAllotment,
         savedAllotments,
         attendanceSubmissions,
         replacedInvigilators,
