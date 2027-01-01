@@ -193,11 +193,11 @@ export function StudentPortalShell({
       {/* ===================================================================== */}
       <header className="px-3.5 pt-3.5 pb-2.5 bg-white dark:bg-[#0A0A0A] border-b border-slate-200 dark:border-[#1E1E1E] print:hidden transition-colors duration-200">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-col items-start min-w-0">
-            <div className="font-headline font-black text-xl tracking-tight text-slate-900 dark:text-white leading-none">
+          <div className="inline-flex flex-col items-start shrink-0">
+            <div className="font-headline font-black text-[24px] tracking-tight text-slate-900 dark:text-white leading-none whitespace-nowrap">
               Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
             </div>
-            <span className="text-[10.5px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 mt-0.5 leading-none">
+            <span className="w-full text-[8.2px] font-semibold tracking-[0.015em] text-slate-500 dark:text-slate-400 mt-0.5 leading-none whitespace-nowrap">
               Your Smart Exam Partner
             </span>
           </div>
