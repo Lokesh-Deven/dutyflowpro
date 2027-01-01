@@ -961,16 +961,16 @@ export default function AdminAttendanceKioskPage() {
                       <div className="flex items-center justify-between gap-2 w-full min-w-0">
                         <div className="flex-1 min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono font-black text-[11px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 shrink-0">
+                            <span className="font-mono font-black text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 shrink-0">
                               {student.registerNumber}
                             </span>
                             {student.benchNumber && (
-                              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">
                                 {student.benchNumber}
                               </span>
                             )}
                           </div>
-                          <p className="font-headline font-bold text-[12.5px] text-slate-900 dark:text-slate-100 leading-snug break-words">
+                          <p className="font-headline font-bold text-[13.5px] text-slate-900 dark:text-slate-100 leading-snug break-words">
                             {student.studentName}
                           </p>
                         </div>
@@ -1198,7 +1198,7 @@ export default function AdminAttendanceKioskPage() {
 
                         {/* Session Timing */}
                         {selectedSession?.formattedTimings && (
-                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-700 dark:text-sky-300 min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-sky-300 min-w-0">
                             <Clock className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">{selectedSession.formattedTimings}</span>
                           </div>
@@ -1225,10 +1225,10 @@ export default function AdminAttendanceKioskPage() {
                           return (
                             <div className="grid grid-cols-3 gap-1.5 text-center">
                               <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-1.5 py-1.5">
-                                <span className="block text-[9px] font-bold uppercase text-slate-500 dark:text-slate-400">
+                                <span className="block text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">
                                   Total
                                 </span>
-                                <span className="block text-sm font-black text-slate-900 dark:text-white">
+                                <span className="block text-[15px] font-black text-slate-900 dark:text-white">
                                   {room.studentCount}
                                 </span>
                               </div>
@@ -1242,7 +1242,7 @@ export default function AdminAttendanceKioskPage() {
                               >
                                 <span
                                   className={cn(
-                                    'block text-[9px] font-bold uppercase',
+                                    'block text-[10px] font-bold uppercase',
                                     hasPresent
                                       ? 'text-emerald-700 dark:text-emerald-400'
                                       : 'text-slate-400 dark:text-slate-500'
@@ -1252,9 +1252,9 @@ export default function AdminAttendanceKioskPage() {
                                 </span>
                                 <span
                                   className={cn(
-                                    'block text-sm font-black',
+                                    'block font-black',
                                     hasPresent
-                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      ? 'text-[15px] text-emerald-700 dark:text-emerald-300'
                                       : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
                                   )}
                                 >
@@ -1271,7 +1271,7 @@ export default function AdminAttendanceKioskPage() {
                               >
                                 <span
                                   className={cn(
-                                    'block text-[9px] font-bold uppercase',
+                                    'block text-[10px] font-bold uppercase',
                                     hasPresent
                                       ? 'text-rose-700 dark:text-rose-400'
                                       : 'text-slate-400 dark:text-slate-500'
@@ -1281,9 +1281,9 @@ export default function AdminAttendanceKioskPage() {
                                 </span>
                                 <span
                                   className={cn(
-                                    'block text-sm font-black',
+                                    'block font-black',
                                     hasPresent
-                                      ? 'text-rose-700 dark:text-rose-300'
+                                      ? 'text-[15px] text-rose-700 dark:text-rose-300'
                                       : 'text-slate-400 dark:text-slate-500 text-xs pt-0.5'
                                   )}
                                 >
@@ -1296,10 +1296,10 @@ export default function AdminAttendanceKioskPage() {
 
                         {/* Subject Title */}
                         <div className="rounded-lg bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/60 px-2.5 py-1.5">
-                          <span className="block text-[9px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                          <span className="block text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
                             Subject
                           </span>
-                          <p className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
+                          <p className="text-[13.5px] font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
                             {room.subject || 'Prescribed Subjects'}
                           </p>
                         </div>
@@ -1308,7 +1308,7 @@ export default function AdminAttendanceKioskPage() {
                         <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-2.5 py-2 min-w-0">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                                 Invigilator
                               </span>
                               {replacement && (
@@ -1317,7 +1317,7 @@ export default function AdminAttendanceKioskPage() {
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
+                            <p className="text-[13.5px] font-bold text-slate-900 dark:text-white break-words leading-snug">
                               {effectiveInvigilator}
                             </p>
                           </div>
@@ -1336,10 +1336,10 @@ export default function AdminAttendanceKioskPage() {
                           type="button"
                           onClick={() => handleOpenRoom(room)}
                           className={cn(
-                            'w-full h-9 rounded-md font-bold text-xs cursor-pointer gap-1.5',
+                            'w-full h-10 rounded-md font-bold text-[13px] cursor-pointer gap-1.5',
                             isSubmitted
                               ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700'
-                              : 'bg-blue-600 hover:bg-blue-500 text-white'
+                              : 'bg-[#1E2A5E] hover:bg-[#151D42] text-white'
                           )}
                         >
                           {isSubmitted ? (
