@@ -28,7 +28,10 @@ export default function InvigilatorLoginPage() {
   }
 
   return (
-    <main className="flex-1 w-full bg-slate-50 dark:bg-[#0B0F19] flex flex-col px-4 py-5 overflow-x-hidden transition-colors duration-200">
+    <main
+      className="flex-1 w-full bg-slate-50 dark:bg-[#0B0F19] flex flex-col px-4 py-5 overflow-x-hidden overscroll-x-none transition-colors duration-200"
+      style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
+    >
       <Suspense
         fallback={
           <div className="w-full my-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-8 flex flex-col items-center justify-center min-h-[300px]">

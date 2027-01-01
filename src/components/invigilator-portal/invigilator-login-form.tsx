@@ -142,11 +142,11 @@ export function InvigilatorLoginForm() {
     <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col">
       {/* Top Row: DutyFlow Title + Tagline (Left) & Theme Toggle (Right) */}
       <header className="w-full flex items-center justify-between gap-3 pb-4 shrink-0">
-        <div className="flex flex-col items-start text-left min-w-0">
-          <div className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-none">
+        <div className="inline-flex flex-col items-start text-left shrink-0">
+          <div className="font-headline font-black text-[28px] tracking-tight text-slate-900 dark:text-white leading-none whitespace-nowrap">
             Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
           </div>
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 mt-1 leading-none">
+          <p className="w-full text-[9.6px] font-semibold tracking-[0.015em] text-slate-500 dark:text-slate-400 mt-1 leading-none whitespace-nowrap text-justify">
             Your Smart Exam Partner
           </p>
         </div>
@@ -167,17 +167,17 @@ export function InvigilatorLoginForm() {
       </header>
 
       {/* Main Login Card */}
-      <div className="my-auto w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-200/60 dark:shadow-black/40 px-5 py-6 space-y-4 transition-colors duration-200">
-        {/* Heading (Decorative icon removed, bold title) */}
+      <div className="my-auto w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65)] px-5 py-6 space-y-4 transition-colors duration-200">
+        {/* Heading (Decorative icon & login subtitle removed, bold title) */}
         <div className="text-center">
           <h1 className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-tight">
             {isForgotMode ? 'Reset PIN' : 'Invigilator Login'}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
-            {isForgotMode
-              ? 'Enter your registered email to receive a reset link'
-              : 'Access your allotted duties & room attendance'}
-          </p>
+          {isForgotMode && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
+              Enter your registered email to receive a reset link
+            </p>
+          )}
         </div>
 
         {isForgotMode ? (
@@ -208,7 +208,7 @@ export function InvigilatorLoginForm() {
                   placeholder="e.g. name@college.edu"
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  className="rounded-xl h-11 pl-9 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
+                  className="rounded-xl h-11 pl-9 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
                   required
                 />
               </div>
@@ -255,28 +255,7 @@ export function InvigilatorLoginForm() {
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          {/* Institution Code Field */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="inv-inst-code" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                Institution Code
-              </Label>
-              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">3 digits (e.g. 001)</span>
-            </div>
-            <Input
-              id="inv-inst-code"
-              type="text"
-              maxLength={3}
-              placeholder="e.g. 001"
-              value={institutionCode}
-              onChange={(e) => setInstitutionCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
-              className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm font-mono font-bold tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
-              required
-            />
-          </div>
-
-          {/* Identifier Field */}
+          {/* 1. Email / Mobile Number Field */}
           <div className="space-y-1">
             <Label htmlFor="inv-identifier" className="text-xs font-bold text-slate-700 dark:text-slate-200">
               Email / Mobile Number
@@ -284,15 +263,16 @@ export function InvigilatorLoginForm() {
             <Input
               id="inv-identifier"
               type="text"
+              autoComplete="username"
               placeholder="e.g. name@college.edu or 9876543210"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
+              className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
               required
             />
           </div>
 
-          {/* PIN / Password Field */}
+          {/* 2. Password / PIN Field */}
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <Label htmlFor="inv-pin" className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -304,10 +284,11 @@ export function InvigilatorLoginForm() {
               <Input
                 id="inv-pin"
                 type={showPin ? 'text' : 'password'}
+                autoComplete="current-password"
                 placeholder="Enter PIN (default: 1234)"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
-                className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600 pr-10"
+                className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-base text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600 pr-10"
                 required
               />
               <button
@@ -328,6 +309,28 @@ export function InvigilatorLoginForm() {
                 Forgot PIN?
               </button>
             </div>
+          </div>
+
+          {/* 3. Institution Code Field */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="inv-inst-code" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                Institution Code
+              </Label>
+              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">3 digits (e.g. 001)</span>
+            </div>
+            <Input
+              id="inv-inst-code"
+              type="text"
+              inputMode="numeric"
+              maxLength={3}
+              placeholder="e.g. 001"
+              value={institutionCode}
+              onChange={(e) => setInstitutionCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
+              className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-base font-mono font-bold tracking-widest text-slate-900 dark:text-white placeholder:text-slate-400 focus-visible:ring-2 focus-visible:ring-indigo-600"
+              required
+            />
           </div>
 
           {/* First-time login helpful tip */}
