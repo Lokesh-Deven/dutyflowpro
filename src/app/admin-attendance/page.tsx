@@ -544,6 +544,11 @@ export default function AdminAttendanceKioskPage() {
     };
   }, [activeRoomStudents, attendanceMap]);
 
+  const absentStudents = useMemo(
+    () => activeRoomStudents.filter((s) => attendanceMap[s.registerNumber] === 'Absent'),
+    [activeRoomStudents, attendanceMap]
+  );
+
   const handleSetStudentStatus = (registerNumber: string, status: 'Present' | 'Absent') => {
     if (isActiveRoomLocked) {
       showNotice('locked', LOCKED_ATTENDANCE_MESSAGE, 5000);
@@ -1051,6 +1056,54 @@ export default function AdminAttendanceKioskPage() {
                   <p className="text-[10.5px] text-center font-medium text-slate-500 dark:text-slate-400">
                     Please confirm the list of absentees before submission.
                   </p>
+                </div>
+
+                {/* Live Absentees Confirmation List */}
+                <div className="w-full max-w-full rounded-xl border border-rose-300 dark:border-rose-800/80 bg-white dark:bg-[#141414] overflow-hidden shadow-sm">
+                  <div className="px-3 py-2 bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-800/70 flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-rose-800 dark:text-rose-200">
+                      Absentees Confirmation List
+                    </span>
+                    <span className="text-[11px] font-black px-2 py-0.5 rounded-md bg-rose-600 text-white shrink-0">
+                      {absentStudents.length}
+                    </span>
+                  </div>
+
+                  {absentStudents.length === 0 ? (
+                    <div className="px-3 py-3 text-center text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50/40 dark:bg-emerald-950/20">
+                      No absentees marked — all students are Present.
+                    </div>
+                  ) : (
+                    <div className="w-full max-w-full overflow-x-hidden">
+                      <table className="w-full table-fixed border-collapse text-left">
+                        <thead>
+                          <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-[10px] font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                            <th className="w-[38px] px-2 py-1.5 text-center">#</th>
+                            <th className="w-[96px] px-2 py-1.5">Reg. No.</th>
+                            <th className="px-2 py-1.5">Student Name</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
+                          {absentStudents.map((student, idx) => (
+                            <tr
+                              key={student.registerNumber}
+                              className="bg-rose-50/30 dark:bg-rose-950/15"
+                            >
+                              <td className="px-2 py-2 text-center text-xs font-black text-rose-700 dark:text-rose-300 align-top">
+                                {idx + 1}
+                              </td>
+                              <td className="px-2 py-2 font-mono text-xs font-bold text-slate-900 dark:text-white break-all align-top">
+                                {student.registerNumber}
+                              </td>
+                              <td className="px-2 py-2 text-xs font-semibold text-slate-900 dark:text-slate-100 break-words leading-snug align-top">
+                                {student.studentName}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-center w-full">
