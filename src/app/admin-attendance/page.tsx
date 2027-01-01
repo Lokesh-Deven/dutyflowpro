@@ -651,7 +651,10 @@ export default function AdminAttendanceKioskPage() {
   // =========================================================================
   if (!session) {
     return (
-      <main className="flex-1 w-full bg-slate-50 dark:bg-[#0B0F19] flex flex-col px-4 py-5 overflow-x-hidden">
+      <main
+        className="flex-1 w-full bg-slate-50 dark:bg-[#0B0F19] flex flex-col px-4 py-5 overflow-x-hidden overscroll-x-none"
+        style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
+      >
         <header className="w-full flex items-center justify-between gap-3 pb-4 shrink-0">
           <div className="flex flex-col items-start text-left">
             <div className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-none">
@@ -700,7 +703,7 @@ export default function AdminAttendanceKioskPage() {
                 placeholder="admin@college.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm"
+                className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-base"
                 required
               />
             </div>
@@ -717,7 +720,7 @@ export default function AdminAttendanceKioskPage() {
                   placeholder="Enter password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-sm pr-10"
+                  className="rounded-xl h-11 bg-slate-50/80 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-base pr-10"
                   required
                 />
                 <button
@@ -759,7 +762,10 @@ export default function AdminAttendanceKioskPage() {
   // 2. STANDALONE AUTHENTICATED FLOOR-WALK VIEW (Zero Sidebar / Zero Links)
   // =========================================================================
   return (
-    <div className="flex-1 w-full flex flex-col bg-[#F8FAFC] dark:bg-[#0B0F19] overflow-x-hidden">
+    <div
+      className="flex-1 w-full flex flex-col bg-[#F8FAFC] dark:bg-[#0B0F19] overflow-x-hidden overscroll-x-none"
+      style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
+    >
       {/* Header */}
       <header className="sticky top-0 z-30 bg-white dark:bg-[#0A0A0A] border-b border-slate-200 dark:border-slate-800 px-3.5 pt-3 pb-2.5">
         <div className="flex items-start justify-between gap-2">
@@ -1076,7 +1082,7 @@ export default function AdminAttendanceKioskPage() {
                     );
                   }}
                   className={cn(
-                    'w-full h-10 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-xs font-bold text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500',
+                    'w-full h-11 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-base font-bold text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500',
                     isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
                   )}
                 >
@@ -1106,7 +1112,7 @@ export default function AdminAttendanceKioskPage() {
                   value={selectedSession?.id || ''}
                   onChange={(e) => setSelectedSessionId(e.target.value)}
                   className={cn(
-                    'w-full h-10 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-xs font-bold text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500',
+                    'w-full h-11 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-base font-bold text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500',
                     isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
                   )}
                 >
@@ -1167,9 +1173,9 @@ export default function AdminAttendanceKioskPage() {
                   return (
                     <div
                       key={room.roomNo}
-                      className="p-[3.5px] rounded-2xl bg-gradient-to-br from-blue-800 via-blue-500 to-sky-400 shadow-sm w-full max-w-full"
+                      className="p-[1.5px] rounded-2xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 shadow-sm w-full max-w-full"
                     >
-                      <article className="bg-white dark:bg-[#141414] rounded-[13px] p-3.5 space-y-2.5 w-full max-w-full overflow-hidden">
+                      <article className="bg-white dark:bg-[#141414] rounded-[14.5px] p-3.5 space-y-2.5 w-full max-w-full overflow-hidden">
                         {/* Room Header + Status */}
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <div className="flex items-center gap-1.5 font-headline font-black text-base text-slate-900 dark:text-white min-w-0">
@@ -1402,7 +1408,7 @@ export default function AdminAttendanceKioskPage() {
                   setPinInput(e.target.value);
                   if (pinError) setPinError(null);
                 }}
-                className="h-10 rounded-lg bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-sm font-bold"
+                className="h-11 rounded-lg bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-base font-bold"
               />
               {pinError && (
                 <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
@@ -1473,7 +1479,7 @@ export default function AdminAttendanceKioskPage() {
               id="replace-invigilator-select"
               value={selectedReplacementId}
               onChange={(e) => setSelectedReplacementId(e.target.value)}
-              className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full h-11 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 text-base font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="">Select invigilator...</option>
               {invigilatorDirectory.map((inv) => (
