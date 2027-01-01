@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   buildAttendanceExamGroups,
   buildSessionRoomRows,
@@ -550,10 +550,36 @@ export default function AdminAttendanceKioskPage() {
     []
   );
 
+  const mainContainerRef = useRef<HTMLElement | null>(null);
+
+  const resetScrollToTop = useCallback(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (mainContainerRef.current) {
+      mainContainerRef.current.scrollTop = 0;
+    }
+  }, []);
+
+  // Reset scroll to the very top whenever a room attendance view opens or changes
+  useEffect(() => {
+    if (!activeRoom) return;
+    resetScrollToTop();
+    const rafId = window.requestAnimationFrame(() => {
+      resetScrollToTop();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeRoom?.roomNo, resetScrollToTop]);
+
   const handleOpenRoom = (room: AttendanceRoomRow) => {
     setSubmitError(null);
     setStatusNotice(null);
     setActiveRoom(room);
+    resetScrollToTop();
     const existing = findRoomSubmission(room.roomNo);
     const students = extractOrderedRoomStudents(room, selectedSession);
     const initial: Record<string, 'Present' | 'Absent'> = {};
@@ -921,7 +947,10 @@ export default function AdminAttendanceKioskPage() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-full overflow-x-hidden px-3 py-3 space-y-3">
+      <main
+        ref={mainContainerRef}
+        className="flex-1 w-full max-w-full overflow-x-hidden px-3 py-3 space-y-3"
+      >
         {statusNotice && (
           <div
             role="status"
