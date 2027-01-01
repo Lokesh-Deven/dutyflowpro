@@ -990,6 +990,21 @@ export default function AdminAttendanceKioskPage() {
               </div>
             </div>
 
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveRoom(null);
+                  setSubmitError(null);
+                  setStatusNotice(null);
+                }}
+                className="inline-flex items-center gap-1.5 py-1.5 px-1 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-sm font-bold whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back to Dashboard</span>
+              </button>
+            </div>
+
             {/* Live Attendance Counts (Top) */}
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-1.5">
               <div className="grid grid-cols-3 gap-1.5 text-center">
@@ -1017,21 +1032,6 @@ export default function AdminAttendanceKioskPage() {
                   All students default to <span className="font-bold text-emerald-600 dark:text-emerald-400">Present</span>. Tap <span className="font-bold text-rose-600 dark:text-rose-400">A</span> only for absentees.
                 </p>
               )}
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveRoom(null);
-                  setSubmitError(null);
-                  setStatusNotice(null);
-                }}
-                className="inline-flex items-center gap-1.5 py-1.5 px-1 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-sm font-bold whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span>Back to Dashboard</span>
-              </button>
             </div>
 
             {submitError && (
