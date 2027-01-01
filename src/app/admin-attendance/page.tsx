@@ -1002,19 +1002,19 @@ export default function AdminAttendanceKioskPage() {
                 </h2>
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center">
-                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center">
+                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center min-w-0">
                   <span className="text-[9px] text-indigo-200/80 uppercase font-bold block">Room No.</span>
-                  <span className="font-black text-sm">{activeRoom.roomNo}</span>
+                  <span className="font-extrabold text-[28px] leading-tight truncate max-w-full">{activeRoom.roomNo}</span>
                 </div>
-                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center">
+                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center min-w-0">
                   <span className="text-[9px] text-indigo-200/80 uppercase font-bold block">Timing</span>
                   <span className="font-bold text-[10px] leading-tight block">
                     {selectedSession?.formattedTimings || '—'}
                   </span>
                 </div>
-                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center">
+                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center min-w-0">
                   <span className="text-[9px] text-indigo-200/80 uppercase font-bold block">Strength</span>
-                  <span className="font-black text-sm text-emerald-300">{summary.total}</span>
+                  <span className="font-extrabold text-[28px] leading-tight text-emerald-300">{summary.total}</span>
                 </div>
               </div>
             </div>
