@@ -993,20 +993,20 @@ export default function AdminAttendanceKioskPage() {
             {/* Live Attendance Counts (Top) */}
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-1.5">
               <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
-                  <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                <div className="p-[1.5px] rounded-lg bg-gradient-to-r from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 box-border">
+                  <div className="w-full h-full p-1.5 rounded-[6.5px] bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
                     <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total</div>
                     <div className="text-sm font-black text-slate-900 dark:text-white">{summary.total}</div>
                   </div>
                 </div>
-                <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
-                  <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                <div className="p-[1.5px] rounded-lg bg-gradient-to-r from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 box-border">
+                  <div className="w-full h-full p-1.5 rounded-[6.5px] bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
                     <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Present</div>
                     <div className="text-sm font-black text-emerald-700 dark:text-emerald-300">{summary.present}</div>
                   </div>
                 </div>
-                <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
-                  <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                <div className="p-[1.5px] rounded-lg bg-gradient-to-r from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 box-border">
+                  <div className="w-full h-full p-1.5 rounded-[6.5px] bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
                     <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase">Absent</div>
                     <div className="text-sm font-black text-rose-700 dark:text-rose-300">{summary.absent}</div>
                   </div>
@@ -1019,7 +1019,7 @@ export default function AdminAttendanceKioskPage() {
               )}
             </div>
 
-            <div className="flex justify-start">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => {
@@ -1136,20 +1136,20 @@ export default function AdminAttendanceKioskPage() {
                 {/* Live Attendance Counts (Bottom — Confirm Before Submission) */}
                 <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 space-y-1.5">
                   <div className="grid grid-cols-3 gap-1.5 text-center">
-                    <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
-                      <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                    <div className="p-[1.5px] rounded-lg bg-gradient-to-r from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 box-border">
+                      <div className="w-full h-full p-1.5 rounded-[6.5px] bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
                         <div className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total</div>
                         <div className="text-sm font-black text-slate-900 dark:text-white">{summary.total}</div>
                       </div>
                     </div>
-                    <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
-                      <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                    <div className="p-[1.5px] rounded-lg bg-gradient-to-r from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 box-border">
+                      <div className="w-full h-full p-1.5 rounded-[6.5px] bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
                         <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Present</div>
                         <div className="text-sm font-black text-emerald-700 dark:text-emerald-300">{summary.present}</div>
                       </div>
                     </div>
-                    <div className="p-[1px] rounded-lg bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
-                      <div className="p-1.5 rounded-[7px] bg-white dark:bg-[#141414] h-full flex flex-col items-center justify-center">
+                    <div className="p-[1.5px] rounded-lg bg-gradient-to-r from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70 box-border">
+                      <div className="w-full h-full p-1.5 rounded-[6.5px] bg-white dark:bg-[#141414] flex flex-col items-center justify-center">
                         <div className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase">Absent</div>
                         <div className="text-sm font-black text-rose-700 dark:text-rose-300">{summary.absent}</div>
                       </div>
@@ -1238,7 +1238,7 @@ export default function AdminAttendanceKioskPage() {
               </>
             )}
 
-            <div className="flex justify-center pt-1">
+            <div className="flex justify-end pt-1">
               <button
                 type="button"
                 onClick={() => {
