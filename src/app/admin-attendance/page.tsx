@@ -1295,40 +1295,44 @@ export default function AdminAttendanceKioskPage() {
                         })()}
 
                         {/* Subject Title */}
-                        <div className="rounded-lg bg-indigo-50/50 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-900/60 px-2.5 py-1.5">
-                          <span className="block text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-                            Subject
-                          </span>
-                          <p className="text-[13.5px] font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
-                            {room.subject || 'Prescribed Subjects'}
-                          </p>
+                        <div className="p-[1.5px] rounded-xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                          <div className="rounded-[10.5px] bg-white dark:bg-[#141414] px-2.5 py-2">
+                            <span className="block text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                              Subject
+                            </span>
+                            <p className="text-[13.5px] font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
+                              {room.subject || 'Prescribed Subjects'}
+                            </p>
+                          </div>
                         </div>
 
                         {/* Invigilator Name + Replace Invigilator */}
-                        <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-2.5 py-2 min-w-0">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                Invigilator
-                              </span>
-                              {replacement && (
-                                <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
-                                  Replaced
+                        <div className="p-[1.5px] rounded-xl bg-gradient-to-br from-sky-300 via-blue-200 to-pink-300 dark:from-sky-400/70 dark:via-blue-300/60 dark:to-pink-400/70">
+                          <div className="flex items-center justify-between gap-2 rounded-[10.5px] bg-white dark:bg-[#141414] px-2.5 py-2 min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                  Invigilator
                                 </span>
-                              )}
+                                {replacement && (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                                    Replaced
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[13.5px] font-bold text-slate-900 dark:text-white break-words leading-snug">
+                                {effectiveInvigilator}
+                              </p>
                             </div>
-                            <p className="text-[13.5px] font-bold text-slate-900 dark:text-white break-words leading-snug">
-                              {effectiveInvigilator}
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReplaceModal(room)}
+                              className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-sky-300 text-[10px] font-bold hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+                            >
+                              <UserCog className="w-3 h-3 shrink-0" />
+                              <span className="whitespace-nowrap">Replace</span>
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenReplaceModal(room)}
-                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-white dark:bg-slate-900 border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-sky-300 text-[10px] font-bold hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
-                          >
-                            <UserCog className="w-3 h-3 shrink-0" />
-                            <span className="whitespace-nowrap">Replace</span>
-                          </button>
                         </div>
 
                         {/* Action Button */}
@@ -1336,7 +1340,7 @@ export default function AdminAttendanceKioskPage() {
                           type="button"
                           onClick={() => handleOpenRoom(room)}
                           className={cn(
-                            'w-full h-10 rounded-md font-bold text-[13px] cursor-pointer gap-1.5',
+                            'w-full h-11 rounded-md font-bold text-[15px] cursor-pointer gap-1.5',
                             isSubmitted
                               ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-300 dark:border-slate-700'
                               : 'bg-[#1E2A5E] hover:bg-[#151D42] text-white'
