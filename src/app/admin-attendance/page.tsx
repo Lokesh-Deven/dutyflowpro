@@ -45,10 +45,19 @@ import { cn } from '@/lib/utils';
 
 type KioskTheme = 'dark' | 'light';
 const KIOSK_THEME_KEY = 'dutyflow_admin_attendance_kiosk_theme';
-const KIOSK_SELECTION_LOCK_KEY = 'dutyflow_admin_attendance_kiosk_selection_locked';
-const KIOSK_SELECTION_PIN_KEY = 'dutyflow_admin_attendance_kiosk_selection_pin';
+const getLockStorageKey = (institutionId: string) =>
+  `dutyflow_attendance_lock_${institutionId}`;
 const LOCKED_ATTENDANCE_MESSAGE =
   'Attendance has already been submitted and is locked. To make any changes, please request an edit from the Exam Admin.';
+
+interface PersistedSelectionLock {
+  isLocked: true;
+  examName: string;
+  examId?: string;
+  sessionKey: string;
+  sessionDate?: string;
+  pin: string;
+}
 
 interface KioskSessionInfo {
   institutionId: string;
@@ -121,7 +130,7 @@ export default function AdminAttendanceKioskPage() {
   const [isConfirmSubmitOpen, setIsConfirmSubmitOpen] = useState(false);
   const [isSubmittedPopupOpen, setIsSubmittedPopupOpen] = useState(false);
 
-  // Load saved Light/Dark theme and selection lock state
+  // Load saved Light/Dark theme
   useEffect(() => {
     try {
       const saved = localStorage.getItem(KIOSK_THEME_KEY);
@@ -131,13 +140,27 @@ export default function AdminAttendanceKioskPage() {
       } else {
         document.documentElement.classList.add('dark');
       }
-      const savedLock = localStorage.getItem(KIOSK_SELECTION_LOCK_KEY);
-      const savedPin = localStorage.getItem(KIOSK_SELECTION_PIN_KEY) || '';
-      if (savedLock === 'true' && savedPin) {
-        setIsSelectionLocked(true);
-        setSelectionPin(savedPin);
+    } catch (_) {}
+  }, []);
+
+  const readPersistedLock = useCallback((instId?: string | null): PersistedSelectionLock | null => {
+    if (!instId) return null;
+    try {
+      const raw = localStorage.getItem(getLockStorageKey(instId));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.isLocked === true && parsed.pin) {
+        return {
+          isLocked: true,
+          examName: String(parsed.examName || ''),
+          examId: parsed.examId ? String(parsed.examId) : undefined,
+          sessionKey: String(parsed.sessionKey || ''),
+          sessionDate: parsed.sessionDate ? String(parsed.sessionDate) : undefined,
+          pin: String(parsed.pin),
+        };
       }
     } catch (_) {}
+    return null;
   }, []);
 
   const handleOpenPinModal = () => {
@@ -155,11 +178,24 @@ export default function AdminAttendanceKioskPage() {
     }
 
     if (pinModalMode === 'lock') {
+      const activeExamName = selectedExamGroup?.examName || selectedExamName || '';
+      const activeSessionId = selectedSession?.id || selectedSessionId || '';
+      const lockRecord: PersistedSelectionLock = {
+        isLocked: true,
+        examName: activeExamName,
+        examId: selectedSession?.examId,
+        sessionKey: activeSessionId,
+        sessionDate: toISTDateString(selectedSession?.date) || undefined,
+        pin: entered,
+      };
       setSelectionPin(entered);
       setIsSelectionLocked(true);
+      if (activeExamName) setSelectedExamName(activeExamName);
+      if (activeSessionId) setSelectedSessionId(activeSessionId);
       try {
-        localStorage.setItem(KIOSK_SELECTION_LOCK_KEY, 'true');
-        localStorage.setItem(KIOSK_SELECTION_PIN_KEY, entered);
+        if (session?.institutionId) {
+          localStorage.setItem(getLockStorageKey(session.institutionId), JSON.stringify(lockRecord));
+        }
       } catch (_) {}
       setPinModalMode(null);
       setPinInput('');
@@ -175,8 +211,9 @@ export default function AdminAttendanceKioskPage() {
       setIsSelectionLocked(false);
       setSelectionPin('');
       try {
-        localStorage.removeItem(KIOSK_SELECTION_LOCK_KEY);
-        localStorage.removeItem(KIOSK_SELECTION_PIN_KEY);
+        if (session?.institutionId) {
+          localStorage.removeItem(getLockStorageKey(session.institutionId));
+        }
       } catch (_) {}
       setPinModalMode(null);
       setPinInput('');
@@ -285,15 +322,10 @@ export default function AdminAttendanceKioskPage() {
     setAttendanceMap({});
     setSelectedExamName('');
     setSelectedSessionId('');
-    setIsSelectionLocked(false);
-    setSelectionPin('');
     setPinModalMode(null);
     setPinInput('');
     setPinError(null);
-    try {
-      localStorage.removeItem(KIOSK_SELECTION_LOCK_KEY);
-      localStorage.removeItem(KIOSK_SELECTION_PIN_KEY);
-    } catch (_) {}
+    // Preserve persisted lock in localStorage across logout/re-login until explicitly unlocked with PIN
     setEmail('');
     setPassword('');
   };
@@ -304,14 +336,66 @@ export default function AdminAttendanceKioskPage() {
     [allocations, activeAllotment, savedAllotments]
   );
 
+  // Immediately read persisted lock record whenever session.institutionId is resolved
+  const persistedLock = useMemo(
+    () => readPersistedLock(session?.institutionId),
+    [session?.institutionId, readPersistedLock, isSelectionLocked]
+  );
+
+  // Restore locked state + exact locked exam/session before any default auto-selection runs
+  useEffect(() => {
+    if (!session?.institutionId) return;
+    const saved = readPersistedLock(session.institutionId);
+    if (!saved) return;
+
+    if (!isSelectionLocked) setIsSelectionLocked(true);
+    if (selectionPin !== saved.pin) setSelectionPin(saved.pin);
+
+    if (examGroups.length === 0) return;
+
+    const matchedGroup =
+      (saved.examName
+        ? examGroups.find((g) => g.examName === saved.examName)
+        : undefined) ||
+      (saved.examId
+        ? examGroups.find((g) => g.sessions.some((s) => s.examId === saved.examId))
+        : undefined);
+
+    if (matchedGroup) {
+      if (selectedExamName !== matchedGroup.examName) {
+        setSelectedExamName(matchedGroup.examName);
+      }
+      const matchedSession =
+        (saved.sessionKey
+          ? matchedGroup.sessions.find((s) => s.id === saved.sessionKey)
+          : undefined) ||
+        (saved.sessionDate
+          ? matchedGroup.sessions.find((s) => toISTDateString(s.date) === saved.sessionDate)
+          : undefined);
+      if (matchedSession && selectedSessionId !== matchedSession.id) {
+        setSelectedSessionId(matchedSession.id);
+      }
+    }
+  }, [session?.institutionId, examGroups, readPersistedLock, isSelectionLocked, selectionPin, selectedExamName, selectedSessionId]);
+
   const selectedExamGroup: AttendanceExamGroup | null = useMemo(() => {
     if (examGroups.length === 0) return null;
     if (selectedExamName) {
       const found = examGroups.find((g) => g.examName === selectedExamName);
       if (found) return found;
     }
+    if (persistedLock) {
+      const lockedGroup =
+        (persistedLock.examName
+          ? examGroups.find((g) => g.examName === persistedLock.examName)
+          : undefined) ||
+        (persistedLock.examId
+          ? examGroups.find((g) => g.sessions.some((s) => s.examId === persistedLock.examId))
+          : undefined);
+      if (lockedGroup) return lockedGroup;
+    }
     return examGroups[0];
-  }, [examGroups, selectedExamName]);
+  }, [examGroups, selectedExamName, persistedLock]);
 
   const availableSessions: AttendanceSessionItem[] = useMemo(
     () => selectedExamGroup?.sessions || [],
@@ -324,20 +408,32 @@ export default function AdminAttendanceKioskPage() {
       const found = availableSessions.find((s) => s.id === selectedSessionId);
       if (found) return found;
     }
+    if (persistedLock) {
+      const lockedSess =
+        (persistedLock.sessionKey
+          ? availableSessions.find((s) => s.id === persistedLock.sessionKey)
+          : undefined) ||
+        (persistedLock.sessionDate
+          ? availableSessions.find((s) => toISTDateString(s.date) === persistedLock.sessionDate)
+          : undefined);
+      if (lockedSess) return lockedSess;
+    }
     return pickDefaultActiveSession(availableSessions);
-  }, [availableSessions, selectedSessionId]);
+  }, [availableSessions, selectedSessionId, persistedLock]);
 
   useEffect(() => {
+    if (persistedLock) return;
     if (selectedExamGroup && selectedExamName !== selectedExamGroup.examName) {
       setSelectedExamName(selectedExamGroup.examName);
     }
-  }, [selectedExamGroup, selectedExamName]);
+  }, [selectedExamGroup, selectedExamName, persistedLock]);
 
   useEffect(() => {
+    if (persistedLock) return;
     if (selectedSession && selectedSessionId !== selectedSession.id) {
       setSelectedSessionId(selectedSession.id);
     }
-  }, [selectedSession, selectedSessionId]);
+  }, [selectedSession, selectedSessionId, persistedLock]);
 
   // Sequential room list for the selected session
   const roomRows: AttendanceRoomRow[] = useMemo(() => {
