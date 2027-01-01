@@ -23,12 +23,36 @@ let memoryAttendanceSubmissions: RoomAttendanceSubmission[] = [];
 const memorySavedAllotments = new Map<string, SavedAllotment[]>();
 const memorySeatingAllocations = new Map<string, SeatingAllocationRecord[]>();
 const memoryInvigilatorDirectory = new Map<string, DirectoryInvigilator[]>();
+const memoryInstructions = new Map<string, any[]>();
+const memorySignatory = new Map<string, any>();
 
 export function clearInvigilatorPortalMemoryCache(): void {
   memoryAttendanceSubmissions = [];
   memorySavedAllotments.clear();
   memorySeatingAllocations.clear();
   memoryInvigilatorDirectory.clear();
+  memoryInstructions.clear();
+  memorySignatory.clear();
+}
+
+export function getCachedSavedAllotments(institutionId?: string): SavedAllotment[] {
+  if (!institutionId) return [];
+  return memorySavedAllotments.get(institutionId) || [];
+}
+
+export function getCachedSeatingAllocations(institutionId?: string): SeatingAllocationRecord[] {
+  if (!institutionId) return [];
+  return memorySeatingAllocations.get(institutionId) || [];
+}
+
+export function getCachedInstructions(institutionId?: string): any[] {
+  if (!institutionId) return [];
+  return memoryInstructions.get(institutionId) || [];
+}
+
+export function getCachedSignatory(institutionId?: string): any | null {
+  if (!institutionId) return null;
+  return memorySignatory.get(institutionId) || null;
 }
 
 /**
@@ -126,6 +150,12 @@ export async function syncInvigilatorPortalFromCloud(
         }
         if (Array.isArray(json.allocations)) {
           memorySeatingAllocations.set(effInstId, json.allocations);
+        }
+        if (Array.isArray(json.instructions)) {
+          memoryInstructions.set(effInstId, json.instructions);
+        }
+        if (json.signatory) {
+          memorySignatory.set(effInstId, json.signatory);
         }
 
         // Sync room publishing state directly from Supabase into memory
@@ -596,7 +626,7 @@ export function saveAttendanceSubmission(
  * Converts any pure date string (YYYY-MM-DD / DD.MM.YYYY) or ISO UTC timestamp
  * into an exact YYYY-MM-DD calendar date in IST (Asia/Kolkata) with zero off-by-one drift.
  */
-function toISTDateString(val: any): string {
+export function toISTDateString(val: any): string {
   if (!val) return '';
   if (typeof val === 'string') {
     const s = val.trim();

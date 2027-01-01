@@ -190,6 +190,8 @@ export async function GET(req: NextRequest) {
     let roomPublishMap: Record<string, boolean> = {};
     let attendanceSubmissions: any[] = [];
     let allocations: any[] = [];
+    let instructions: any[] = [];
+    let signatory: any = null;
 
     // Step 1: Load fallback mirror from server store (overridden by fresh Supabase data below)
     const serverData = getInvigilatorDataServer(resolvedCode, institutionId);
@@ -266,8 +268,16 @@ export async function GET(req: NextRequest) {
 
             const rowId = String(row.id || '');
             const recType = String(row.assignments?._record_type || '');
+            if (rowId === `dutyflow_workspace_${institutionId}`) {
+              if (Array.isArray(row.assignments?.workspace?.instructions)) {
+                instructions = row.assignments.workspace.instructions;
+              }
+              if (row.assignments?.workspace?.signatory) {
+                signatory = row.assignments.workspace.signatory;
+              }
+              continue;
+            }
             if (
-              rowId !== `dutyflow_workspace_${institutionId}` &&
               !rowId.startsWith('dutyflow_hallticket_room_sync_') &&
               !rowId.startsWith('dutyflow_student_pins_') &&
               !rowId.startsWith('dutyflow_duty_reminders_') &&
@@ -407,6 +417,8 @@ export async function GET(req: NextRequest) {
         roomPublishMap,
         attendanceSubmissions,
         allocations,
+        instructions,
+        signatory,
         matchedInvigilator,
         allocationsCount: allocations.length,
         timestamp: new Date().toISOString(),

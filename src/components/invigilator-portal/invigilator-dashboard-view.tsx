@@ -6,12 +6,16 @@ import { InvigilatorHeader } from './invigilator-header';
 import { TodayDutiesView } from './today-duties-view';
 import { RoomAttendanceSheet } from './room-attendance-sheet';
 import { DutiesHistoryView } from './duties-history-view';
+import { InvigilatorDutiesCalendarView } from './invigilator-duties-calendar-view';
+import { InvigilatorViewDownload } from './invigilator-view-download';
 import { InvigilatorProfileView } from './invigilator-profile-view';
 import { InvigilatorDuty } from '@/lib/invigilator-portal-types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   CalendarDays,
+  CalendarRange,
+  FileDown,
   UserCheck,
   ClipboardList,
   User,
@@ -23,6 +27,14 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { cn, getInvigilatorInitial } from '@/lib/utils';
+
+export type InvigilatorTab =
+  | 'history'
+  | 'today'
+  | 'attendance'
+  | 'calendar'
+  | 'documents'
+  | 'profile';
 
 export function InvigilatorDashboardView() {
   const {
@@ -36,7 +48,7 @@ export function InvigilatorDashboardView() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Default to Allocated Duties so invigilators immediately see Upcoming / Completed
-  const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'history' | 'profile'>('history');
+  const [activeTab, setActiveTab] = useState<InvigilatorTab>('history');
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -68,7 +80,7 @@ export function InvigilatorDashboardView() {
   };
 
   const navBtnBase =
-    'flex items-center justify-center gap-1 rounded-md py-2 px-1 text-[10px] font-extrabold tracking-tight uppercase whitespace-nowrap transition-all select-none border cursor-pointer';
+    'flex items-center justify-center gap-1 rounded-md py-2 px-1 text-[9.5px] font-extrabold tracking-tight uppercase whitespace-nowrap transition-all select-none border cursor-pointer';
   const navBtnActive =
     'bg-indigo-600 text-white border-indigo-500 shadow-sm';
   const navBtnInactive =
@@ -82,20 +94,21 @@ export function InvigilatorDashboardView() {
         onTabChange={(tab) => setActiveTab(tab)}
       />
 
-      {/* Compact 2x2 Navigation Bar */}
+      {/* Compact 2-Row x 3-Column Navigation Bar (6 Tabs) */}
       <nav
         aria-label="Invigilator Portal Navigation"
-        className="px-3 pt-2.5 pb-1 shrink-0"
+        className="px-2.5 pt-2.5 pb-1 shrink-0"
       >
         <div className="rounded-xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 p-1.5 shadow-2xs space-y-1.5">
-          <div className="grid grid-cols-2 gap-1.5">
+          {/* Row 1: Allocated Duties | Today's Duties | Room Attendance */}
+          <div className="grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab('history')}
               className={cn(navBtnBase, activeTab === 'history' ? navBtnActive : navBtnInactive)}
             >
               <ClipboardList className="w-3 h-3 shrink-0" />
-              <span>Allocated Duties ({historyDuties.length})</span>
+              <span className="truncate">Allocated Duties</span>
             </button>
 
             <button
@@ -104,10 +117,9 @@ export function InvigilatorDashboardView() {
               className={cn(navBtnBase, activeTab === 'today' ? navBtnActive : navBtnInactive)}
             >
               <CalendarDays className="w-3 h-3 shrink-0" />
-              <span>Today&apos;s Duties ({todayDuties.length})</span>
+              <span className="truncate">Today&apos;s Duties</span>
             </button>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
+
             <button
               type="button"
               onClick={() => {
@@ -117,7 +129,28 @@ export function InvigilatorDashboardView() {
               className={cn(navBtnBase, activeTab === 'attendance' ? navBtnActive : navBtnInactive)}
             >
               <UserCheck className="w-3 h-3 shrink-0" />
-              <span>Room Attendance</span>
+              <span className="truncate">Attendance</span>
+            </button>
+          </div>
+
+          {/* Row 2: Duties Calendar | View / Download | Profile & PIN */}
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('calendar')}
+              className={cn(navBtnBase, activeTab === 'calendar' ? navBtnActive : navBtnInactive)}
+            >
+              <CalendarRange className="w-3 h-3 shrink-0" />
+              <span className="truncate">Duties Calendar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('documents')}
+              className={cn(navBtnBase, activeTab === 'documents' ? navBtnActive : navBtnInactive)}
+            >
+              <FileDown className="w-3 h-3 shrink-0" />
+              <span className="truncate">View / Download</span>
             </button>
 
             <button
@@ -126,46 +159,48 @@ export function InvigilatorDashboardView() {
               className={cn(navBtnBase, activeTab === 'profile' ? navBtnActive : navBtnInactive)}
             >
               <User className="w-3 h-3 shrink-0" />
-              <span>Profile &amp; PIN</span>
+              <span className="truncate">Profile &amp; PIN</span>
             </button>
           </div>
         </div>
       </nav>
 
       {/* Main Mobile Content */}
-      <main className="flex-1 w-full px-3 py-2.5 space-y-3 overflow-x-hidden">
-        {/* Compact Invigilator Profile Row (Monogram Avatar + Name/Designation + Sync) */}
-        <div className="flex items-center justify-between gap-2.5 bg-white dark:bg-[#141414] border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 shadow-2xs transition-colors duration-200">
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Circular Monogram Avatar (exact first-name initial, >=50% circle size, strictly centered) */}
-            <div
-              className="w-12 h-12 rounded-full bg-gradient-to-br from-[#1E2A5E] to-[#3730A3] text-white font-headline font-bold text-[26px] leading-none flex items-center justify-center shrink-0 shadow-sm ring-2 ring-indigo-500/20 select-none"
-              aria-hidden="true"
+      <main className="flex-1 w-full px-2.5 py-2.5 space-y-3 overflow-x-hidden">
+        {/* Expanded Full-Width Invigilator Profile Card with Thick Blue-to-Pink Gradient Border */}
+        <div className="w-full p-[3.5px] rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-500 to-pink-500 shadow-sm">
+          <div className="w-full flex items-center justify-between gap-2.5 bg-white dark:bg-[#141414] rounded-[13px] px-3 py-2.5 transition-colors duration-200">
+            <div className="flex items-center gap-3 min-w-0">
+              {/* Circular Monogram Avatar (exact first-name initial, >=50% circle size, strictly centered) */}
+              <div
+                className="w-12 h-12 rounded-full bg-gradient-to-br from-[#1E2A5E] to-[#3730A3] text-white font-headline font-bold text-[26px] leading-none flex items-center justify-center shrink-0 shadow-sm ring-2 ring-indigo-500/20 select-none"
+                aria-hidden="true"
+              >
+                {invigilatorInitial}
+              </div>
+
+              <div className="min-w-0">
+                <h1 className="font-headline font-black text-sm text-slate-900 dark:text-white tracking-tight leading-tight truncate">
+                  {session?.name || 'Invigilator'}
+                </h1>
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mt-0.5 leading-snug truncate">
+                  {session?.designation || 'Faculty Invigilator'}
+                </p>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleManualRefresh}
+              disabled={isRefreshing}
+              className="h-8 px-2.5 rounded-md border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-[11px] gap-1 shrink-0 cursor-pointer"
             >
-              {invigilatorInitial}
-            </div>
-
-            <div className="min-w-0">
-              <h1 className="font-headline font-black text-sm text-slate-900 dark:text-white tracking-tight leading-tight truncate">
-                {session?.name || 'Invigilator'}
-              </h1>
-              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mt-0.5 leading-snug truncate">
-                {session?.designation || 'Faculty Invigilator'}
-              </p>
-            </div>
+              <RefreshCw className={cn('w-3 h-3', isRefreshing && 'animate-spin')} />
+              <span>Sync</span>
+            </Button>
           </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleManualRefresh}
-            disabled={isRefreshing}
-            className="h-8 px-2.5 rounded-md border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-[11px] gap-1 shrink-0 cursor-pointer"
-          >
-            <RefreshCw className={cn('w-3 h-3', isRefreshing && 'animate-spin')} />
-            <span>Sync</span>
-          </Button>
         </div>
 
         {/* Today's Primary Highlight Card (shown only when a duty is scheduled today) */}
@@ -275,6 +310,10 @@ export function InvigilatorDashboardView() {
             )}
           </div>
         )}
+
+        {activeTab === 'calendar' && <InvigilatorDutiesCalendarView />}
+
+        {activeTab === 'documents' && <InvigilatorViewDownload />}
 
         {activeTab === 'profile' && <InvigilatorProfileView />}
       </main>
