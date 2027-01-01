@@ -119,10 +119,10 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
   const singleInitial = (institutionName.trim().charAt(0) || user?.email?.trim().charAt(0) || "U").toUpperCase();
 
   const [isColorPaletteDialogOpen, setIsColorPaletteDialogOpen] = useState(false);
-  const [isStudentSeatingOpen, setIsStudentSeatingOpen] = useState(true);
-  const [isInvigilationDutyOpen, setIsInvigilationDutyOpen] = useState(true);
-  const [isRoomAttendanceOpen, setIsRoomAttendanceOpen] = useState(true);
-  const [isHallTicketsOpen, setIsHallTicketsOpen] = useState(true);
+  const [isStudentSeatingOpen, setIsStudentSeatingOpen] = useState(false);
+  const [isInvigilationDutyOpen, setIsInvigilationDutyOpen] = useState(false);
+  const [isRoomAttendanceOpen, setIsRoomAttendanceOpen] = useState(false);
+  const [isHallTicketsOpen, setIsHallTicketsOpen] = useState(false);
   const [activeHallTicketsTab, setActiveHallTicketsTab] = useState<'directory' | 'generator'>('directory');
 
   React.useEffect(() => {
@@ -610,12 +610,12 @@ export function SidebarNav({ isCollapsed = false, onItemClick, className }: Side
           <Link
             href="/dashboard/examination-timetable"
             onClick={handleNavClick}
-            className="flex flex-col group select-none px-1"
+            className="inline-flex flex-col items-start group select-none px-1"
           >
-            <span className="text-2xl font-black font-headline tracking-tight text-white leading-none">
+            <span className="text-[28px] font-black font-headline tracking-tight text-white leading-none whitespace-nowrap">
               Duty<span className="text-sky-400">Flow</span>
             </span>
-            <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-1">
+            <span className="w-full text-[10.8px] font-semibold text-slate-400 tracking-[0.025em] leading-none mt-[5px] whitespace-nowrap">
               Your Smart Exam Partner
             </span>
           </Link>
