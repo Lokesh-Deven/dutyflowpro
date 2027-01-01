@@ -118,6 +118,7 @@ export default function AdminAttendanceKioskPage() {
   const [attendanceMap, setAttendanceMap] = useState<Record<string, 'Present' | 'Absent'>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isConfirmSubmitOpen, setIsConfirmSubmitOpen] = useState(false);
   const [isSubmittedPopupOpen, setIsSubmittedPopupOpen] = useState(false);
 
   // Load saved Light/Dark theme and selection lock state
@@ -623,6 +624,7 @@ export default function AdminAttendanceKioskPage() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) {
+        setIsConfirmSubmitOpen(false);
         setSubmitError(json?.error || 'Could not save attendance. Please try again.');
         return;
       }
@@ -632,8 +634,10 @@ export default function AdminAttendanceKioskPage() {
       } else {
         setSubmissions((prev) => [submission, ...prev.filter((s) => s.dutyId !== dutyId)]);
       }
+      setIsConfirmSubmitOpen(false);
       setIsSubmittedPopupOpen(true);
     } catch (err: any) {
+      setIsConfirmSubmitOpen(false);
       setSubmitError(err?.message || 'Network error while submitting attendance.');
     } finally {
       setIsSubmitting(false);
@@ -1097,7 +1101,14 @@ export default function AdminAttendanceKioskPage() {
                   <Button
                     type="button"
                     disabled={!summary.isComplete || isSubmitting}
-                    onClick={handleSubmitAttendance}
+                    onClick={() => {
+                      if (isActiveRoomLocked) {
+                        showNotice('locked', LOCKED_ATTENDANCE_MESSAGE, 5000);
+                        return;
+                      }
+                      setSubmitError(null);
+                      setIsConfirmSubmitOpen(true);
+                    }}
                     className="w-full max-w-full h-12 px-6 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-extrabold text-[17px] leading-tight tracking-wide gap-2 cursor-pointer disabled:opacity-50 shadow-md"
                   >
                     {isSubmitting ? (
@@ -1614,7 +1625,60 @@ export default function AdminAttendanceKioskPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Confirmation Pop-up ("Your attendance is submitted. Thank you.") */}
+      {/* Pre-Submission Confirmation Pop-up (Yes / No) */}
+      <Dialog
+        open={isConfirmSubmitOpen}
+        onOpenChange={(open) => {
+          if (!isSubmitting) setIsConfirmSubmitOpen(open);
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-32px)] max-w-[340px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 text-center shadow-2xl">
+          <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-7 h-7" />
+          </div>
+          <DialogHeader className="space-y-2 pt-2">
+            <DialogTitle className="font-headline font-black text-base text-center text-slate-900 dark:text-white">
+              Confirm Attendance Submission
+            </DialogTitle>
+            <DialogDescription className="text-center text-sm font-medium text-slate-700 dark:text-slate-200 leading-relaxed">
+              {summary.absent === 0
+                ? '0 students are marked Absent (All Present). Do you want to confirm and submit the attendance?'
+                : `You have marked ${summary.absent} ${summary.absent === 1 ? 'student' : 'students'} as Absent. Do you want to confirm and submit the attendance?`}
+            </DialogDescription>
+            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 pt-0.5">
+              Once submitted, attendance cannot be edited from this device.
+            </p>
+          </DialogHeader>
+          <DialogFooter className="flex flex-row gap-2.5 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => setIsConfirmSubmitOpen(false)}
+              className="flex-1 h-10 rounded-xl font-bold text-sm border-slate-300 dark:border-slate-700 cursor-pointer"
+            >
+              No
+            </Button>
+            <Button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleSubmitAttendance}
+              className="flex-1 h-10 rounded-xl bg-[#1E2A5E] hover:bg-[#17214B] dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-bold text-sm cursor-pointer"
+            >
+              {isSubmitting ? (
+                <span className="flex items-center justify-center gap-1.5">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Saving...
+                </span>
+              ) : (
+                'Yes'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirmation Pop-up ("Your attendance is submitted" / "Thank you") */}
       <Dialog
         open={isSubmittedPopupOpen}
         onOpenChange={(open) => {
