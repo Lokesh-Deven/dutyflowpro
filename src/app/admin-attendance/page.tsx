@@ -850,9 +850,9 @@ export default function AdminAttendanceKioskPage() {
                 setSubmitError(null);
                 setStatusNotice(null);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 border-[1.5px] border-indigo-300 dark:border-indigo-700 text-indigo-800 dark:text-indigo-200 text-sm font-bold shadow-sm transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-xl bg-gradient-to-r from-blue-950 via-blue-900 to-blue-800 hover:from-blue-900 hover:via-blue-800 hover:to-blue-700 text-white text-[21px] leading-tight font-bold shadow-md transition-all cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <ArrowLeft className="w-5 h-5 shrink-0 text-white" />
               <span>Back to Room List</span>
             </button>
 
@@ -880,18 +880,18 @@ export default function AdminAttendanceKioskPage() {
                   {activeRoom.subject || 'Examination'}
                 </h2>
               </div>
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15">
-                <div className="bg-white/10 rounded-lg px-2 py-1.5">
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center">
+                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center">
                   <span className="text-[9px] text-indigo-200/80 uppercase font-bold block">Room No.</span>
                   <span className="font-black text-sm">{activeRoom.roomNo}</span>
                 </div>
-                <div className="bg-white/10 rounded-lg px-2 py-1.5">
+                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center">
                   <span className="text-[9px] text-indigo-200/80 uppercase font-bold block">Timing</span>
                   <span className="font-bold text-[10px] leading-tight block">
                     {selectedSession?.formattedTimings || '—'}
                   </span>
                 </div>
-                <div className="bg-white/10 rounded-lg px-2 py-1.5">
+                <div className="bg-white/10 rounded-lg px-2 py-1.5 flex flex-col items-center justify-center text-center">
                   <span className="text-[9px] text-indigo-200/80 uppercase font-bold block">Strength</span>
                   <span className="font-black text-sm text-emerald-300">{summary.total}</span>
                 </div>
@@ -984,7 +984,7 @@ export default function AdminAttendanceKioskPage() {
                               handleSetStudentStatus(student.registerNumber, 'Present');
                             }}
                             className={cn(
-                              'w-10 h-9 rounded-lg font-black text-sm leading-none flex items-center justify-center',
+                              'w-12 h-9 rounded-lg font-black text-sm leading-none flex items-center justify-center',
                               isActiveRoomLocked ? 'cursor-not-allowed opacity-90' : 'cursor-pointer',
                               isPresent
                                 ? 'bg-emerald-600 text-white'
@@ -1001,7 +1001,7 @@ export default function AdminAttendanceKioskPage() {
                               handleSetStudentStatus(student.registerNumber, 'Absent');
                             }}
                             className={cn(
-                              'w-10 h-9 rounded-lg font-black text-sm leading-none flex items-center justify-center',
+                              'w-12 h-9 rounded-lg font-black text-sm leading-none flex items-center justify-center',
                               isActiveRoomLocked ? 'cursor-not-allowed opacity-90' : 'cursor-pointer',
                               isAbsent
                                 ? 'bg-rose-600 text-white'
@@ -1082,7 +1082,7 @@ export default function AdminAttendanceKioskPage() {
                     );
                   }}
                   className={cn(
-                    'w-full h-11 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-base font-bold text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500',
+                    'w-full h-10 rounded-lg border-[1.5px] border-indigo-300 dark:border-indigo-700 bg-indigo-50/75 dark:bg-indigo-950/40 px-2.5 text-[13px] font-extrabold tracking-wide text-indigo-950 dark:text-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-500',
                     isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
                   )}
                 >
@@ -1112,7 +1112,7 @@ export default function AdminAttendanceKioskPage() {
                   value={selectedSession?.id || ''}
                   onChange={(e) => setSelectedSessionId(e.target.value)}
                   className={cn(
-                    'w-full h-11 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-base font-bold text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500',
+                    'w-full h-10 rounded-lg border-[1.5px] border-teal-300 dark:border-teal-700 bg-teal-50/75 dark:bg-teal-950/40 px-2.5 text-[13px] font-extrabold tracking-wide text-teal-950 dark:text-teal-100 focus:outline-none focus:ring-2 focus:ring-teal-500',
                     isSelectionLocked && 'opacity-70 pointer-events-none cursor-not-allowed'
                   )}
                 >
@@ -1178,7 +1178,7 @@ export default function AdminAttendanceKioskPage() {
                       <article className="bg-white dark:bg-[#141414] rounded-[14.5px] p-3.5 space-y-2.5 w-full max-w-full overflow-hidden">
                         {/* Room Header + Status */}
                         <div className="flex items-center justify-between gap-2 min-w-0">
-                          <div className="flex items-center gap-1.5 font-headline font-black text-base text-slate-900 dark:text-white min-w-0">
+                          <div className="flex items-center gap-1.5 font-headline font-black text-[19px] leading-tight text-slate-900 dark:text-white min-w-0">
                             <DoorOpen className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0" />
                             <span className="truncate">Room {room.roomNo}</span>
                           </div>
@@ -1320,7 +1320,7 @@ export default function AdminAttendanceKioskPage() {
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[13.5px] font-bold text-slate-900 dark:text-white break-words leading-snug">
+                              <p className="text-[16px] font-bold text-slate-900 dark:text-white break-words leading-snug">
                                 {effectiveInvigilator}
                               </p>
                             </div>
@@ -1404,15 +1404,18 @@ export default function AdminAttendanceKioskPage() {
               <Input
                 id="kiosk-selection-pin"
                 type="password"
-                inputMode="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
                 autoFocus
                 placeholder="e.g. 1234"
                 value={pinInput}
                 onChange={(e) => {
-                  setPinInput(e.target.value);
+                  const digitsOnly = e.target.value.replace(/\D/g, '');
+                  setPinInput(digitsOnly);
                   if (pinError) setPinError(null);
                 }}
-                className="h-11 rounded-lg bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-base font-bold"
+                className="h-11 rounded-lg bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-base font-bold tracking-widest"
               />
               {pinError && (
                 <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
