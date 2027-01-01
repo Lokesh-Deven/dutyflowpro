@@ -1019,6 +1019,21 @@ export default function AdminAttendanceKioskPage() {
               )}
             </div>
 
+            <div className="flex justify-start">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveRoom(null);
+                  setSubmitError(null);
+                  setStatusNotice(null);
+                }}
+                className="inline-flex items-center gap-1.5 py-1.5 px-1 text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 text-sm font-bold whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Back to Dashboard</span>
+              </button>
+            </div>
+
             {submitError && (
               <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
                 {submitError}
@@ -1223,7 +1238,7 @@ export default function AdminAttendanceKioskPage() {
               </>
             )}
 
-            <div className="flex justify-start pt-1">
+            <div className="flex justify-center pt-1">
               <button
                 type="button"
                 onClick={() => {
