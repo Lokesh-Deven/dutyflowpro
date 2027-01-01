@@ -226,11 +226,11 @@ export function StudentLoginForm() {
     <div className="w-full max-w-[390px] mx-auto flex-1 flex flex-col">
       {/* Top Row: DutyFlow Title + Tagline (Left) & Theme Toggle (Right) */}
       <header className="w-full flex items-center justify-between gap-3 pb-4 shrink-0">
-        <div className="flex flex-col items-start text-left min-w-0">
-          <div className="font-headline font-black text-2xl tracking-tight text-slate-900 dark:text-white leading-none">
+        <div className="inline-flex flex-col items-start text-left shrink-0">
+          <div className="font-headline font-black text-[28px] tracking-tight text-slate-900 dark:text-white leading-none whitespace-nowrap">
             Duty<span className="text-indigo-600 dark:text-indigo-400">Flow</span>
           </div>
-          <p className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 mt-1 leading-none">
+          <p className="w-full text-[9.6px] font-semibold tracking-[0.015em] text-slate-500 dark:text-slate-400 mt-1 leading-none whitespace-nowrap text-justify">
             Your Smart Exam Partner
           </p>
         </div>
@@ -251,7 +251,7 @@ export function StudentLoginForm() {
       </header>
 
       <div className="my-auto w-full">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xl shadow-slate-200/60 dark:shadow-black/40 px-5 py-6 space-y-5 transition-colors duration-200">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-[0_14px_38px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.65)] px-5 py-6 space-y-5 transition-colors duration-200">
           {/* Centered Prominent Heading */}
           <div className="text-center">
             <h1 className="font-headline font-black text-[25.5px] tracking-tight text-slate-900 dark:text-white leading-tight">
@@ -298,7 +298,7 @@ export function StudentLoginForm() {
                     maxLength={3}
                     value={resetInstCode}
                     onChange={(e) => setResetInstCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
-                    className={`${inputBaseClass} text-sm font-mono font-bold tracking-widest`}
+                    className={`${inputBaseClass} text-base font-mono font-bold tracking-widest`}
                     required
                   />
                 </div>
@@ -317,7 +317,7 @@ export function StudentLoginForm() {
                     placeholder="e.g. 1A95"
                     value={resetRegNo}
                     onChange={(e) => setResetRegNo(e.target.value.replace(/\s+/g, '').toUpperCase())}
-                    className={`${inputBaseClass} text-sm font-semibold tracking-wider uppercase`}
+                    className={`${inputBaseClass} text-base font-semibold tracking-wider uppercase`}
                     required
                   />
                 </div>
@@ -334,7 +334,7 @@ export function StudentLoginForm() {
                     type="date"
                     value={resetDob}
                     onChange={(e) => setResetDob(e.target.value)}
-                    className={`${inputBaseClass} text-sm font-semibold`}
+                    className={`${inputBaseClass} text-base font-semibold`}
                     required
                   />
                 </div>
@@ -475,33 +475,7 @@ export function StudentLoginForm() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
-              {/* Institution Code */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="inst-code" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    Institution Code <span className="text-rose-500">*</span>
-                  </Label>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-                    3-digit code
-                  </span>
-                </div>
-                <div className="relative">
-                  <Building2 className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <Input
-                    id="inst-code"
-                    type="text"
-                    autoComplete="off"
-                    placeholder="e.g. 001"
-                    maxLength={3}
-                    value={institutionCode}
-                    onChange={(e) => setInstitutionCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
-                    className={`${inputBaseClass} text-sm font-mono font-bold tracking-widest uppercase`}
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Register Number */}
+              {/* 1. Register Number */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="reg-number" className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -520,13 +494,13 @@ export function StudentLoginForm() {
                     placeholder="e.g. 1A95 or 20261A95"
                     value={registerNumber}
                     onChange={(e) => setRegisterNumber(e.target.value.replace(/\s+/g, '').toUpperCase())}
-                    className={`${inputBaseClass} text-sm font-semibold tracking-wider uppercase`}
+                    className={`${inputBaseClass} text-base font-semibold tracking-wider uppercase`}
                     required
                   />
                 </div>
               </div>
 
-              {/* Password / PIN */}
+              {/* 2. Password / PIN */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="student-pin" className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -545,7 +519,7 @@ export function StudentLoginForm() {
                     placeholder="Enter PIN (default: 1234)"
                     value={pin}
                     onChange={(e) => setPin(e.target.value)}
-                    className={`${inputBaseClass} pr-10 text-sm font-semibold`}
+                    className={`${inputBaseClass} pr-10 text-base font-semibold`}
                     required
                   />
                   <button
@@ -565,6 +539,33 @@ export function StudentLoginForm() {
                   >
                     Forgot PIN?
                   </button>
+                </div>
+              </div>
+
+              {/* 3. Institution Code */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="inst-code" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Institution Code <span className="text-rose-500">*</span>
+                  </Label>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
+                    3-digit code
+                  </span>
+                </div>
+                <div className="relative">
+                  <Building2 className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="inst-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="e.g. 001"
+                    maxLength={3}
+                    value={institutionCode}
+                    onChange={(e) => setInstitutionCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                    className={`${inputBaseClass} text-base font-mono font-bold tracking-widest uppercase`}
+                    required
+                  />
                 </div>
               </div>
 

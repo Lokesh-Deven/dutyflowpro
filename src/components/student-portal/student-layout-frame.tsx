@@ -10,7 +10,7 @@ export function StudentLayoutFrame({ children }: { children: ReactNode }) {
   if (isLoginPage) {
     return (
       <div
-        className="min-h-[100dvh] w-full overflow-x-hidden font-sans selection:bg-blue-500/30 selection:text-white transition-colors duration-200"
+        className="min-h-[100dvh] w-full bg-slate-50 dark:bg-[#0B0F19] overflow-x-hidden overscroll-x-none font-sans selection:bg-blue-500/30 selection:text-white transition-colors duration-200"
         style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
       >
         {children}
