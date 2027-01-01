@@ -1,7 +1,7 @@
 {
-  "name": "DutyFlow Attendance",
+  "name": "DutyFlow | Attendance",
   "short_name": "DutyFlow Attendance",
-  "description": "Standalone DutyFlow Admin Attendance floor-walk portal",
+  "description": "",
   "start_url": "/admin-attendance",
   "scope": "/admin-attendance",
   "display": "standalone",

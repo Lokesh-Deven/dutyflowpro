@@ -6,8 +6,18 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export const metadata: Metadata = {
-  title: 'Invigilator Portal | DutyFlow',
-  description: 'DutyFlow Invigilator Dashboard & Hall Attendance Management',
+  title: {
+    absolute: 'DutyFlow | Invigilator Portal',
+  },
+  description: '',
+  openGraph: {
+    title: 'DutyFlow | Invigilator Portal',
+    description: '',
+  },
+  twitter: {
+    title: 'DutyFlow | Invigilator Portal',
+    description: '',
+  },
 };
 
 export default function InvigilatorLayout({

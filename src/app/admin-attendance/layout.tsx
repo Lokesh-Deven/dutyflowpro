@@ -5,13 +5,23 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export const metadata: Metadata = {
-  title: 'DutyFlow Attendance',
-  description: 'Standalone DutyFlow Admin Attendance Floor-Walk Portal',
+  title: {
+    absolute: 'DutyFlow | Attendance',
+  },
+  description: '',
   manifest: '/manifest-admin-attendance.json',
+  openGraph: {
+    title: 'DutyFlow | Attendance',
+    description: '',
+  },
+  twitter: {
+    title: 'DutyFlow | Attendance',
+    description: '',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'DutyFlow Attendance',
+    title: 'DutyFlow | Attendance',
   },
 };
 
